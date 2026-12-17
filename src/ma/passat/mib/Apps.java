@@ -1,0 +1,209 @@
+package ma.passat.mib;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.drawable.Drawable;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/** Installed apps, their VW-style glyphs, drawer order, hidden apps and slot assignments. */
+final class Apps {
+    static final class AppInfo {
+        final String label;
+        final ComponentName cn;
+        final Drawable icon;
+        AppInfo(String l, ComponentName c, Drawable i) { label = l; cn = c; icon = i; }
+        String key() { return cn.flattenToShortString(); }
+    }
+
+    static final class Style {
+        final int icon, color;
+        Style(int i, int c) { icon = i; color = c; }
+    }
+
+    // Order matters: the first pattern that matches the app's label wins ("car settings" before "settings").
+    private static final Object[][] STYLES = {
+            {"car ?info|infos? voiture", R.drawable.ms_directions_car_f, 0xFF2BB5C9},
+            {"car ?settings|r[ée]glages voiture", R.drawable.ms_car_gear_f, 0xFFFF7A1A},
+            {"carmate", R.drawable.ms_car_repair_f, 0xFFFF7A1A},
+            {"d3d|360|avm|cam[ée]ra|camera", R.drawable.ms_n360, 0xFF8C96FF},
+            {"bluetooth|phone|t[ée]l[ée]phone|dialer|contacts", R.drawable.ms_call_f, 0xFF4CD964},
+            {"radio|fm\\b|dab", R.drawable.ms_radio_f, 0xFFFF7A1A},
+            {"spotify", R.drawable.ms_queue_music_f, 0xFF3DDC84},
+            {"amazon music|deezer|anghami", R.drawable.ms_queue_music_f, 0xFF4C8DF6},
+            {"music|musique|player|lecteur", R.drawable.ms_music_note_f, 0xFFFF3048},
+            {"youtube", R.drawable.ms_smart_display_f, 0xFFFF3048},
+            {"video|vid[ée]o|movie|film", R.drawable.ms_movie_f, 0xFF5BC8E8},
+            {"offline map", R.drawable.ms_map_f, 0xFF5BC8E8},
+            {"maps|waze|navi|gps|igo|sygic", R.drawable.ms_navigation_f, 0xFF5BC8E8},
+            {"zlink|carplay|carlink|tlink|android auto|autolink", R.drawable.ms_devices_f, 0xFF4C8DF6},
+            {"dsp|equali|[ée]galiseur|\\beq\\b", R.drawable.ms_equalizer, 0xFFFF8A1E},
+            {"ambient|ambiance|led", R.drawable.ms_lightbulb_f, 0xFFB07CFF},
+            {"color|couleur", R.drawable.ms_invert_colors_f, 0xFFB07CFF},
+            {"weather|m[ée]t[ée]o", R.drawable.ms_partly_cloudy_day_f, 0xFFFFC23D},
+            {"voice|voix|assistant", R.drawable.ms_mic_f, 0xFF2ED0EE},
+            {"steering|volant", R.drawable.ms_steering_wheel_heat, 0xFFE8E8EA},
+            {"\\bfan\\b|ventil", R.drawable.ms_mode_fan, 0xFF5BC8E8},
+            {"file|fichier", R.drawable.ms_folder_f, 0xFFFFC23D},
+            {"chrome|browser|navigateur", R.drawable.ms_language, 0xFF4C8DF6},
+            {"play store", R.drawable.ms_shop_f, 0xFF3DDC84},
+            {"quickpic|gallery|galerie|photo", R.drawable.ms_photo_library_f, 0xFFB07CFF},
+            {"\\baux\\b", R.drawable.ms_cable, 0xFFE8E8EA},
+            {"theme|th[èe]me", R.drawable.ms_palette_f, 0xFFFF3048},
+            {"boot", R.drawable.ms_power_settings_new, 0xFFB07CFF},
+            {"apk", R.drawable.ms_install_desktop_f, 0xFF3DDC84},
+            {"^google$", R.drawable.ms_search, 0xFFE8E8EA},
+            {"manual|manuel", R.drawable.ms_menu_book_f, 0xFFFF8A1E},
+            {"dofun|game|jeu", R.drawable.ms_sports_esports_f, 0xFFB07CFF},
+            {"settings|param[èe]tres|r[ée]glages", R.drawable.ms_settings_f, 0xFFB8BBC0},
+    };
+    private static final List<Pattern> PATTERNS = new ArrayList<>();
+    static {
+        for (Object[] s : STYLES) PATTERNS.add(Pattern.compile((String) s[0], Pattern.CASE_INSENSITIVE));
+    }
+
+    static Style styleFor(String label) {
+        for (int i = 0; i < STYLES.length; i++)
+            if (PATTERNS.get(i).matcher(label).find()) return new Style((int) STYLES[i][1], (int) STYLES[i][2]);
+        return null;
+    }
+
+    /** Default content of each slot: first app whose label matches one of the keywords. */
+    static final Map<String, String> DEFAULTS = new LinkedHashMap<>();
+    static {
+        DEFAULTS.put("top0", "bluetooth|phone|t[ée]l[ée]phone");
+        DEFAULTS.put("top1", "^music$|^musique$");
+        DEFAULTS.put("top2", "^radio$");
+        DEFAULTS.put("top3", "car ?info");
+        DEFAULTS.put("top4", "d3d|360|avm");
+        DEFAULTS.put("top5", "car ?settings");
+        DEFAULTS.put("bot0", "^dsp$|equali");
+        DEFAULTS.put("bot1", "ambient");
+        DEFAULTS.put("bot2", "^color$");
+        DEFAULTS.put("bot3", "^voice$");
+        DEFAULTS.put("nav", "^maps$|waze");
+        DEFAULTS.put("media", "^music$|bluetooth");
+        DEFAULTS.put("weather", "weather|m[ée]t[ée]o");
+        DEFAULTS.put("speed", "car ?info");
+    }
+
+    /** Drawer order on first launch: the apps used while driving come first. */
+    private static final String[] FIRST = {"bluetooth", "^radio$", "^music$", "^maps$", "zlink", "spotify", "youtube",
+            "^video$", "car ?info", "d3d", "^dsp$", "^settings$", "car ?settings", "ambient", "weather", "^voice$",
+            "steering", "^fan$", "file", "chrome", "play store", "quickpic", "^aux$", "theme"};
+
+    private static List<AppInfo> cache;
+
+    static SharedPreferences prefs(Context c) { return c.getSharedPreferences("launcher", Context.MODE_PRIVATE); }
+
+    static synchronized void invalidate() { cache = null; }
+
+    static synchronized List<AppInfo> all(Context c) {
+        if (cache != null) return cache;
+        PackageManager pm = c.getPackageManager();
+        Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        List<AppInfo> out = new ArrayList<>();
+        SharedPreferences p = prefs(c);
+        for (ResolveInfo r : pm.queryIntentActivities(i, 0)) {
+            ComponentName cn = new ComponentName(r.activityInfo.packageName, r.activityInfo.name);
+            if (cn.getPackageName().equals(c.getPackageName())) continue;
+            String label = p.getString("rename_" + cn.flattenToShortString(), null);
+            if (label == null) label = String.valueOf(r.loadLabel(pm));
+            out.add(new AppInfo(label, cn, r.loadIcon(pm)));
+        }
+        cache = out;
+        return out;
+    }
+
+    static AppInfo find(Context c, String key) {
+        if (key == null || key.isEmpty()) return null;
+        for (AppInfo a : all(c)) if (a.key().equals(key)) return a;
+        return null;
+    }
+
+    static AppInfo matchFirst(Context c, String regex) {
+        Pattern p = Pattern.compile(regex, Pattern.CASE_INSENSITIVE);
+        for (AppInfo a : all(c)) if (p.matcher(a.label.toLowerCase(Locale.ROOT)).find()) return a;
+        return null;
+    }
+
+    /** App assigned to a slot; resolves the default the first time. Returns null for an emptied slot. */
+    static AppInfo slot(Context c, String id) {
+        SharedPreferences p = prefs(c);
+        if (!p.contains("slot_" + id)) {
+            String re = DEFAULTS.get(id);
+            AppInfo a = re == null ? null : matchFirst(c, re);
+            return a;
+        }
+        return find(c, p.getString("slot_" + id, ""));
+    }
+
+    static void setSlot(Context c, String id, AppInfo a) {
+        prefs(c).edit().putString("slot_" + id, a == null ? "" : a.key()).apply();
+    }
+
+    static Set<String> hidden(Context c) { return new HashSet<>(prefs(c).getStringSet("hidden", new HashSet<>())); }
+
+    static void setHidden(Context c, String key, boolean hide) {
+        Set<String> h = hidden(c);
+        if (hide) h.add(key); else h.remove(key);
+        prefs(c).edit().putStringSet("hidden", h).apply();
+    }
+
+    /** Visible apps in drawer order. New apps are appended at the end. */
+    static List<AppInfo> ordered(Context c) {
+        List<AppInfo> apps = new ArrayList<>(all(c));
+        Set<String> hidden = hidden(c);
+        apps.removeIf(a -> hidden.contains(a.key()));
+        String saved = prefs(c).getString("order", null);
+        List<String> order = saved == null ? defaultOrder(apps) : new ArrayList<>(Arrays.asList(saved.split(";")));
+        List<AppInfo> out = new ArrayList<>();
+        for (String k : order) for (AppInfo a : apps) if (a.key().equals(k)) { out.add(a); break; }
+        List<AppInfo> rest = new ArrayList<>(apps);
+        rest.removeAll(out);
+        Collections.sort(rest, (x, y) -> x.label.compareToIgnoreCase(y.label));
+        out.addAll(rest);
+        return out;
+    }
+
+    private static List<String> defaultOrder(List<AppInfo> apps) {
+        List<String> out = new ArrayList<>();
+        for (String re : FIRST) {
+            Pattern p = Pattern.compile(re, Pattern.CASE_INSENSITIVE);
+            for (AppInfo a : apps) if (!out.contains(a.key()) && p.matcher(a.label).find()) { out.add(a.key()); break; }
+        }
+        return out;
+    }
+
+    static void saveOrder(Context c, List<AppInfo> list) {
+        StringBuilder b = new StringBuilder();
+        for (AppInfo a : list) b.append(a.key()).append(';');
+        prefs(c).edit().putString("order", b.toString()).apply();
+    }
+
+    static boolean launch(Context c, AppInfo a) {
+        if (a == null) return false;
+        try {
+            Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(a.cn)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            c.startActivity(i);
+            return true;
+        } catch (Exception e) {
+            Ui.toast(c, "Impossible d'ouvrir " + a.label);
+            return false;
+        }
+    }
+}

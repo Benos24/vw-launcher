@@ -1,0 +1,4 @@
+build/
+*.keystore
+/VW-Launcher.apk
+keystore.pass

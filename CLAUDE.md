@@ -1,0 +1,10 @@
+# VW Launcher – notes de projet
+
+- Utilisateur francophone (Benos24) : répondre en français.
+- Appareil cible : écran TS10S (UIS7862S, Android 13, 1280×720), Passat CC. Le launcher ne modifie que l'accueil et le menu ; les applis de l'écran (Radio, Bluetooth, Car info, ZLINK…) gardent leur interface.
+- Pas de nom ni de logo Volkswagen protégé dans l'interface : style MIB4 « inspiré », icônes Material Symbols.
+- Java pur, UI construite en code (`Ui.px()` met à l'échelle les mesures de la maquette 1280×720). Pas d'AndroidX.
+- Build : `./build.sh` (aapt2 + javac -source 8 + d8 de build-tools 35 + apksigner). Le d8 de build-tools 34 plante sur les classes internes.
+- Signature : `release.keystore` n'est PAS dans le dépôt ; l'utilisateur en garde une copie. Sans la même clé, les mises à jour sont refusées par Android.
+- Publication : bump `versionCode`/`versionName`, build, `releases/VW-Launcher-X.Y.apk`, `update.json`, push sur `main`.
+- Auto-tests : `tools/StyleCheck.java` (icônes par nom d'appli, comparaison de versions).

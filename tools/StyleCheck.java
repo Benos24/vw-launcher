@@ -1,0 +1,28 @@
+import ma.passat.mib.*;
+// Self-check: the head unit's real app labels must get the expected VW glyph colour.
+public class StyleCheck {
+    public static void main(String[] a) throws Exception {
+        java.lang.reflect.Method m = Class.forName("ma.passat.mib.Apps").getDeclaredMethod("styleFor", String.class);
+        m.setAccessible(true);
+        String[][] cases = {{"Car info","2BB5C9"},{"Car Settings","FF7A1A"},{"Settings","B8BBC0"},{"Bluetooth","4CD964"},
+            {"Radio","FF7A1A"},{"Music","FF3048"},{"Spotify","3DDC84"},{"Maps","5BC8E8"},{"ZLINK","4C8DF6"},{"D3Dview","8C96FF"},
+            {"DSP","FF8A1E"},{"Ambient","B07CFF"},{"Weather","FFC23D"},{"Steering Wheel","E8E8EA"},{"Fan","5BC8E8"},{"Offline Map navigation","5BC8E8"},{"AUX","E8E8EA"}};
+        int bad = 0;
+        for (String[] c : cases) {
+            Object s = m.invoke(null, c[0]);
+            java.lang.reflect.Field f = s == null ? null : s.getClass().getDeclaredField("color"); if (f != null) f.setAccessible(true);
+            String col = s == null ? "none" : String.format("%06X", ((int) f.get(s)) & 0xFFFFFF);
+            if (!col.equals(c[1])) { System.out.println("MISMATCH " + c[0] + " -> " + col); bad++; }
+        }
+        System.out.println(bad == 0 ? "styles OK (" + cases.length + " apps)" : bad + " mismatches");
+    }
+}
+class VersionCheck {
+    public static void main(String[] a) throws Exception {
+        java.lang.reflect.Method m = Class.forName("ma.passat.mib.Updater").getDeclaredMethod("compare", String.class, String.class);
+        m.setAccessible(true);
+        Object[][] cases = {{"v1.2", "1.1", 1}, {"1.10", "1.9", 1}, {"v1.1", "1.1", 0}, {"1.0", "1.1", -1}, {"v2", "1.9.9", 1}};
+        for (Object[] c : cases) if ((int) m.invoke(null, c[0], c[1]) != (int) c[2]) throw new AssertionError(c[0] + " vs " + c[1]);
+        System.out.println("versions OK");
+    }
+}
