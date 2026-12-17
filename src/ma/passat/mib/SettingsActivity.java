@@ -264,7 +264,7 @@ public class SettingsActivity extends Activity {
             {"top3", "Barre du haut – icône 4"}, {"top4", "Barre du haut – icône 5"}, {"top5", "Barre du haut – icône 6"},
             {"bot0", "Barre du bas – gauche 1"}, {"bot1", "Barre du bas – gauche 2"},
             {"bot2", "Barre du bas – droite 1"}, {"bot3", "Barre du bas – droite 2"},
-            {"nav", "Tuile Navigation"}, {"speed", "Tuile Vitesse"}, {"weather", "Tuile Météo"}, {"media", "Tuile Musique"}};
+            {"nav", "Tuile Navigation"}, {"speed", "Tuile Boussole"}, {"weather", "Tuile Météo"}, {"media", "Tuile Musique"}};
 
     private void shortcuts() {
         TextView hint = text(this, "Astuce : appui long sur une icône pour changer son appli ; appui long sur une tuile pour changer son appli ou la remplacer par un widget Android.", 18, GREY, false);

@@ -1,5 +1,5 @@
 {
-  "version": "1.9.11",
-  "apk": "releases/VW-Launcher-1.9.11.apk",
-  "notes": "• Page voiture : titre centré au-dessus de la voiture (« Welcome Amine » par défaut)\n• Réglages → Général : activer le titre et changer son texte ; un texte long se réduit pour tenir sur une ligne"
+  "version": "1.9.12",
+  "apk": "releases/VW-Launcher-1.9.12.apk",
+  "notes": "• La tuile Vitesse devient une Boussole style VW : rose qui tourne en direct, cap (N, NE… et degrés) et altitude\n• Titre personnalisable au-dessus de la voiture (Réglages → Général)"
 }

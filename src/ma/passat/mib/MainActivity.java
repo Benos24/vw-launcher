@@ -71,7 +71,7 @@ public class MainActivity extends Activity {
     private int accent;
     private boolean vw;
 
-    private TextView clock, date, temp, mediaTime, speedText, weatherTemp, weatherDesc, weatherCity, mediaTitle, mediaArtist, mediaSource;
+    private TextView clock, date, temp, mediaTime, weatherTemp, weatherDesc, weatherCity, mediaTitle, mediaArtist, mediaSource;
     private ImageView weatherIcon, mediaArt, playIcon, netIcon, gpsIcon;
     private View mediaBar, mediaFill;
     private long lastFix;
@@ -81,7 +81,7 @@ public class MainActivity extends Activity {
     private String widgetSlot;
     private int widgetId = -1;
     private static final int REQ_BIND = 11, REQ_CONF = 12;
-    private static final String[][] TILE_NAMES = {{"nav", "Navigation"}, {"speed", "Vitesse"}, {"weather", "Météo"}, {"media", "Musique"}};
+    private static final String[][] TILE_NAMES = {{"nav", "Navigation"}, {"speed", "Boussole"}, {"weather", "Météo"}, {"media", "Musique"}};
     private FrameLayout drawer;
     private GridLayout drawerGrid;
     private LinearLayout drawerDots;
@@ -709,17 +709,93 @@ public class MainActivity extends Activity {
         return t;
     }
 
+    /** Compass tile, VW style: rotating rose under a fixed marker, heading and altitude below. */
     private View speedTile() {
         LinearLayout t = tileBox("speed");
-        t.addView(tileHeader(text(this, "Vitesse", 20, 0xFFD8DADD, false), "speed"));
-        LinearLayout r = col(this);   // big number centred in the tile, unit under it: "130" still fits the 183 px
-        r.setGravity(Gravity.CENTER);
-        speedText = text(this, "0", 96, WHITE, true);
-        r.addView(speedText, new LinearLayout.LayoutParams(-2, -2));
-        TextView u = text(this, "km/h", 22, GREY, false);
-        r.addView(u, new LinearLayout.LayoutParams(-2, -2));
-        t.addView(r, new LinearLayout.LayoutParams(-1, 0, 1));
+        t.addView(tileHeader(text(this, "Boussole", 20, 0xFFD8DADD, false), "speed"));
+        compass = new CompassView(this, accent);
+        t.addView(compass, new LinearLayout.LayoutParams(-1, 0, 1));
+        compassText = text(this, "– · –°", 22, WHITE, true);
+        compassText.setGravity(Gravity.CENTER_HORIZONTAL);
+        t.addView(compassText, new LinearLayout.LayoutParams(-1, -2));
+        altText = text(this, "Altitude –", 16, GREY, false);
+        altText.setGravity(Gravity.CENTER_HORIZONTAL);
+        t.addView(altText, new LinearLayout.LayoutParams(-1, -2));
+        if (prefs.contains("heading")) showHeading(prefs.getFloat("heading", 0), false);
         return t;
+    }
+
+    private CompassView compass;
+    private TextView compassText, altText;
+    private static final String[] POINTS = {"N", "NE", "E", "SE", "S", "SO", "O", "NO"};
+
+    private void showHeading(float deg, boolean animate) {
+        if (compass == null) return;
+        compass.setHeading(deg, animate);
+        compassText.setText(POINTS[Math.round(((deg % 360) + 360) % 360 / 45f) % 8] + "  ·  " + Math.round(((deg % 360) + 360) % 360) + "°");
+    }
+
+    /** Dial drawn in code: ring, ticks every 10°, N/E/S/O letters turning with the heading, fixed marker on top. */
+    static class CompassView extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final int accent;
+        private float heading, shown;
+        private android.animation.ValueAnimator anim;
+        CompassView(Context c, int accent) { super(c); this.accent = accent; }
+        void setHeading(float deg, boolean animate) {
+            heading = deg;
+            if (anim != null) anim.cancel();
+            float from = shown, delta = ((deg - shown) % 360 + 540) % 360 - 180;   // shortest way round
+            if (!animate) { shown = deg; invalidate(); return; }
+            anim = android.animation.ValueAnimator.ofFloat(0, 1);
+            anim.setDuration(600);
+            anim.setInterpolator(new android.view.animation.DecelerateInterpolator());
+            anim.addUpdateListener(a -> { shown = from + delta * (float) a.getAnimatedValue(); invalidate(); });
+            anim.start();
+        }
+        @Override protected void onDraw(Canvas c) {
+            float cx = getWidth() / 2f, cy = getHeight() / 2f, r = Math.min(cx, cy) - 4;
+            if (r <= 10) return;
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(r * 0.03f);
+            p.setColor(0xFF2A2D33);
+            c.drawCircle(cx, cy, r, p);
+            c.save();
+            c.rotate(-shown, cx, cy);   // the rose turns, the marker stays: heading always reads at the top
+            for (int a = 0; a < 360; a += 10) {
+                boolean major = a % 90 == 0, mid = a % 30 == 0;
+                p.setColor(major ? WHITE : mid ? 0xFF8A8D93 : 0xFF4A4D53);
+                p.setStrokeWidth(major ? r * 0.05f : r * 0.025f);
+                float in = r * (major ? 0.78f : mid ? 0.84f : 0.88f);
+                double rad = Math.toRadians(a);
+                c.drawLine(cx + (float) Math.sin(rad) * in, cy - (float) Math.cos(rad) * in,
+                        cx + (float) Math.sin(rad) * r * 0.95f, cy - (float) Math.cos(rad) * r * 0.95f, p);
+            }
+            p.setStyle(Paint.Style.FILL);
+            p.setTextAlign(Paint.Align.CENTER);
+            p.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
+            p.setTextSize(r * 0.26f);
+            String[] l = {"N", "E", "S", "O"};
+            for (int i = 0; i < 4; i++) {
+                double rad = Math.toRadians(i * 90);
+                float x = cx + (float) Math.sin(rad) * r * 0.55f, y = cy - (float) Math.cos(rad) * r * 0.55f + r * 0.09f;
+                p.setColor(i == 0 ? 0xFFFF3048 : WHITE);
+                c.save();
+                c.rotate(i * 90, x, y - r * 0.09f);   // letters face outward, like a real rose
+                c.drawText(l[i], x, y, p);
+                c.restore();
+            }
+            c.restore();
+            // fixed marker at the top and a small centre hub
+            Path m = new Path();
+            m.moveTo(cx, cy - r * 1.0f + r * 0.02f);
+            m.lineTo(cx - r * 0.09f, cy - r * 0.80f);
+            m.lineTo(cx + r * 0.09f, cy - r * 0.80f);
+            m.close();
+            p.setColor(accent);
+            c.drawPath(m, p);
+            c.drawCircle(cx, cy, r * 0.05f, p);
+        }
     }
 
     private View weatherTile() {
@@ -1493,7 +1569,12 @@ public class MainActivity extends Activity {
 
     private final LocationListener locListener = l -> {
         if (LocationManager.GPS_PROVIDER.equals(l.getProvider())) { lastFix = SystemClock.elapsedRealtime(); updateIndicators(); }
-        if (speedText != null) speedText.setText(String.valueOf(l.hasSpeed() ? Math.round(l.getSpeed() * 3.6f) : 0));
+        // GPS course is only meaningful when moving: below ~5 km/h keep the last heading
+        if (l.hasBearing() && l.hasSpeed() && l.getSpeed() > 1.4f) {
+            prefs.edit().putFloat("heading", l.getBearing()).apply();
+            showHeading(l.getBearing(), true);
+        }
+        if (altText != null && l.hasAltitude()) altText.setText("Altitude " + Math.round(l.getAltitude()) + " m");
         if (System.currentTimeMillis() - lastWeather > 30 * 60_000L) fetchWeather(l);
     };
 
