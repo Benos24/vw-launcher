@@ -6,7 +6,7 @@ KS_PASS=${KS_PASS:-$(cat keystore.pass 2>/dev/null)}
 SDK=/opt/android; BT=$SDK/build-tools/35.0.0; JAR=$SDK/platforms/android-33/android.jar
 rm -rf build && mkdir -p build/gen build/classes build/dex
 $BT/aapt2 compile --dir res -o build/res.zip
-$BT/aapt2 link -I $JAR --manifest AndroidManifest.xml --min-sdk-version 26 --target-sdk-version 33 \
+$BT/aapt2 link -I $JAR -A assets --manifest AndroidManifest.xml --min-sdk-version 26 --target-sdk-version 33 \
   --java build/gen -o build/base.apk build/res.zip
 javac -nowarn -source 8 -target 8 -encoding UTF-8 -cp $JAR -d build/classes $(find src build/gen -name '*.java') 2>&1 | grep -v 'bootstrap class path\|^1 warning\|^warning: \[options\]' || true
 [ -f build/classes/ma/passat/mib/MainActivity.class ] || { echo COMPILE FAILED; exit 1; }

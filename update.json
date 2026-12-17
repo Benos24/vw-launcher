@@ -1,5 +1,5 @@
 {
-  "version": "1.8.7",
-  "apk": "releases/VW-Launcher-1.8.7.apk",
-  "notes": "• Barre du haut (page tuiles) : « 21°C / Jeudi 17 Décembre » sur une ligne, centré entre l'heure et le bouton d'affichage\n• Page voiture : heure, date, icônes Internet et localisation masquées en haut, sans clignotement"
+  "version": "1.9",
+  "apk": "releases/VW-Launcher-1.9.apk",
+  "notes": "• Page voiture : mini-lecteur au centre de la barre du haut (pochette, titre, artiste, lecture/pause ; appui = ouvre le lecteur)\n• Grande horloge en police Montserrat semi-grasse, date plus grande\n• Barre du haut (page tuiles) : « 21°C / Jeudi 17 Décembre » centré sur une ligne"
 }

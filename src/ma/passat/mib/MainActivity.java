@@ -304,7 +304,10 @@ public class MainActivity extends Activity {
         date = text(this, "", 21, WHITE, true);
         date.setPadding(0, px(9), 0, 0);
         c.addView(date);
-        r.addView(c);
+        FrameLayout centre = new FrameLayout(this);
+        centre.addView(c, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        centre.addView(miniPlayer(), new FrameLayout.LayoutParams(px(420), px(58), Gravity.CENTER));
+        r.addView(centre, new LinearLayout.LayoutParams(-2, -1));
         r.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         FrameLayout pages = new FrameLayout(this);
         pages.addView(icon(this, R.drawable.ms_view_carousel_f, accent, 36), new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
@@ -509,10 +512,13 @@ public class MainActivity extends Activity {
         c.setGravity(Gravity.CENTER_VERTICAL);
         c.setPadding(px(20), 0, 0, 0);
         bigClock = text(this, "", 150, WHITE, false);
-        bigClock.setTypeface(android.graphics.Typeface.create("sans-serif-light", android.graphics.Typeface.NORMAL));
+        try {
+            bigClock.setTypeface(new android.graphics.Typeface.Builder(getAssets(), "Montserrat.ttf").setFontVariationSettings("'wght' 600").build());
+        } catch (Exception e) { bigClock.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)); }
+        bigClock.setLetterSpacing(-0.02f);
         bigClock.setIncludeFontPadding(false);
         c.addView(bigClock);
-        bigDate = text(this, "", 28, 0xFFD8DADD, false);
+        bigDate = text(this, "", 33, 0xFFD8DADD, false);
         c.addView(bigDate);
         View rule = new View(this);
         rule.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{accent, accent & 0x00FFFFFF}));
@@ -831,9 +837,42 @@ public class MainActivity extends Activity {
     }
 
     private View[] topInfo;
+    private View mini;
+    private ImageView miniArt, miniPlay;
+    private TextView miniTitle, miniArtist;
+
+    /** Now playing, in the top bar of the car page: cover, title / artist, play-pause. Tap opens the player. */
+    private View miniPlayer() {
+        LinearLayout m = row(this);
+        m.setGravity(Gravity.CENTER_VERTICAL);
+        m.setBackground(box(Ui.TILE, 29, Ui.TILE_BORDER, 1.5f));
+        m.setPadding(px(9), 0, px(9), 0);
+        miniArt = new ImageView(this);
+        miniArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        miniArt.setBackground(box(0xFF1A1C20, 20, 0, 0));
+        miniArt.setClipToOutline(true);
+        m.addView(miniArt, lp(40, 40));
+        LinearLayout tx = col(this);
+        tx.setPadding(px(12), 0, px(10), 0);
+        miniTitle = text(this, "Aucune lecture", 18, WHITE, true);
+        miniArtist = text(this, "", 14, GREY, false);
+        tx.addView(miniTitle);
+        tx.addView(miniArtist);
+        m.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
+        FrameLayout play = roundButton(this, R.drawable.ms_play_arrow_f, 0xFF06242D, accent, 0, 42, "Lecture / pause");
+        miniPlay = (ImageView) play.getChildAt(0);
+        play.setOnClickListener(v -> media(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
+        m.addView(play, lp(42, 42));
+        m.setOnClickListener(v -> { if (!Apps.launch(this, Apps.slot(this, "media"))) chooseFor("media"); });
+        press(m, 29);
+        mini = m;
+        m.setVisibility(homePage == 1 ? View.VISIBLE : View.INVISIBLE);
+        return m;
+    }
     private void showTopInfo(boolean show) {
         if (topInfo == null) return;
         for (View v : topInfo) v.setVisibility(show ? View.VISIBLE : View.INVISIBLE);
+        if (mini != null) mini.setVisibility(show ? View.INVISIBLE : View.VISIBLE);
     }
 
     private void openDrawer() {
@@ -1208,6 +1247,13 @@ public class MainActivity extends Activity {
         PlaybackState s = controller == null ? null : controller.getPlaybackState();
         boolean playing = s != null && s.getState() == PlaybackState.STATE_PLAYING;
         playIcon.setImageResource(playing ? R.drawable.ms_pause_f : R.drawable.ms_play_arrow_f);
+        if (miniTitle != null) {
+            miniTitle.setText(title == null ? "Aucune lecture" : title);
+            miniArtist.setText(artist == null ? src : artist + "  ·  " + src);
+            miniPlay.setImageResource(playing ? R.drawable.ms_pause_f : R.drawable.ms_play_arrow_f);
+            if (art != null) { miniArt.clearColorFilter(); miniArt.setPadding(0, 0, 0, 0); miniArt.setImageBitmap(art); }
+            else { miniArt.setImageResource(R.drawable.ms_music_note_f); miniArt.setColorFilter(accent); miniArt.setPadding(px(9), px(9), px(9), px(9)); }
+        }
         updateProgress();
     }
 
