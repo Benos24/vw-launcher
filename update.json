@@ -1,5 +1,5 @@
 {
-  "version": "1.9.6",
-  "apk": "releases/VW-Launcher-1.9.6.apk",
-  "notes": "• Tuile Vitesse : grand chiffre centré\n• Tuile Météo : température plus grande, mini/maxi sur sa ligne, description sur 2 lignes (plus de « … »)\n• Widgets Android : taille exacte de la tuile, sans marge en trop\n• Réglages : nouvelle rubrique « Autorisations » avec les 7 autorisations dans l'ordre ; Général simplifié"
+  "version": "1.9.7",
+  "apk": "releases/VW-Launcher-1.9.7.apk",
+  "notes": "• Tuile Météo : titre « Météo », icône, température, mini/maxi et description centrés au milieu de la tuile\n• Tuile Vitesse : grand chiffre centré\n• Réglages : rubrique « Autorisations » avec les 7 autorisations dans l'ordre"
 }

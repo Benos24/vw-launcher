@@ -702,25 +702,28 @@ public class MainActivity extends Activity {
 
     private View weatherTile() {
         LinearLayout t = tileBox("weather");
-        weatherCity = text(this, "Météo", 20, 0xFFD8DADD, false);
+        weatherCity = text(this, "Météo", 20, 0xFFD8DADD, false);   // fixed title; the town is on the car page
         t.addView(tileHeader(weatherCity, "weather"));
-        LinearLayout mid = col(this);
-        mid.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout mid = col(this);   // everything centred in the tile, both ways
+        mid.setGravity(Gravity.CENTER);
         LinearLayout r = row(this);
+        r.setGravity(Gravity.CENTER);
         weatherIcon = icon(this, R.drawable.ms_partly_cloudy_day_f, 0xFFFFC23D, 56);
         r.addView(weatherIcon);
         weatherTemp = text(this, "--°", 60, WHITE, true);   // "-12°" next to the icon: 172 of 183 px
         weatherTemp.setPadding(px(10), 0, 0, 0);
         r.addView(weatherTemp, new LinearLayout.LayoutParams(-2, -2));
-        mid.addView(r);
+        mid.addView(r, new LinearLayout.LayoutParams(-2, -2));
         weatherRange = text(this, "", 19, 0xFFD8DADD, false);
         weatherRange.setPadding(0, px(6), 0, 0);
         mid.addView(weatherRange, new LinearLayout.LayoutParams(-2, -2));
-        t.addView(mid, new LinearLayout.LayoutParams(-1, 0, 1));
         weatherDesc = text(this, "En attente de position", 18, GREY, false);
         weatherDesc.setSingleLine(false);   // "Partiellement nuageux" on two lines instead of "Partiellement nuage…"
         weatherDesc.setMaxLines(2);
-        t.addView(weatherDesc, new LinearLayout.LayoutParams(-1, -2));
+        weatherDesc.setGravity(Gravity.CENTER_HORIZONTAL);
+        weatherDesc.setPadding(0, px(6), 0, 0);
+        mid.addView(weatherDesc, new LinearLayout.LayoutParams(-1, -2));
+        t.addView(mid, new LinearLayout.LayoutParams(-1, 0, 1));
         return t;
     }
 
@@ -1525,7 +1528,6 @@ public class MainActivity extends Activity {
         int code = prefs.getInt("w_code", 0);
         weatherTemp.setText(t + "°");
         temp.setText(t + "°");
-        weatherCity.setText(prefs.getString("w_city", "Météo"));
         int ic; int color; String d;
         if (code == 0) { ic = R.drawable.ms_sunny_f; color = 0xFFFFC23D; d = "Ensoleillé"; }
         else if (code <= 3) { ic = R.drawable.ms_partly_cloudy_day_f; color = 0xFFFFC23D; d = "Partiellement nuageux"; }
