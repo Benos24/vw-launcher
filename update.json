@@ -1,5 +1,5 @@
 {
-  "version": "1.8.6",
-  "apk": "releases/VW-Launcher-1.8.6.apk",
-  "notes": "• Page voiture : heure, date, icônes Internet et localisation masquées en haut\n• Page tuiles : température et date complète en majuscules, centrées en haut\n• Corrigé : les infos du haut qui apparaissaient et disparaissaient en changeant de page"
+  "version": "1.8.7",
+  "apk": "releases/VW-Launcher-1.8.7.apk",
+  "notes": "• Barre du haut (page tuiles) : « 21°C / Jeudi 17 Décembre » sur une ligne, centré entre l'heure et le bouton d'affichage\n• Page voiture : heure, date, icônes Internet et localisation masquées en haut, sans clignotement"
 }
