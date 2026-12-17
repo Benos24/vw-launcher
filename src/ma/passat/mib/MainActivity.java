@@ -94,7 +94,7 @@ public class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private Fyt fyt;
     private boolean fytBound;
-    private TextView volText, voltText;
+    private TextView volText, voltText, weatherRange;
     private TextView bigClock, bigDate, p2Temp, p2Desc, p2City, p2Hi, p2Lo, p2Wind, p2Hum;
     private ImageView p2Icon;
     private View[] homePages;
@@ -690,17 +690,13 @@ public class MainActivity extends Activity {
     private View speedTile() {
         LinearLayout t = tileBox("speed");
         t.addView(tileHeader(text(this, "Vitesse", 20, 0xFFD8DADD, false), "speed"));
-        t.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
-        LinearLayout r = row(this);
-        r.setGravity(Gravity.BOTTOM);
-        speedText = text(this, "0", 64, WHITE, true);
-        r.addView(speedText);
-        TextView u = text(this, " km/h", 20, WHITE, false);
-        u.setPadding(0, 0, 0, px(8));
-        r.addView(u);
-        t.addView(r);
-        t.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
-        t.addView(icon(this, R.drawable.ms_speed, accent, 34));
+        LinearLayout r = col(this);   // big number centred in the tile, unit under it: "130" still fits the 183 px
+        r.setGravity(Gravity.CENTER);
+        speedText = text(this, "0", 96, WHITE, true);
+        r.addView(speedText, new LinearLayout.LayoutParams(-2, -2));
+        TextView u = text(this, "km/h", 22, GREY, false);
+        r.addView(u, new LinearLayout.LayoutParams(-2, -2));
+        t.addView(r, new LinearLayout.LayoutParams(-1, 0, 1));
         return t;
     }
 
@@ -708,17 +704,23 @@ public class MainActivity extends Activity {
         LinearLayout t = tileBox("weather");
         weatherCity = text(this, "Météo", 20, 0xFFD8DADD, false);
         t.addView(tileHeader(weatherCity, "weather"));
-        t.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
+        LinearLayout mid = col(this);
+        mid.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout r = row(this);
-        weatherIcon = icon(this, R.drawable.ms_partly_cloudy_day_f, 0xFFFFC23D, 44);
+        weatherIcon = icon(this, R.drawable.ms_partly_cloudy_day_f, 0xFFFFC23D, 56);
         r.addView(weatherIcon);
-        weatherTemp = text(this, "--°", 52, WHITE, true);
+        weatherTemp = text(this, "--°", 60, WHITE, true);   // "-12°" next to the icon: 172 of 183 px
         weatherTemp.setPadding(px(10), 0, 0, 0);
-        r.addView(weatherTemp);
-        t.addView(r);
-        t.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
+        r.addView(weatherTemp, new LinearLayout.LayoutParams(-2, -2));
+        mid.addView(r);
+        weatherRange = text(this, "", 19, 0xFFD8DADD, false);
+        weatherRange.setPadding(0, px(6), 0, 0);
+        mid.addView(weatherRange, new LinearLayout.LayoutParams(-2, -2));
+        t.addView(mid, new LinearLayout.LayoutParams(-1, 0, 1));
         weatherDesc = text(this, "En attente de position", 18, GREY, false);
-        t.addView(weatherDesc);
+        weatherDesc.setSingleLine(false);   // "Partiellement nuageux" on two lines instead of "Partiellement nuage…"
+        weatherDesc.setMaxLines(2);
+        t.addView(weatherDesc, new LinearLayout.LayoutParams(-1, -2));
         return t;
     }
 
@@ -1534,7 +1536,8 @@ public class MainActivity extends Activity {
         weatherIcon.setImageResource(ic);
         weatherIcon.setColorFilter(color);
         float lo = prefs.getFloat("w_min", Float.NaN), hi = prefs.getFloat("w_max", Float.NaN);
-        weatherDesc.setText(Float.isNaN(lo) ? d : d + " · " + Math.round(lo) + "°/" + Math.round(hi) + "°");
+        weatherDesc.setText(d);
+        weatherRange.setText(Float.isNaN(lo) ? "" : "↓ " + Math.round(lo) + "°    ↑ " + Math.round(hi) + "°");
         if (p2Temp != null) {
             p2Icon.setImageResource(ic);
             p2Icon.setColorFilter(color);
@@ -1619,14 +1622,17 @@ public class MainActivity extends Activity {
         if (info == null) return builtIn;
         LongPressFrame f = new LongPressFrame(this, () -> tileMenu(slot));
         tile(f);
-        f.setPadding(px(8), px(8), px(8), px(8));
+        f.setPadding(px(4), px(4), px(4), px(4));
         AppWidgetHostView hv = host.createView(getApplicationContext(), id, info);
+        hv.setPadding(0, 0, 0, 0);   // Android adds its own widget margin: the tile frame already gives one
         f.addView(hv, new FrameLayout.LayoutParams(-1, -1));
         hv.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (r - l == or - ol && b - t == ob - ot) return;
             float d = getResources().getDisplayMetrics().density;
             int w = (int) ((r - l) / d), h = (int) ((b - t) / d);
-            hv.updateAppWidgetSize(new Bundle(), w, h, w, h);
+            if (android.os.Build.VERSION.SDK_INT >= 31)
+                hv.updateAppWidgetSize(new Bundle(), java.util.Collections.singletonList(new android.util.SizeF(w, h)));
+            else hv.updateAppWidgetSize(new Bundle(), w, h, w, h);
         });
         return f;
     }

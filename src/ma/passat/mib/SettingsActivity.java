@@ -31,8 +31,8 @@ public class SettingsActivity extends Activity {
     private SharedPreferences prefs;
     private LinearLayout list;
     private int section;
-    private static final String[] SECTIONS = {"Général", "Apparence", "Raccourcis", "Menu des applis", "Mises à jour", "Système"};
-    private static final int[] SECTION_ICONS = {R.drawable.ms_settings, R.drawable.ms_palette, R.drawable.ms_apps, R.drawable.ms_edit, R.drawable.ms_download, R.drawable.ms_info};
+    private static final String[] SECTIONS = {"Général", "Autorisations", "Apparence", "Raccourcis", "Menu des applis", "Mises à jour", "Système"};
+    private static final int[] SECTION_ICONS = {R.drawable.ms_settings, R.drawable.ms_verified_user, R.drawable.ms_palette, R.drawable.ms_apps, R.drawable.ms_edit, R.drawable.ms_download, R.drawable.ms_info};
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -85,10 +85,11 @@ public class SettingsActivity extends Activity {
         list.addView(h);
         switch (section) {
             case 0: general(); break;
-            case 1: appearance(); break;
-            case 2: shortcuts(); break;
-            case 3: drawer(); break;
-            case 4: updates(); break;
+            case 1: permissions(); break;
+            case 2: appearance(); break;
+            case 3: shortcuts(); break;
+            case 4: drawer(); break;
+            case 5: updates(); break;
             default: system(); break;
         }
         setContentView(root);
@@ -137,34 +138,45 @@ public class SettingsActivity extends Activity {
     }
 
     private void general() {
-        item("Définir comme launcher par défaut",
-                isDefaultHome() ? "Activé : ce launcher s'ouvre avec le bouton Accueil et au démarrage" : "Pas encore activé : appuyez pour le choisir",
-                v -> makeDefault());
         toggle("Ouvrir au démarrage de l'écran", "Relance le launcher à l'allumage, même si l'écran remet son launcher d'origine", "boot_start", true);
+        toggle("Format 24 heures", "Sinon 1:50 PM", "h24", true);
+        item("Adresse Domicile", prefs.getString("addr_home", "Non définie"), v -> address("home", "Domicile"));
+        item("Adresse Travail", prefs.getString("addr_work", "Non définie"), v -> address("work", "Travail"));
+    }
+
+    /** Everything Android has to grant, one after the other, in the order to do them at install. */
+    private void permissions() {
+        TextView hint = text(this, "À faire une seule fois à l'installation. Chaque ligne indique « Autorisé » quand c'est bon.", 18, GREY, false);
+        hint.setSingleLine(false);
+        hint.setPadding(0, 0, 0, px(10));
+        list.addView(hint);
+        item("1. Launcher par défaut",
+                isDefaultHome() ? "Autorisé : s'ouvre avec le bouton Accueil et au démarrage" : "Appuyez pour le choisir",
+                v -> makeDefault());
         boolean overlay = Settings.canDrawOverlays(this);
-        item("Démarrage automatique fiable", overlay ? "Autorisé : le launcher peut s'ouvrir seul (démarrage, après mise à jour)"
+        item("2. Démarrage automatique", overlay ? "Autorisé : peut s'ouvrir seul (allumage, après mise à jour)"
                         : "Appuyez puis activez « Afficher par-dessus les autres applis »",
                 v -> open(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + getPackageName()))));
         boolean awake = getSystemService(android.os.PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
-        item("Ne jamais mettre le launcher en veille", awake ? "Autorisé : l'écran ne ferme pas le launcher en arrière-plan"
-                        : "Appuyez puis acceptez",
+        item("3. Jamais en veille", awake ? "Autorisé : l'écran ne ferme pas le launcher en arrière-plan" : "Appuyez puis acceptez",
                 v -> open(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:" + getPackageName()))));
-        toggle("Format 24 heures", "Sinon 1:50 PM", "h24", true);
         boolean loc = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
-        item("Localisation (vitesse et météo)", loc ? "Autorisée" : "Non autorisée : appuyez pour autoriser",
+        item("4. Localisation (vitesse et météo)", loc ? "Autorisé" : "Appuyez pour autoriser",
                 v -> requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 1));
         String s = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
         boolean media = s != null && s.contains(getPackageName());
-        item("Afficher le titre en cours", media ? "Autorisé : titre, artiste et pochette sur l'accueil"
+        item("5. Titre en cours (lecteur)", media ? "Autorisé : titre, artiste, pochette et source sur l'accueil"
                         : "Appuyez puis activez « VW Launcher » dans la liste",
                 v -> open(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")));
         String acc = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
         boolean back = acc != null && acc.contains(getPackageName() + "/");
-        item("Retour garde la radio et la musique", back ? "Activé : Retour revient à l'accueil sans couper le son"
+        item("6. Retour garde le son, touches du volant", back ? "Autorisé"
                         : "Appuyez puis activez « VW Launcher – Retour garde le son »",
                 v -> open(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-        item("Adresse Domicile", prefs.getString("addr_home", "Non définie"), v -> address("home", "Domicile"));
-        item("Adresse Travail", prefs.getString("addr_work", "Non définie"), v -> address("work", "Travail"));
+        boolean canInstall = getPackageManager().canRequestPackageInstalls();
+        item("7. Mises à jour par Internet", canInstall ? "Autorisé : les mises à jour s'installent seules"
+                        : "Appuyez puis activez « Autoriser cette source »",
+                v -> open(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:" + getPackageName()))));
     }
 
     private void makeDefault() {
@@ -213,7 +225,7 @@ public class SettingsActivity extends Activity {
 
     private void learnWheelKey() {
         if (!BackService.running) {
-            toast(this, "Activez d'abord « Retour garde la radio et la musique » (Général)");
+            toast(this, "Activez d'abord « Retour garde le son » (Autorisations, ligne 6)");
             return;
         }
         AlertDialog d = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
@@ -327,10 +339,6 @@ public class SettingsActivity extends Activity {
         if (status.getParent() == null) ((LinearLayout) r.getChildAt(0)).addView(status);
         r.addView(icon(this, R.drawable.ms_download, WHITE, 34));
         r.setOnClickListener(v -> Updater.check(this, true, status::setText));
-        boolean canInstall = getPackageManager().canRequestPackageInstalls();
-        item("Autoriser l'installation des mises à jour", canInstall ? "Autorisé : les mises à jour s'installent seules"
-                        : "Appuyez puis activez « Autoriser cette source »",
-                v -> open(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:" + getPackageName()))));
         toggle("Vérification automatique", "Toutes les 6 h et dès que l'écran se connecte à Internet", "update_auto", true);
         toggle("Installation automatique", "Installe sans demander quand une nouvelle version est trouvée", "update_install", true);
         TextView hint = text(this, "La première mise à jour peut afficher une confirmation d'Android ; les suivantes s'installent seules.", 18, GREY, false);

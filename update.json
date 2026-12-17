@@ -1,5 +1,5 @@
 {
-  "version": "1.9.5",
-  "apk": "releases/VW-Launcher-1.9.5.apk",
-  "notes": "• Réglages → Général : « Démarrage automatique fiable » (afficher par-dessus) et « Ne jamais mettre le launcher en veille »\n• Réglages → Mises à jour : autorisation d'installation des mises à jour"
+  "version": "1.9.6",
+  "apk": "releases/VW-Launcher-1.9.6.apk",
+  "notes": "• Tuile Vitesse : grand chiffre centré\n• Tuile Météo : température plus grande, mini/maxi sur sa ligne, description sur 2 lignes (plus de « … »)\n• Widgets Android : taille exacte de la tuile, sans marge en trop\n• Réglages : nouvelle rubrique « Autorisations » avec les 7 autorisations dans l'ordre ; Général simplifié"
 }
