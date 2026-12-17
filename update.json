@@ -1,5 +1,5 @@
 {
-  "version": "1.8.3",
-  "apk": "releases/VW-Launcher-1.8.3.apk",
-  "notes": "• Barre du haut plus haute : boutons et bouton des applis plus grands, plus faciles à toucher\n• Température et date affichées en entier à gauche (plus de « … »)\n• Page d'accueil 2 : halo marron, balayage fiable"
+  "version": "1.8.4",
+  "apk": "releases/VW-Launcher-1.8.4.apk",
+  "notes": "• Balayage entre les pages d'accueil : marche aussi lentement, la page suit le doigt, plus de menu GPS qui s'ouvre par erreur\n• Nouveau bouton en haut pour passer d'un affichage d'accueil à l'autre\n• Date en majuscules, mois en entier, centrée en haut"
 }

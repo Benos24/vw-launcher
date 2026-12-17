@@ -295,13 +295,27 @@ public class MainActivity extends Activity {
         voltText = text(this, "", 20, GREY, false);
         voltText.setContentDescription("Tension de la batterie");
         r.addView(voltText);
-        r.addView(gap(this, 22));
-        date = text(this, "", 22, WHITE, true);
-        r.addView(date);
         r.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
-        for (int i = 0; i < 5; i++) r.addView(slot("top" + i, 40, 74));
+        LinearLayout c = col(this);
+        c.setGravity(Gravity.CENTER_HORIZONTAL);
+        View handle = new View(this);
+        handle.setBackground(box(GREY, 2, 0, 0));
+        c.addView(handle, lp(64, 3));
+        date = text(this, "", 20, WHITE, true);
+        date.setPadding(0, px(9), 0, 0);
+        c.addView(date);
+        r.addView(c);
+        r.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        FrameLayout pages = new FrameLayout(this);
+        pages.addView(icon(this, R.drawable.ms_view_carousel_f, accent, 36), new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        pages.setContentDescription("Changer d'affichage d'accueil");
+        pages.setOnClickListener(v -> { closeDrawer(); showHomePage((homePage + 1) % homePages.length, true); });
+        press(pages, 12);
+        r.addView(pages, new LinearLayout.LayoutParams(px(70), -1));
         r.addView(separator(this));
-        r.addView(slot("top5", 40, 74));
+        for (int i = 0; i < 5; i++) r.addView(slot("top" + i, 40, 66));
+        r.addView(separator(this));
+        r.addView(slot("top5", 40, 66));
         r.addView(separator(this));
         r.addView(gridButton());
         bar.addView(r, new FrameLayout.LayoutParams(-1, -1));
@@ -430,26 +444,36 @@ public class MainActivity extends Activity {
      * changes page even when a tile or an Android widget keeps the touch for itself.
      */
     private class HomePager extends FrameLayout {
-        private float downX, downY;
+        private float downX, downY, lastX;
         private boolean swiped;
         private final int slop = ViewConfiguration.get(MainActivity.this).getScaledTouchSlop() * 2;
         HomePager(Context c) { super(c); }
+        // As soon as the finger clearly goes sideways the home screen owns the gesture: the tile under it
+        // gets a cancel (no tap, no long-press menu), and the page is chosen on release, so slow swipes work too.
         @Override public boolean dispatchTouchEvent(MotionEvent e) {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN: downX = e.getX(); downY = e.getY(); swiped = false; break;
                 case MotionEvent.ACTION_MOVE:
                     float dx = e.getX() - downX, dy = e.getY() - downY;
-                    if (!swiped && Math.abs(dx) > slop * 3 && Math.abs(dx) > 1.5f * Math.abs(dy)) {
+                    if (!swiped && Math.abs(dx) > slop && Math.abs(dx) > 1.5f * Math.abs(dy)) {
                         swiped = true;
-                        int target = homePage + (dx < 0 ? 1 : -1);
-                        if (target >= 0 && target < homePages.length) showHomePage(target, true);
-                        MotionEvent cancel = MotionEvent.obtain(e);   // the tile under the finger must not also act
+                        MotionEvent cancel = MotionEvent.obtain(e);
                         cancel.setAction(MotionEvent.ACTION_CANCEL);
                         super.dispatchTouchEvent(cancel);
                         cancel.recycle();
                     }
+                    if (swiped) for (View v : homePages) v.setTranslationX(v.getTranslationX() + (e.getX() - lastX));   // page follows the finger
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (swiped) {
+                        float d = e.getX() - downX;
+                        int target = homePage + (d < -getWidth() / 6f ? 1 : d > getWidth() / 6f ? -1 : 0);
+                        showHomePage(Math.max(0, Math.min(homePages.length - 1, target)), true);
+                    }
                     break;
             }
+            lastX = e.getX();
             return swiped || super.dispatchTouchEvent(e);
         }
         @Override protected void onSizeChanged(int w, int h, int ow, int oh) { super.onSizeChanged(w, h, ow, oh); post(() -> showHomePage(homePage, false)); }
@@ -955,7 +979,7 @@ public class MainActivity extends Activity {
         boolean h24 = prefs.getBoolean("h24", true);
         Date now = new Date();
         clock.setText(new SimpleDateFormat(h24 ? "HH:mm" : "h:mm a", Locale.FRANCE).format(now));
-        String d = new SimpleDateFormat("EEE d MMM", Locale.FRANCE).format(now);
+        String d = new SimpleDateFormat("EEEE d MMMM", Locale.FRANCE).format(now).toUpperCase(Locale.FRANCE);
         date.setText(prefs.contains("w_temp") ? Math.round(prefs.getFloat("w_temp", 0)) + "°C  ·  " + d : d);
         if (bigClock != null) {
             bigClock.setText(new SimpleDateFormat(h24 ? "HH:mm" : "h:mm", Locale.FRANCE).format(now));
