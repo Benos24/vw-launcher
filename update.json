@@ -1,5 +1,5 @@
 {
-  "version": "1.9.12",
-  "apk": "releases/VW-Launcher-1.9.12.apk",
-  "notes": "• La tuile Vitesse devient une Boussole style VW : rose qui tourne en direct, cap (N, NE… et degrés) et altitude\n• Titre personnalisable au-dessus de la voiture (Réglages → Général)"
+  "version": "2.0",
+  "apk": "releases/VW-Launcher-2.0.apk",
+  "notes": "• Menu des applis neutre comme sur VW : plus de bouton fermer, un appui hors d'une appli ou sur le bouton du bas le ferme\n• Boussole style VW, titre au-dessus de la voiture, réglages rangés (rubrique Autorisations)"
 }

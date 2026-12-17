@@ -902,11 +902,7 @@ public class MainActivity extends Activity {
         panel.setElevation(px(20));
         panel.setClickable(true);
         LinearLayout c = col(this);
-        c.setPadding(px(50), px(16), px(30), px(14));
-        LinearLayout head = row(this);
-        head.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
-        head.addView(headerButton(R.drawable.ms_close, "Fermer", v -> closeDrawer()));
-        c.addView(head);
+        c.setPadding(px(50), px(24), px(30), px(14));   // no header: closes by tapping outside an app or the bottom button
         drawerGrid = new GridLayout(this);
         drawerGrid.setColumnCount(6);
         drawerGrid.setRowCount(2);
@@ -919,16 +915,6 @@ public class MainActivity extends Activity {
         pp.setMargins(px(60), 0, px(60), 0);
         drawer.addView(panel, pp);
         return drawer;
-    }
-
-    private View headerButton(int res, String desc, View.OnClickListener l) {
-        FrameLayout f = new FrameLayout(this);
-        f.addView(icon(this, res, GREY, 30), new FrameLayout.LayoutParams(px(30), px(30), Gravity.CENTER));
-        f.setContentDescription(desc);
-        f.setOnClickListener(l);
-        f.setLayoutParams(lp(56, 48));
-        press(f, 10);
-        return f;
     }
 
     private View[] topInfo;
@@ -1279,6 +1265,7 @@ public class MainActivity extends Activity {
             if (e.getAction() == MotionEvent.ACTION_UP) {
                 float dx = e.getX() - downX;
                 if (dx < -slop) slidePage(1); else if (dx > slop && page > 0) slidePage(-1);
+                else if (Math.abs(dx) < slop) closeDrawer();   // tap on an empty spot of the panel
             }
             return true;
         }
