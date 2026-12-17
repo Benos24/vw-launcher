@@ -493,10 +493,31 @@ public class MainActivity extends Activity {
         car.setImageResource(R.drawable.cc_car);
         car.setAdjustViewBounds(true);
         car.setContentDescription("Volkswagen Passat CC");
+        // Car, with the optional title centred over it (same box = same centre, like the mockup).
+        LinearLayout carBox = col(this);
+        carBox.setGravity(Gravity.CENTER_HORIZONTAL);
+        String title = prefs.getString("car_title", "Welcome Amine").trim();
+        boolean withTitle = prefs.getBoolean("car_title_on", true) && !title.isEmpty();
+        if (withTitle) {
+            TextView tt = new TextView(this);
+            tt.setText(title);
+            tt.setTextColor(WHITE);
+            tt.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL));   // same face as the date
+            tt.setLetterSpacing(0.02f);
+            tt.setMaxLines(1);
+            tt.setGravity(Gravity.CENTER);
+            tt.setPadding(px(40), 0, 0, 0);   // nudged right, as validated on the mockup
+            // 54 px when it fits; longer texts ("Have a good drive") shrink to stay on one line over the car
+            tt.setAutoSizeTextTypeUniformWithConfiguration(px(28), px(54), 1, android.util.TypedValue.COMPLEX_UNIT_PX);
+            carBox.addView(tt, new LinearLayout.LayoutParams(-1, px(66)));
+        }
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(-1, -2);
+        ip.topMargin = withTitle ? px(46) : 0;
+        carBox.addView(car, ip);
         FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(px(660), -2, Gravity.END | Gravity.CENTER_VERTICAL);
-        cp.topMargin = px(110);
+        cp.topMargin = withTitle ? px(10) : px(110);
         cp.rightMargin = px(56);
-        f.addView(car, cp);
+        f.addView(carBox, cp);
         LinearLayout c = col(this);
         c.setGravity(Gravity.CENTER_VERTICAL);
         c.setPadding(px(20), 0, 0, 0);

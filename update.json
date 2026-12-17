@@ -1,5 +1,5 @@
 {
-  "version": "1.9.10",
-  "apk": "releases/VW-Launcher-1.9.10.apk",
-  "notes": "• Petite barre décorative du haut : au centre exact de l'écran\n• Température | date alignées sur la même ligne que l'heure et les icônes\n• Tuile Musique : pochette et titre centrés"
+  "version": "1.9.11",
+  "apk": "releases/VW-Launcher-1.9.11.apk",
+  "notes": "• Page voiture : titre centré au-dessus de la voiture (« Welcome Amine » par défaut)\n• Réglages → Général : activer le titre et changer son texte ; un texte long se réduit pour tenir sur une ligne"
 }

@@ -140,6 +140,15 @@ public class SettingsActivity extends Activity {
     private void general() {
         toggle("Ouvrir au démarrage de l'écran", "Relance le launcher à l'allumage, même si l'écran remet son launcher d'origine", "boot_start", true);
         toggle("Format 24 heures", "Sinon 1:50 PM", "h24", true);
+        toggle("Titre au-dessus de la voiture", "Texte centré au-dessus de la voiture, sur la page voiture", "car_title_on", true);
+        item("Texte du titre", prefs.getString("car_title", "Welcome Amine"), v -> {
+            android.widget.EditText e = new android.widget.EditText(this);
+            e.setSingleLine(true);
+            e.setText(prefs.getString("car_title", "Welcome Amine"));
+            new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Texte du titre").setView(e)
+                    .setPositiveButton("OK", (d, w) -> { prefs.edit().putString("car_title", e.getText().toString().trim()).putBoolean("dirty", true).apply(); build(); })
+                    .setNegativeButton("Annuler", null).show();
+        });
         item("Adresse Domicile", prefs.getString("addr_home", "Non définie"), v -> address("home", "Domicile"));
         item("Adresse Travail", prefs.getString("addr_work", "Non définie"), v -> address("work", "Travail"));
     }
