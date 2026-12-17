@@ -319,6 +319,10 @@ public class SettingsActivity extends Activity {
         if (status.getParent() == null) ((LinearLayout) r.getChildAt(0)).addView(status);
         r.addView(icon(this, R.drawable.ms_download, WHITE, 34));
         r.setOnClickListener(v -> Updater.check(this, true, status::setText));
+        boolean canInstall = getPackageManager().canRequestPackageInstalls();
+        item("Autoriser l'installation des mises à jour", canInstall ? "Autorisé : les mises à jour s'installent seules"
+                        : "Appuyez puis activez « Autoriser cette source »",
+                v -> open(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:" + getPackageName()))));
         toggle("Vérification automatique", "Toutes les 6 h et dès que l'écran se connecte à Internet", "update_auto", true);
         toggle("Installation automatique", "Installe sans demander quand une nouvelle version est trouvée", "update_install", true);
         TextView hint = text(this, "La première mise à jour peut afficher une confirmation d'Android ; les suivantes s'installent seules.", 18, GREY, false);

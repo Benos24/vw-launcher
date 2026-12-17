@@ -1,5 +1,5 @@
 {
-  "version": "1.9.3",
-  "apk": "releases/VW-Launcher-1.9.3.apk",
-  "notes": "• Points de page retirés en bas de l'accueil (le bouton du haut les remplace)\n• Température | date mieux espacées en haut\n• Lecteur de la page voiture sur la source active, 3 styles dans les réglages"
+  "version": "1.9.4",
+  "apk": "releases/VW-Launcher-1.9.4.apk",
+  "notes": "• Réglages → Mises à jour : nouvelle ligne pour autoriser l'installation automatique des mises à jour\n• Points de page retirés, température | date mieux espacées"
 }
