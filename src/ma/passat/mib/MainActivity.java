@@ -19,6 +19,10 @@ import android.graphics.drawable.GradientDrawable;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
+import android.appwidget.AppWidgetHost;
+import android.appwidget.AppWidgetHostView;
+import android.appwidget.AppWidgetManager;
+import android.appwidget.AppWidgetProviderInfo;
 import android.media.AudioManager;
 import android.net.ConnectivityManager;
 import android.net.Network;
@@ -72,6 +76,12 @@ public class MainActivity extends Activity {
     private View mediaBar, mediaFill;
     private long lastFix;
     private ConnectivityManager.NetworkCallback netCb;
+    private AppWidgetHost host;
+    private AppWidgetManager awm;
+    private String widgetSlot;
+    private int widgetId = -1;
+    private static final int REQ_BIND = 11, REQ_CONF = 12;
+    private static final String[][] TILE_NAMES = {{"nav", "Navigation"}, {"speed", "Vitesse"}, {"weather", "Météo"}, {"media", "Musique"}};
     private View[] volDots;
     private FrameLayout drawer;
     private GridLayout drawerGrid;
@@ -93,6 +103,8 @@ public class MainActivity extends Activity {
         audio = getSystemService(AudioManager.class);
         loc = getSystemService(LocationManager.class);
         msm = getSystemService(MediaSessionManager.class);
+        awm = AppWidgetManager.getInstance(this);
+        host = new AppWidgetHost(this, 1024);
         rebuild();
         IntentFilter f = new IntentFilter(Intent.ACTION_TIME_TICK);
         f.addAction(Intent.ACTION_TIME_CHANGED);
@@ -140,6 +152,16 @@ public class MainActivity extends Activity {
                 .setTitle("Launcher mis à jour en version " + cur)
                 .setMessage(notes.isEmpty() ? "Nouvelle version installée." : notes)
                 .setPositiveButton("OK", null).show();
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        try { host.startListening(); } catch (Exception ignored) { }
+    }
+
+    @Override protected void onStop() {
+        super.onStop();
+        try { host.stopListening(); } catch (Exception ignored) { }
     }
 
     @Override protected void onPause() {
@@ -229,7 +251,11 @@ public class MainActivity extends Activity {
     }
 
     private void chooseFor(String id) {
-        pickApp(this, "Choisir l'appli pour cet emplacement", true, a -> { Apps.setSlot(this, id, a); rebuild(); });
+        pickApp(this, "Choisir l'appli pour cet emplacement", true, a -> {
+            Apps.setSlot(this, id, a);
+            toast(this, a == null ? "Emplacement vidé" : "Ouvrira désormais : " + a.label);
+            rebuild();
+        });
     }
 
     private View topBar() {
@@ -327,8 +353,8 @@ public class MainActivity extends Activity {
         View sq = new View(this);
         sq.setBackground(box(0, 7, accent, 3));
         home.addView(sq, new FrameLayout.LayoutParams(px(40), px(40), Gravity.CENTER));
-        home.setContentDescription("Accueil");
-        home.setOnClickListener(v -> closeDrawer());
+        home.setContentDescription("Accueil / menu des applis");
+        home.setOnClickListener(v -> { if (drawer.getVisibility() == View.VISIBLE) closeDrawer(); else openDrawer(); });
         home.setOnLongClickListener(v -> { openSettings(); return true; });
         press(home, 12);
         r.addView(home, lp(72, 60));
@@ -359,18 +385,17 @@ public class MainActivity extends Activity {
     private View home() {
         LinearLayout r = row(this);
         r.setGravity(Gravity.TOP);
-        r.addView(mapTile(), new LinearLayout.LayoutParams(px(760), -1));
+        r.addView(widgetOr("nav", mapTile()), new LinearLayout.LayoutParams(px(760), -1));
         r.addView(gap(this, 16));
         LinearLayout right = col(this);
         LinearLayout top = row(this);
-        top.addView(speedTile(), weight(1));
+        top.addView(widgetOr("speed", speedTile()), weight(1));
         top.addView(gap(this, 14));
-        top.addView(weatherTile(), weight(1));
+        top.addView(widgetOr("weather", weatherTile()), weight(1));
         right.addView(top, new LinearLayout.LayoutParams(-1, 0, 1));
         right.addView(gap(this, 14));
-        right.addView(mediaTile(), new LinearLayout.LayoutParams(-1, px(290)));
+        right.addView(widgetOr("media", mediaTile()), new LinearLayout.LayoutParams(-1, px(290)));
         r.addView(right, new LinearLayout.LayoutParams(0, -1, 1));
-        r.setOnLongClickListener(v -> { openSettings(); return true; });
         return r;
     }
 
@@ -378,7 +403,10 @@ public class MainActivity extends Activity {
         FrameLayout f = new FrameLayout(this);
         f.setBackground(box(0xFFE3E3E6, 10, 0, 0));
         f.setClipToOutline(true);
-        f.addView(new MapPreview(this), new FrameLayout.LayoutParams(-1, -1));
+        MapPreview map = new MapPreview(this);
+        map.setOnClickListener(v -> { if (!Apps.launch(this, Apps.slot(this, "nav"))) chooseFor("nav"); });
+        map.setOnLongClickListener(v -> { tileMenu("nav"); return true; });
+        f.addView(map, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout cards = row(this);
         cards.addView(destCard("home", "Domicile", R.drawable.ms_home_f), weight(1));
         cards.addView(gap(this, 14));
@@ -397,7 +425,7 @@ public class MainActivity extends Activity {
         t.setPadding(px(12), 0, 0, 0);
         pill.addView(t);
         pill.setOnClickListener(v -> { if (!Apps.launch(this, Apps.slot(this, "nav"))) chooseFor("nav"); });
-        pill.setOnLongClickListener(v -> { chooseFor("nav"); return true; });
+        pill.setOnLongClickListener(v -> { tileMenu("nav"); return true; });
         press(pill, 28);
         FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(-2, px(56), Gravity.BOTTOM | Gravity.START);
         pp.setMargins(px(24), 0, 0, px(24));
@@ -475,14 +503,14 @@ public class MainActivity extends Activity {
         tile(t);
         t.setPadding(px(18), px(16), px(18), px(16));
         t.setOnClickListener(v -> { if (!Apps.launch(this, Apps.slot(this, slotId))) chooseFor(slotId); });
-        t.setOnLongClickListener(v -> { chooseFor(slotId); return true; });
+        t.setOnLongClickListener(v -> { tileMenu(slotId); return true; });
         press(t, 14);
         return t;
     }
 
     private View speedTile() {
         LinearLayout t = tileBox("speed");
-        t.addView(text(this, "Vitesse", 20, 0xFFD8DADD, false));
+        t.addView(tileHeader(text(this, "Vitesse", 20, 0xFFD8DADD, false), "speed"));
         t.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
         LinearLayout r = row(this);
         r.setGravity(Gravity.BOTTOM);
@@ -500,7 +528,7 @@ public class MainActivity extends Activity {
     private View weatherTile() {
         LinearLayout t = tileBox("weather");
         weatherCity = text(this, "Météo", 20, 0xFFD8DADD, false);
-        t.addView(weatherCity);
+        t.addView(tileHeader(weatherCity, "weather"));
         t.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
         LinearLayout r = row(this);
         weatherIcon = icon(this, R.drawable.ms_partly_cloudy_day_f, 0xFFFFC23D, 44);
@@ -523,7 +551,7 @@ public class MainActivity extends Activity {
         mediaSource = text(this, "Musique", 20, 0xFFD8DADD, false);
         mediaSource.setPadding(px(8), 0, 0, 0);
         head.addView(mediaSource, new LinearLayout.LayoutParams(0, -2, 1));
-        head.addView(icon(this, R.drawable.ms_music_note_f, 0xFFFF3048, 26));
+        head.addView(slotGlyph(this, Apps.slot(this, "media"), 26, vw));
         t.addView(head);
         t.addView(gap(this, 14));
         LinearLayout mid = row(this);
@@ -585,7 +613,18 @@ public class MainActivity extends Activity {
         c.setPadding(px(50), px(16), px(30), px(14));
         LinearLayout head = row(this);
         head.addView(text(this, "Applis", 22, GREY, true), new LinearLayout.LayoutParams(0, -2, 1));
-        head.addView(headerButton(R.drawable.ms_settings, "Réglages du launcher", v -> openSettings()));
+        LinearLayout set = row(this);
+        set.setBackground(box(0xFF26282C, 22, 0, 0));
+        set.setPadding(px(16), 0, px(18), 0);
+        set.addView(icon(this, R.drawable.ms_settings, accent, 26));
+        TextView st = text(this, "Launcher settings", 18, WHITE, false);
+        st.setPadding(px(10), 0, 0, 0);
+        set.addView(st);
+        set.setContentDescription("Réglages du launcher");
+        set.setOnClickListener(v -> { closeDrawer(); openSettings(); });
+        press(set, 22);
+        head.addView(set, new LinearLayout.LayoutParams(-2, px(44)));
+        head.addView(gap(this, 10));
         head.addView(headerButton(R.drawable.ms_close, "Fermer", v -> closeDrawer()));
         c.addView(head);
         drawerGrid = new GridLayout(this);
@@ -625,12 +664,14 @@ public class MainActivity extends Activity {
 
     private void fillDrawer() {
         List<Apps.AppInfo> apps = Apps.ordered(this);
-        int pages = Math.max(1, (apps.size() + PAGE - 1) / PAGE);
+        int total = apps.size() + 1; // + the "Launcher settings" icon at the very end
+        int pages = Math.max(1, (total + PAGE - 1) / PAGE);
         page = Math.max(0, Math.min(page, pages - 1));
         drawerGrid.removeAllViews();
         int cellW = (drawerGrid.getWidth() > 0 ? drawerGrid.getWidth() : px(1040)) / 6;
         int cellH = (drawerGrid.getHeight() > 0 ? drawerGrid.getHeight() : px(420)) / 2;
-        for (int i = page * PAGE; i < Math.min(apps.size(), (page + 1) * PAGE); i++) {
+        for (int i = page * PAGE; i < Math.min(total, (page + 1) * PAGE); i++) {
+            if (i == apps.size()) { drawerGrid.addView(settingsCell(), cellParams(cellW, cellH)); continue; }
             Apps.AppInfo a = apps.get(i);
             final int index = i;
             LinearLayout cell = col(this);
@@ -669,6 +710,30 @@ public class MainActivity extends Activity {
         drawerGrid.setTranslationX(dir * px(160));
         drawerGrid.setAlpha(0f);
         drawerGrid.animate().translationX(0).alpha(1f).setDuration(180).start();
+    }
+
+    private GridLayout.LayoutParams cellParams(int w, int h) {
+        GridLayout.LayoutParams p = new GridLayout.LayoutParams();
+        p.width = w; p.height = h;
+        return p;
+    }
+
+    private View settingsCell() {
+        LinearLayout cell = col(this);
+        cell.setGravity(Gravity.CENTER);
+        FrameLayout ic = new FrameLayout(this);
+        ic.setBackground(box(0xFF08090A, 12, 0xFF1E2024, 1));
+        ic.setElevation(px(4));
+        ic.addView(icon(this, R.drawable.ms_settings_f, accent, 58), new FrameLayout.LayoutParams(px(58), px(58), Gravity.CENTER));
+        cell.addView(ic, lp(112, 112));
+        TextView l = text(this, "Launcher settings", 22, WHITE, false);
+        l.setGravity(Gravity.CENTER);
+        l.setPadding(px(4), px(12), px(4), 0);
+        cell.addView(l, new LinearLayout.LayoutParams(-1, -2));
+        cell.setContentDescription("Réglages du launcher");
+        cell.setOnClickListener(v -> { closeDrawer(); openSettings(); });
+        press(cell, 12);
+        return cell;
     }
 
     private void fillDrawerIfSized() { if (drawerGrid.getWidth() > 0) fillDrawer(); }
@@ -964,6 +1029,144 @@ public class MainActivity extends Activity {
     }
 
     private void openSettings() { startActivity(new Intent(this, SettingsActivity.class)); }
+
+    // ---------------------------------------------------------------- tile menu & Android widgets
+
+    private static String tileName(String slot) {
+        for (String[] t : TILE_NAMES) if (t[0].equals(slot)) return t[1];
+        return slot;
+    }
+
+    /** Header row of a tile: its title, and on the right the icon of the app it opens. */
+    private View tileHeader(TextView title, String slot) {
+        LinearLayout h = row(this);
+        h.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        h.addView(slotGlyph(this, Apps.slot(this, slot), 24, vw));
+        return h;
+    }
+
+    /** Long press on a tile: change the app it opens, or show an Android widget instead. */
+    private void tileMenu(String slot) {
+        Apps.AppInfo a = Apps.slot(this, slot);
+        boolean hasWidget = prefs.getInt("widget_" + slot, -1) != -1;
+        List<String> items = new java.util.ArrayList<>();
+        items.add("Choisir l'appli ouverte (actuelle : " + (a == null ? "aucune" : a.label) + ")");
+        items.add("Afficher un widget Android à la place");
+        if (hasWidget) items.add("Remettre la tuile " + tileName(slot) + " d'origine");
+        if (slot.equals("nav")) { items.add("Modifier l'adresse Domicile"); items.add("Modifier l'adresse Travail"); }
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Tuile " + tileName(slot))
+                .setItems(items.toArray(new String[0]), (d, w) -> {
+                    String it = items.get(w);
+                    if (w == 0) chooseFor(slot);
+                    else if (w == 1) pickWidget(slot);
+                    else if (it.startsWith("Remettre")) { removeWidget(slot); rebuild(); }
+                    else if (it.endsWith("Domicile")) editAddress("home", "Domicile");
+                    else editAddress("work", "Travail");
+                }).show();
+    }
+
+    private View widgetOr(String slot, View builtIn) {
+        int id = prefs.getInt("widget_" + slot, -1);
+        AppWidgetProviderInfo info = id == -1 ? null : awm.getAppWidgetInfo(id);
+        if (info == null) return builtIn;
+        LongPressFrame f = new LongPressFrame(this, () -> tileMenu(slot));
+        tile(f);
+        f.setPadding(px(8), px(8), px(8), px(8));
+        AppWidgetHostView hv = host.createView(getApplicationContext(), id, info);
+        f.addView(hv, new FrameLayout.LayoutParams(-1, -1));
+        return f;
+    }
+
+    private void pickWidget(String slot) {
+        final List<AppWidgetProviderInfo> list = new java.util.ArrayList<>(awm.getInstalledProviders());
+        if (list.isEmpty()) { toast(this, "Aucun widget disponible sur cet écran"); return; }
+        PackageManager pm = getPackageManager();
+        java.util.Collections.sort(list, (x, y) -> String.valueOf(x.loadLabel(pm)).compareToIgnoreCase(String.valueOf(y.loadLabel(pm))));
+        String[] names = new String[list.size()];
+        for (int i = 0; i < list.size(); i++) {
+            String app;
+            try { app = String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(list.get(i).provider.getPackageName(), 0))); }
+            catch (Exception e) { app = list.get(i).provider.getPackageName(); }
+            names[i] = app + " – " + list.get(i).loadLabel(pm);
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Widget pour la tuile " + tileName(slot))
+                .setItems(names, (d, w) -> {
+                    AppWidgetProviderInfo info = list.get(w);
+                    widgetSlot = slot;
+                    widgetId = host.allocateAppWidgetId();
+                    if (awm.bindAppWidgetIdIfAllowed(widgetId, info.provider)) configureOrSave(info);
+                    else {
+                        Intent i = new Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+                                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+                                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider);
+                        try { startActivityForResult(i, REQ_BIND); }
+                        catch (Exception e) { host.deleteAppWidgetId(widgetId); toast(this, "Cet écran refuse l'ajout de widgets"); }
+                    }
+                }).setNegativeButton("Annuler", null).show();
+    }
+
+    private void configureOrSave(AppWidgetProviderInfo info) {
+        if (info != null && info.configure != null) {
+            try { host.startAppWidgetConfigureActivityForResult(this, widgetId, 0, REQ_CONF, null); return; }
+            catch (Exception ignored) { } // no configuration screen reachable: use the widget as it is
+        }
+        saveWidget();
+    }
+
+    private void saveWidget() {
+        removeWidget(widgetSlot);
+        prefs.edit().putInt("widget_" + widgetSlot, widgetId).apply();
+        rebuild();
+    }
+
+    private void removeWidget(String slot) {
+        int old = prefs.getInt("widget_" + slot, -1);
+        if (old != -1) { host.deleteAppWidgetId(old); prefs.edit().remove("widget_" + slot).apply(); }
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != REQ_BIND && req != REQ_CONF) return;
+        if (res != RESULT_OK) { host.deleteAppWidgetId(widgetId); return; }
+        if (req == REQ_BIND) configureOrSave(awm.getAppWidgetInfo(widgetId)); else saveWidget();
+    }
+
+    /** Frame that reports a long press even when its child (an Android widget) handles touches itself. */
+    private class LongPressFrame extends FrameLayout {
+        private final Runnable action;
+        private final int slop = ViewConfiguration.get(MainActivity.this).getScaledTouchSlop();
+        private float x, y;
+        private boolean fired;
+        private final Runnable fire = new Runnable() {
+            @Override public void run() { fired = true; performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); action.run(); }
+        };
+        LongPressFrame(Context c, Runnable a) { super(c); action = a; }
+        @Override public boolean onInterceptTouchEvent(MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    x = e.getX(); y = e.getY(); fired = false;
+                    postDelayed(fire, ViewConfiguration.getLongPressTimeout());
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    if (Math.abs(e.getX() - x) > slop || Math.abs(e.getY() - y) > slop) removeCallbacks(fire);
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    removeCallbacks(fire);
+                    break;
+            }
+            return fired; // once fired, the widget gets a cancel instead of a click
+        }
+        // Touches the widget ignores land here: keep tracking them so a quick tap never ends as a long press.
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            int act = e.getActionMasked();
+            if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) removeCallbacks(fire);
+            else if (act == MotionEvent.ACTION_MOVE && (Math.abs(e.getX() - x) > slop || Math.abs(e.getY() - y) > slop)) removeCallbacks(fire);
+            return true;
+        }
+    }
 
     private void safeStart(Intent i) {
         try { startActivity(i); } catch (Exception e) { toast(this, "Action indisponible sur cet appareil"); }

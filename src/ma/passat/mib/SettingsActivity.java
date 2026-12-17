@@ -208,7 +208,7 @@ public class SettingsActivity extends Activity {
             {"nav", "Tuile Navigation"}, {"speed", "Tuile Vitesse"}, {"weather", "Tuile Météo"}, {"media", "Tuile Musique"}};
 
     private void shortcuts() {
-        TextView hint = text(this, "Astuce : un appui long sur n'importe quelle icône ou tuile de l'accueil permet aussi de la changer.", 18, GREY, false);
+        TextView hint = text(this, "Astuce : appui long sur une icône pour changer son appli ; appui long sur une tuile pour changer son appli ou la remplacer par un widget Android.", 18, GREY, false);
         hint.setSingleLine(false);
         hint.setPadding(0, 0, 0, px(10));
         list.addView(hint);

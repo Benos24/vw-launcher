@@ -152,7 +152,7 @@ final class Ui {
         ImageView i = new ImageView(c);
         Apps.Style s = (a != null && vwStyle) ? Apps.styleFor(a.label) : null;
         if (a == null) {
-            i.setImageResource(R.drawable.ms_apps);
+            i.setImageResource(R.drawable.ms_add); // empty slot: "+" so it is not mistaken for the app menu
             i.setColorFilter(DIM);
         } else if (s != null) {
             i.setImageResource(s.icon);
