@@ -239,7 +239,7 @@ public class MainActivity extends Activity {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(bgs[Math.min(2, prefs.getInt("bg", 0))]);
         LinearLayout content = col(this);
-        content.addView(topBar(), new LinearLayout.LayoutParams(-1, px(64)));
+        content.addView(topBar(), new LinearLayout.LayoutParams(-1, px(80)));   // taller: easier to hit while driving
         FrameLayout middle = new FrameLayout(this);
         middle.setPadding(px(28), px(6), px(24), px(10));
         middle.addView(home(), new FrameLayout.LayoutParams(-1, -1));
@@ -258,7 +258,7 @@ public class MainActivity extends Activity {
     private View slot(String id, float glyph, float w) {
         Apps.AppInfo a = Apps.slot(this, id);
         FrameLayout f = new FrameLayout(this);
-        f.setLayoutParams(lp(w, 56));
+        f.setLayoutParams(new LinearLayout.LayoutParams(px(w), -1));   // full bar height: the whole strip is the button
         ImageView g = slotGlyph(this, a, glyph, vw);
         f.addView(g, new FrameLayout.LayoutParams(px(glyph), px(glyph), Gravity.CENTER));
         f.setContentDescription(a == null ? "Emplacement vide" : a.label);
@@ -295,25 +295,17 @@ public class MainActivity extends Activity {
         voltText = text(this, "", 20, GREY, false);
         voltText.setContentDescription("Tension de la batterie");
         r.addView(voltText);
+        r.addView(gap(this, 22));
+        date = text(this, "", 22, WHITE, true);
+        r.addView(date);
         r.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
-        for (int i = 0; i < 5; i++) r.addView(slot("top" + i, 32, 56));
+        for (int i = 0; i < 5; i++) r.addView(slot("top" + i, 40, 74));
         r.addView(separator(this));
-        r.addView(slot("top5", 32, 56));
+        r.addView(slot("top5", 40, 74));
         r.addView(separator(this));
         r.addView(gridButton());
         bar.addView(r, new FrameLayout.LayoutParams(-1, -1));
 
-        LinearLayout c = col(this);
-        c.setGravity(Gravity.CENTER_HORIZONTAL);
-        View handle = new View(this);
-        handle.setBackground(box(GREY, 2, 0, 0));
-        c.addView(handle, lp(64, 3));
-        date = text(this, "", 20, WHITE, true);
-        date.setPadding(0, px(9), 0, 0);
-        c.addView(date);
-        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL | Gravity.TOP);
-        cp.topMargin = px(8);
-        bar.addView(c, cp);
         return bar;
     }
 
@@ -324,13 +316,13 @@ public class MainActivity extends Activity {
             View d = new View(this);
             d.setBackground(box(accent, 1.5f, 0, 0));
             GridLayout.LayoutParams p = new GridLayout.LayoutParams();
-            p.width = px(7); p.height = px(7);
+            p.width = px(9); p.height = px(9);
             p.setMargins(px(1.5f), px(1.5f), px(1.5f), px(1.5f));
             g.addView(d, p);
         }
         FrameLayout f = new FrameLayout(this);
         f.addView(g, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
-        f.setLayoutParams(lp(64, 56));
+        f.setLayoutParams(new LinearLayout.LayoutParams(px(80), -1));
         f.setContentDescription("Toutes les applis");
         f.setOnClickListener(v -> { if (drawer.getVisibility() == View.VISIBLE) closeDrawer(); else openDrawer(); });
         f.setOnLongClickListener(v -> { openSettings(); return true; });

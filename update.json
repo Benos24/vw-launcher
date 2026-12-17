@@ -1,5 +1,5 @@
 {
-  "version": "1.8.2",
-  "apk": "releases/VW-Launcher-1.8.2.apk",
-  "notes": "• Page d'accueil 2 : halo marron derrière la voiture, comme sur la maquette\n• Balayage entre les pages d'accueil fiable, points cliquables"
+  "version": "1.8.3",
+  "apk": "releases/VW-Launcher-1.8.3.apk",
+  "notes": "• Barre du haut plus haute : boutons et bouton des applis plus grands, plus faciles à toucher\n• Température et date affichées en entier à gauche (plus de « … »)\n• Page d'accueil 2 : halo marron, balayage fiable"
 }
