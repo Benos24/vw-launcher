@@ -1,5 +1,5 @@
 {
-  "version": "1.9.7",
-  "apk": "releases/VW-Launcher-1.9.7.apk",
-  "notes": "• Tuile Météo : titre « Météo », icône, température, mini/maxi et description centrés au milieu de la tuile\n• Tuile Vitesse : grand chiffre centré\n• Réglages : rubrique « Autorisations » avec les 7 autorisations dans l'ordre"
+  "version": "1.9.8",
+  "apk": "releases/VW-Launcher-1.9.8.apk",
+  "notes": "• Tuiles : titres centrés en police Montserrat, plus grands et plus lisibles\n• « + » retirés des tuiles (appui long pour changer l'appli, comme avant)\n• Tuile Météo centrée, titre « Météo »"
 }

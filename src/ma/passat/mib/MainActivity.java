@@ -737,11 +737,12 @@ public class MainActivity extends Activity {
         });
         t.setClipToOutline(true);
         LinearLayout head = row(this);
+        head.setGravity(Gravity.CENTER);
         head.addView(icon(this, R.drawable.ms_music_note, accent, 22));
         mediaSource = text(this, "Musique", 20, 0xFFD8DADD, false);
+        styleTitle(mediaSource);
         mediaSource.setPadding(px(8), 0, 0, 0);
-        head.addView(mediaSource, new LinearLayout.LayoutParams(0, -2, 1));
-        head.addView(slotGlyph(this, Apps.slot(this, "media"), 26, vw));
+        head.addView(mediaSource, new LinearLayout.LayoutParams(-2, -2));
         t.addView(head);
         t.addView(gap(this, 14));
         LinearLayout mid = row(this);
@@ -1565,11 +1566,23 @@ public class MainActivity extends Activity {
     }
 
     /** Header row of a tile: its title, and on the right the icon of the app it opens. */
+    /** Tile title: centred, Montserrat SemiBold, no "+" (long press still changes the app). */
     private View tileHeader(TextView title, String slot) {
-        LinearLayout h = row(this);
-        h.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        h.addView(slotGlyph(this, Apps.slot(this, slot), 24, vw));
-        return h;
+        styleTitle(title);
+        title.setGravity(Gravity.CENTER_HORIZONTAL);
+        return title;
+    }
+
+    private android.graphics.Typeface titleFace;
+    private void styleTitle(TextView t) {
+        if (titleFace == null) {
+            try { titleFace = new android.graphics.Typeface.Builder(getAssets(), "Montserrat.ttf").setFontVariationSettings("'wght' 600").build(); }
+            catch (Exception e) { titleFace = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL); }
+        }
+        t.setTypeface(titleFace);
+        t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px(22));
+        t.setTextColor(WHITE);
+        t.setLetterSpacing(0.03f);
     }
 
     /** Opens the nav app; in window mode it is laid over the map tile (needs freeform windows on the unit). */
