@@ -466,6 +466,18 @@ public class MainActivity extends Activity {
     /** Page 2: big clock, date, weather and the car, like the MIB4 vehicle screen. */
     private View homeCar() {
         FrameLayout f = new FrameLayout(this);
+        // Warm brown glow behind the car, as in the mockup (rgba(176,122,78,.18) fading to black).
+        View glow = new View(this) {
+            @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+                GradientDrawable g = new GradientDrawable();
+                g.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+                g.setColors(new int[]{0x2EB07A4E, 0x14B07A4E, 0x00000000});
+                g.setGradientCenter(0.72f, 0.68f);
+                g.setGradientRadius(Math.max(w, h) * 0.62f);
+                setBackground(g);
+            }
+        };
+        f.addView(glow, new FrameLayout.LayoutParams(-1, -1));
         ImageView car = new ImageView(this);
         car.setImageResource(R.drawable.cc_car);
         car.setAdjustViewBounds(true);

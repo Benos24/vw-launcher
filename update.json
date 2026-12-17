@@ -1,5 +1,5 @@
 {
-  "version": "1.8.1",
-  "apk": "releases/VW-Launcher-1.8.1.apk",
-  "notes": "• Corrigé : le balayage entre les pages d'accueil ne marchait pas au-dessus des tuiles\n• Appui sur les points en bas de l'accueil : change aussi de page"
+  "version": "1.8.2",
+  "apk": "releases/VW-Launcher-1.8.2.apk",
+  "notes": "• Page d'accueil 2 : halo marron derrière la voiture, comme sur la maquette\n• Balayage entre les pages d'accueil fiable, points cliquables"
 }
