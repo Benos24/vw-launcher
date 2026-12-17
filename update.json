@@ -1,5 +1,5 @@
 {
-  "version": "1.9",
-  "apk": "releases/VW-Launcher-1.9.apk",
-  "notes": "• Page voiture : mini-lecteur au centre de la barre du haut (pochette, titre, artiste, lecture/pause ; appui = ouvre le lecteur)\n• Grande horloge en police Montserrat semi-grasse, date plus grande\n• Barre du haut (page tuiles) : « 21°C / Jeudi 17 Décembre » centré sur une ligne"
+  "version": "1.9.1",
+  "apk": "releases/VW-Launcher-1.9.1.apk",
+  "notes": "• Corrigé : la température et la date du haut étaient coupées (« 12°C… »), elles s'affichent maintenant en entier\n• Le mini-lecteur suit la source qui joue vraiment (Spotify, Music, Bluetooth, ZLINK/CarPlay…)"
 }

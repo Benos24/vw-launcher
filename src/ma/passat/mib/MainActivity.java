@@ -90,7 +90,7 @@ public class MainActivity extends Activity {
     private AudioManager audio;
     private LocationManager loc;
     private MediaSessionManager msm;
-    private MediaController controller;
+    private MediaController controller, live;   // live = the source actually heard (radio, CarPlay, Spotify…)
     private final Handler ui = new Handler(Looper.getMainLooper());
     private Fyt fyt;
     private boolean fytBound;
@@ -303,7 +303,7 @@ public class MainActivity extends Activity {
         c.addView(handle, lp(64, 3));
         date = text(this, "", 21, WHITE, true);
         date.setPadding(0, px(9), 0, 0);
-        c.addView(date);
+        c.addView(date, new LinearLayout.LayoutParams(-2, -2));   // wrap: re-measured every time the text changes
         FrameLayout centre = new FrameLayout(this);
         centre.addView(c, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         centre.addView(miniPlayer(), new FrameLayout.LayoutParams(px(420), px(58), Gravity.CENTER));
@@ -1161,7 +1161,7 @@ public class MainActivity extends Activity {
 
     private final MediaController.Callback mediaCb = new MediaController.Callback() {
         @Override public void onMetadataChanged(MediaMetadata m) { showMedia(); }
-        @Override public void onPlaybackStateChanged(PlaybackState s) { showMedia(); }
+        @Override public void onPlaybackStateChanged(PlaybackState s) { refreshController(); }   // another source may have taken over
         @Override public void onSessionDestroyed() { controller = null; showMedia(); }
     };
 
@@ -1186,8 +1186,11 @@ public class MainActivity extends Activity {
 
     private void pickController(List<MediaController> list) {
         if (controller != null) controller.unregisterCallback(mediaCb);
+        if (live != null && live != controller) live.unregisterCallback(mediaCb);
         controller = pick(list, mediaPackage());
+        live = pick(list, null);   // playing session first, else the most recent one
         if (controller != null) controller.registerCallback(mediaCb, ui);
+        if (live != null && live != controller) live.registerCallback(mediaCb, ui);
         showMedia();
     }
 
