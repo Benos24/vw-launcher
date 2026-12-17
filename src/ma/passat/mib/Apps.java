@@ -27,6 +27,11 @@ final class Apps {
         final Drawable icon;
         AppInfo(String l, ComponentName c, Drawable i) { label = l; cn = c; icon = i; }
         String key() { return cn.flattenToShortString(); }
+        /** A drawable can sit in only one view at a time: hand each view its own copy. */
+        Drawable fresh() {
+            Drawable.ConstantState cs = icon.getConstantState();
+            return cs == null ? icon : cs.newDrawable().mutate();
+        }
     }
 
     static final class Style {

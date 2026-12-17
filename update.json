@@ -1,5 +1,5 @@
 {
-  "version": "1.1",
-  "apk": "releases/VW-Launcher-1.1.apk",
-  "notes": "Mises à jour automatiques par Internet"
+  "version": "1.2",
+  "apk": "releases/VW-Launcher-1.2.apk",
+  "notes": "• Indicateurs réels : globe blanc si Internet, repère blanc si GPS\n• Température et date au centre de la barre du haut\n• Météo avec mini/maxi du jour\n• Barre de progression et durée du morceau en cours\n• Appui sur le chiffre du volume : couper/rétablir le son\n• Effet d'appui discret sur tous les boutons, pages du menu qui glissent\n• Appui long sur l'accueil : réglages ; tri A→Z du menu\n• Corrections d'affichage des icônes"
 }

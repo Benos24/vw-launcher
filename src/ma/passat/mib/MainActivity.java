@@ -20,6 +20,10 @@ import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
 import android.media.AudioManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.os.SystemClock;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
@@ -63,8 +67,11 @@ public class MainActivity extends Activity {
     private int accent;
     private boolean vw;
 
-    private TextView clock, date, temp, volText, speedText, weatherTemp, weatherDesc, weatherCity, mediaTitle, mediaArtist, mediaSource;
-    private ImageView weatherIcon, mediaArt, playIcon;
+    private TextView clock, date, temp, mediaTime, volText, speedText, weatherTemp, weatherDesc, weatherCity, mediaTitle, mediaArtist, mediaSource;
+    private ImageView weatherIcon, mediaArt, playIcon, netIcon, gpsIcon;
+    private View mediaBar, mediaFill;
+    private long lastFix;
+    private ConnectivityManager.NetworkCallback netCb;
     private View[] volDots;
     private FrameLayout drawer;
     private GridLayout drawerGrid;
@@ -97,6 +104,11 @@ public class MainActivity extends Activity {
         pf.addDataScheme("package");
         registerReceiver(packages, pf);
         Updater.watchNetwork(getApplicationContext());
+        netCb = new ConnectivityManager.NetworkCallback() {
+            @Override public void onAvailable(Network n) { ui.post(MainActivity.this::updateIndicators); }
+            @Override public void onLost(Network n) { ui.post(MainActivity.this::updateIndicators); }
+        };
+        try { getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(netCb); } catch (Exception ignored) { }
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 1);
     }
@@ -110,17 +122,36 @@ public class MainActivity extends Activity {
         startLocation();
         bindMedia();
         showCachedWeather();
+        updateIndicators();
         Updater.autoCheck(this);
+        ui.removeCallbacks(mediaTicker);
+        ui.post(mediaTicker);
+        showUpdateNotes();
+    }
+
+    /** After an over-the-air update, tell the driver what changed (once per version). */
+    private void showUpdateNotes() {
+        String cur = Updater.currentVersion(this), seen = prefs.getString("seen_version", "");
+        if (cur.equals(seen)) return;
+        prefs.edit().putString("seen_version", cur).apply();
+        if (seen.isEmpty()) return; // first install: nothing to announce
+        String notes = prefs.getString("update_notes", "");
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Launcher mis à jour en version " + cur)
+                .setMessage(notes.isEmpty() ? "Nouvelle version installée." : notes)
+                .setPositiveButton("OK", null).show();
     }
 
     @Override protected void onPause() {
         super.onPause();
         try { loc.removeUpdates(locListener); } catch (Exception ignored) { }
+        ui.removeCallbacks(mediaTicker);
     }
 
     @Override protected void onDestroy() {
         unregisterReceiver(tick);
         unregisterReceiver(packages);
+        try { getSystemService(ConnectivityManager.class).unregisterNetworkCallback(netCb); } catch (Exception ignored) { }
         super.onDestroy();
     }
 
@@ -142,6 +173,7 @@ public class MainActivity extends Activity {
         @Override public void onReceive(Context c, Intent i) {
             updateClock();
             updateVolume();
+            updateIndicators();
         }
     };
 
@@ -192,7 +224,7 @@ public class MainActivity extends Activity {
         f.setContentDescription(a == null ? "Emplacement vide" : a.label);
         f.setOnClickListener(v -> { if (!Apps.launch(this, Apps.slot(this, id))) chooseFor(id); });
         f.setOnLongClickListener(v -> { chooseFor(id); return true; });
-        f.setBackground(getDrawable(android.R.drawable.list_selector_background));
+        press(f, 12);
         return f;
     }
 
@@ -208,9 +240,13 @@ public class MainActivity extends Activity {
         clock.setOnLongClickListener(v -> { openSettings(); return true; });
         r.addView(clock);
         r.addView(gap(this, 14));
-        r.addView(icon(this, R.drawable.ms_bluetooth, WHITE, 24));
+        netIcon = icon(this, R.drawable.ms_language, DIM, 24);
+        netIcon.setContentDescription("Connexion Internet");
+        r.addView(netIcon);
         r.addView(gap(this, 10));
-        r.addView(icon(this, R.drawable.ms_location_on, WHITE, 24));
+        gpsIcon = icon(this, R.drawable.ms_location_on, DIM, 24);
+        gpsIcon.setContentDescription("Position GPS");
+        r.addView(gpsIcon);
         r.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         for (int i = 0; i < 5; i++) r.addView(slot("top" + i, 32, 56));
         r.addView(separator(this));
@@ -250,6 +286,7 @@ public class MainActivity extends Activity {
         f.setContentDescription("Toutes les applis");
         f.setOnClickListener(v -> { if (drawer.getVisibility() == View.VISIBLE) closeDrawer(); else openDrawer(); });
         f.setOnLongClickListener(v -> { openSettings(); return true; });
+        press(f, 12);
         return f;
     }
 
@@ -266,7 +303,10 @@ public class MainActivity extends Activity {
         r.addView(barIcon(R.drawable.ms_volume_down, "Baisser le volume", v -> volume(AudioManager.ADJUST_LOWER)));
         volText = text(this, "", 36, WHITE, true);
         volText.setGravity(Gravity.CENTER);
-        r.addView(volText, lp(52, -2));
+        volText.setContentDescription("Couper ou rétablir le son");
+        volText.setOnClickListener(v -> volume(AudioManager.ADJUST_TOGGLE_MUTE));
+        press(volText, 10);
+        r.addView(volText, lp(56, 56));
         r.addView(barIcon(R.drawable.ms_volume_up, "Monter le volume", v -> volume(AudioManager.ADJUST_RAISE)));
         LinearLayout dots = col(this);
         volDots = new View[3];
@@ -290,6 +330,7 @@ public class MainActivity extends Activity {
         home.setContentDescription("Accueil");
         home.setOnClickListener(v -> closeDrawer());
         home.setOnLongClickListener(v -> { openSettings(); return true; });
+        press(home, 12);
         r.addView(home, lp(72, 60));
         r.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         r.addView(slot("bot2", 30, 60));
@@ -309,6 +350,7 @@ public class MainActivity extends Activity {
         f.setContentDescription(desc);
         f.setOnClickListener(l);
         f.setLayoutParams(lp(60, 56));
+        press(f, 12);
         return f;
     }
 
@@ -328,6 +370,7 @@ public class MainActivity extends Activity {
         right.addView(gap(this, 14));
         right.addView(mediaTile(), new LinearLayout.LayoutParams(-1, px(290)));
         r.addView(right, new LinearLayout.LayoutParams(0, -1, 1));
+        r.setOnLongClickListener(v -> { openSettings(); return true; });
         return r;
     }
 
@@ -355,6 +398,7 @@ public class MainActivity extends Activity {
         pill.addView(t);
         pill.setOnClickListener(v -> { if (!Apps.launch(this, Apps.slot(this, "nav"))) chooseFor("nav"); });
         pill.setOnLongClickListener(v -> { chooseFor("nav"); return true; });
+        press(pill, 28);
         FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(-2, px(56), Gravity.BOTTOM | Gravity.START);
         pp.setMargins(px(24), 0, 0, px(24));
         f.addView(pill, pp);
@@ -387,6 +431,7 @@ public class MainActivity extends Activity {
             if (a.isEmpty()) editAddress(key, title); else navigateTo(a);
         });
         c.setOnLongClickListener(v -> { editAddress(key, title); return true; });
+        press(c, 6);
         return c;
     }
 
@@ -431,6 +476,7 @@ public class MainActivity extends Activity {
         t.setPadding(px(18), px(16), px(18), px(16));
         t.setOnClickListener(v -> { if (!Apps.launch(this, Apps.slot(this, slotId))) chooseFor(slotId); });
         t.setOnLongClickListener(v -> { chooseFor(slotId); return true; });
+        press(t, 14);
         return t;
     }
 
@@ -495,6 +541,19 @@ public class MainActivity extends Activity {
         mid.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
         t.addView(mid);
         t.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
+        LinearLayout prog = row(this);
+        mediaBar = new FrameLayout(this);
+        mediaBar.setBackground(box(0xFF33363C, 2, 0, 0));
+        mediaFill = new View(this);
+        mediaFill.setBackground(box(accent, 2, 0, 0));
+        ((FrameLayout) mediaBar).addView(mediaFill, new FrameLayout.LayoutParams(0, -1));
+        prog.addView(mediaBar, new LinearLayout.LayoutParams(0, px(4), 1));
+        mediaTime = text(this, "", 16, GREY, false);
+        mediaTime.setPadding(px(12), 0, 0, 0);
+        prog.addView(mediaTime);
+        prog.setVisibility(View.INVISIBLE);
+        t.addView(prog, new LinearLayout.LayoutParams(-1, px(20)));
+        t.addView(gap(this, 8));
         LinearLayout ctl = row(this);
         ctl.setGravity(Gravity.CENTER);
         View prev = roundButton(this, R.drawable.ms_skip_previous_f, WHITE, 0, 0xFF4A4D53, 64, "Précédent");
@@ -549,13 +608,16 @@ public class MainActivity extends Activity {
         f.setContentDescription(desc);
         f.setOnClickListener(l);
         f.setLayoutParams(lp(56, 48));
+        press(f, 10);
         return f;
     }
 
     private void openDrawer() {
         drawer.setVisibility(View.VISIBLE);
         drawer.setAlpha(0f);
-        drawer.animate().alpha(1f).setDuration(150).start();
+        drawer.setScaleX(0.97f);
+        drawer.setScaleY(0.97f);
+        drawer.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(160).start();
         fillDrawer();
     }
 
@@ -581,6 +643,7 @@ public class MainActivity extends Activity {
             cell.setContentDescription(a.label);
             cell.setOnClickListener(v -> { closeDrawer(); Apps.launch(this, a); });
             cell.setOnLongClickListener(v -> { appMenu(apps, index); return true; });
+            press(cell, 12);
             GridLayout.LayoutParams p = new GridLayout.LayoutParams();
             p.width = cellW; p.height = cellH;
             drawerGrid.addView(cell, p);
@@ -592,10 +655,20 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams p = lp(9, 9);
             p.setMargins(px(6), 0, px(6), 0);
             final int target = i;
-            d.setOnClickListener(v -> { page = target; fillDrawer(); });
+            d.setOnClickListener(v -> { if (target != page) slidePage(target - page); });
             drawerDots.addView(d, p);
         }
         if (drawerGrid.getWidth() == 0) drawerGrid.post(this::fillDrawerIfSized);
+    }
+
+    private void slidePage(int dir) {
+        int before = page;
+        page += dir;
+        fillDrawer();
+        if (page == before) return; // already on the first or last page
+        drawerGrid.setTranslationX(dir * px(160));
+        drawerGrid.setAlpha(0f);
+        drawerGrid.animate().translationX(0).alpha(1f).setDuration(180).start();
     }
 
     private void fillDrawerIfSized() { if (drawerGrid.getWidth() > 0) fillDrawer(); }
@@ -653,7 +726,7 @@ public class MainActivity extends Activity {
             if (e.getAction() == MotionEvent.ACTION_DOWN) downX = e.getX();
             if (e.getAction() == MotionEvent.ACTION_UP) {
                 float dx = e.getX() - downX;
-                if (dx < -slop) { page++; fillDrawer(); } else if (dx > slop && page > 0) { page--; fillDrawer(); }
+                if (dx < -slop) slidePage(1); else if (dx > slop && page > 0) slidePage(-1);
             }
             return true;
         }
@@ -666,7 +739,49 @@ public class MainActivity extends Activity {
         boolean h24 = prefs.getBoolean("h24", true);
         Date now = new Date();
         clock.setText(new SimpleDateFormat(h24 ? "HH:mm" : "h:mm a", Locale.FRANCE).format(now));
-        date.setText(new SimpleDateFormat("EEE d MMM", Locale.FRANCE).format(now));
+        String d = new SimpleDateFormat("EEE d MMM", Locale.FRANCE).format(now);
+        date.setText(prefs.contains("w_temp") ? Math.round(prefs.getFloat("w_temp", 0)) + "°C  ·  " + d : d);
+    }
+
+    /** Globe = Internet available, pin = GPS fix in the last 10 s (white), otherwise dimmed. */
+    private void updateIndicators() {
+        if (netIcon == null) return;
+        boolean online = false;
+        try {
+            ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+            NetworkCapabilities nc = cm.getNetworkCapabilities(cm.getActiveNetwork());
+            online = nc != null && nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        } catch (Exception ignored) { }
+        netIcon.setColorFilter(online ? WHITE : DIM);
+        gpsIcon.setColorFilter(SystemClock.elapsedRealtime() - lastFix < 10_000 ? WHITE : DIM);
+    }
+
+    private final Runnable mediaTicker = new Runnable() {
+        @Override public void run() {
+            updateProgress();
+            ui.postDelayed(this, 1000);
+        }
+    };
+
+    private static String mmss(long ms) { long s = Math.max(0, ms / 1000); return (s / 60) + ":" + String.format(Locale.ROOT, "%02d", s % 60); }
+
+    private void updateProgress() {
+        if (mediaBar == null) return;
+        View row = (View) mediaBar.getParent();
+        MediaMetadata m = controller == null ? null : controller.getMetadata();
+        PlaybackState s = controller == null ? null : controller.getPlaybackState();
+        long dur = m == null ? 0 : m.getLong(MediaMetadata.METADATA_KEY_DURATION);
+        if (dur <= 0 || s == null) { row.setVisibility(View.INVISIBLE); return; }
+        long pos = s.getPosition();
+        if (s.getState() == PlaybackState.STATE_PLAYING)
+            pos += (long) ((SystemClock.elapsedRealtime() - s.getLastPositionUpdateTime()) * s.getPlaybackSpeed());
+        pos = Math.min(dur, Math.max(0, pos));
+        row.setVisibility(View.VISIBLE);
+        int w = mediaBar.getWidth();
+        ViewGroup.LayoutParams lp = mediaFill.getLayoutParams();
+        lp.width = (int) (w * (pos / (double) dur));
+        mediaFill.setLayoutParams(lp);
+        mediaTime.setText(mmss(pos) + " / " + mmss(dur));
     }
 
     private void volume(int dir) {
@@ -678,6 +793,7 @@ public class MainActivity extends Activity {
         if (volText == null) return;
         int v = audio.getStreamVolume(AudioManager.STREAM_MUSIC), max = Math.max(1, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
         volText.setText(String.valueOf(v));
+        volText.setTextColor(audio.isStreamMute(AudioManager.STREAM_MUSIC) ? 0xFFFF3048 : WHITE);
         for (int i = 0; i < 3; i++) volDots[i].setBackgroundColor(v * 3 > (2 - i) * max ? 0xFF2F7BFF : 0xFF33363C);
     }
 
@@ -751,6 +867,7 @@ public class MainActivity extends Activity {
         PlaybackState s = controller == null ? null : controller.getPlaybackState();
         boolean playing = s != null && s.getState() == PlaybackState.STATE_PLAYING;
         playIcon.setImageResource(playing ? R.drawable.ms_pause_f : R.drawable.ms_play_arrow_f);
+        updateProgress();
     }
 
     private void media(int key) {
@@ -771,6 +888,7 @@ public class MainActivity extends Activity {
     // ---------------------------------------------------------------- location, speed, weather
 
     private final LocationListener locListener = l -> {
+        if (LocationManager.GPS_PROVIDER.equals(l.getProvider())) { lastFix = SystemClock.elapsedRealtime(); updateIndicators(); }
         if (speedText != null) speedText.setText(String.valueOf(l.hasSpeed() ? Math.round(l.getSpeed() * 3.6f) : 0));
         if (System.currentTimeMillis() - lastWeather > 30 * 60_000L) fetchWeather(l);
     };
@@ -796,7 +914,7 @@ public class MainActivity extends Activity {
         final double lat = l.getLatitude(), lon = l.getLongitude();
         new Thread(() -> {
             try {
-                URL u = new URL(String.format(Locale.US, "https://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f&current=temperature_2m,weather_code,is_day&timezone=auto", lat, lon));
+                URL u = new URL(String.format(Locale.US, "https://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto", lat, lon));
                 HttpURLConnection c = (HttpURLConnection) u.openConnection();
                 c.setConnectTimeout(8000);
                 c.setReadTimeout(8000);
@@ -805,14 +923,18 @@ public class MainActivity extends Activity {
                     String line;
                     while ((line = r.readLine()) != null) b.append(line);
                 }
-                JSONObject cur = new JSONObject(b.toString()).getJSONObject("current");
+                JSONObject all = new JSONObject(b.toString());
+                JSONObject cur = all.getJSONObject("current");
+                JSONObject day = all.optJSONObject("daily");
                 String city = "Météo";
                 try {
                     List<android.location.Address> ad = new android.location.Geocoder(this, Locale.FRANCE).getFromLocation(lat, lon, 1);
                     if (ad != null && !ad.isEmpty() && ad.get(0).getLocality() != null) city = ad.get(0).getLocality();
                 } catch (Exception ignored) { }
                 prefs.edit().putFloat("w_temp", (float) cur.getDouble("temperature_2m"))
-                        .putInt("w_code", cur.getInt("weather_code")).putString("w_city", city).apply();
+                        .putInt("w_code", cur.getInt("weather_code")).putString("w_city", city)
+                        .putFloat("w_min", day == null ? Float.NaN : (float) day.getJSONArray("temperature_2m_min").getDouble(0))
+                        .putFloat("w_max", day == null ? Float.NaN : (float) day.getJSONArray("temperature_2m_max").getDouble(0)).apply();
                 ui.post(this::showCachedWeather);
             } catch (Exception e) {
                 lastWeather = 0; // retry on next location fix
@@ -836,7 +958,9 @@ public class MainActivity extends Activity {
         else { ic = R.drawable.ms_thunderstorm_f; color = 0xFFFFC23D; d = "Orage"; }
         weatherIcon.setImageResource(ic);
         weatherIcon.setColorFilter(color);
-        weatherDesc.setText(d);
+        float lo = prefs.getFloat("w_min", Float.NaN), hi = prefs.getFloat("w_max", Float.NaN);
+        weatherDesc.setText(Float.isNaN(lo) ? d : d + " · " + Math.round(lo) + "°/" + Math.round(hi) + "°");
+        updateClock();
     }
 
     private void openSettings() { startActivity(new Intent(this, SettingsActivity.class)); }

@@ -62,7 +62,11 @@ final class Updater {
         });
     }
 
+    private static boolean watching;
+
     static void watchNetwork(Context c) {
+        if (watching) return; // one callback for the whole process, even if the activity is recreated
+        watching = true;
         ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
         if (cm == null) return;
         try {
@@ -96,6 +100,7 @@ final class Updater {
                 String apk = rel.optString("apk", "");
                 if (!apk.toLowerCase().endsWith(".apk")) { post(status, "La version " + tag + " ne contient pas de fichier APK"); return; }
                 String url = apk.startsWith("http") ? apk : base + apk;
+                Apps.prefs(c).edit().putString("update_notes", rel.optString("notes", "")).apply();
                 if (!manual && !Apps.prefs(c).getBoolean("update_install", true)) {
                     post(status, "Mise à jour " + tag + " disponible : Réglages du launcher → Mises à jour");
                     return;

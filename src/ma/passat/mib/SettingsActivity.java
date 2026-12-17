@@ -229,6 +229,12 @@ public class SettingsActivity extends Activity {
             prefs.edit().remove("order").apply();
             Ui.toast(this, "Ordre réinitialisé");
         });
+        item("Trier par ordre alphabétique", "Range toutes les applis de A à Z", v -> {
+            List<Apps.AppInfo> l = Apps.ordered(this);
+            Collections.sort(l, (x, y) -> x.label.compareToIgnoreCase(y.label));
+            Apps.saveOrder(this, l);
+            Ui.toast(this, "Applis triées de A à Z");
+        });
         item("Réinitialiser les noms", "Annule tous les renommages", v -> {
             SharedPreferences.Editor e = prefs.edit();
             for (String k : prefs.getAll().keySet()) if (k.startsWith("rename_")) e.remove(k);

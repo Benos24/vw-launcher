@@ -77,6 +77,7 @@ final class Ui {
         f.setContentDescription(desc);
         f.setClickable(true);
         f.setFocusable(true);
+        pressRound(f);
         return f;
     }
 
@@ -139,7 +140,7 @@ final class Ui {
             i.setColorFilter(s.color);
             inner = size * 0.52f;
         } else {
-            i.setImageDrawable(a.icon);
+            i.setImageDrawable(a.fresh());
             inner = size * 0.72f;
         }
         f.addView(i, new FrameLayout.LayoutParams(px(inner), px(inner), Gravity.CENTER));
@@ -157,7 +158,7 @@ final class Ui {
             i.setImageResource(s.icon);
             i.setColorFilter(s.color);
         } else {
-            i.setImageDrawable(a.icon);
+            i.setImageDrawable(a.fresh());
         }
         i.setLayoutParams(new LinearLayout.LayoutParams(px(size), px(size)));
         return i;
@@ -180,7 +181,7 @@ final class Ui {
                 Apps.AppInfo a = all.get(p);
                 ImageView i = new ImageView(c);
                 if (a == null) { i.setImageResource(R.drawable.ms_close); i.setColorFilter(GREY); }
-                else i.setImageDrawable(a.icon);
+                else i.setImageDrawable(a.fresh());
                 r.addView(i, lp(44, 44));
                 TextView t = text(c, a == null ? "Aucune (vider l'emplacement)" : a.label, 22, WHITE, false);
                 t.setPadding(px(20), 0, 0, 0);
@@ -193,6 +194,18 @@ final class Ui {
                 .setAdapter(ad, (d, which) -> cb.on(all.get(which)))
                 .setNegativeButton("Annuler", null)
                 .show();
+    }
+
+    /** Soft white ripple drawn over the view, so presses show on black without changing its look. */
+    static void press(View v, float radius) {
+        GradientDrawable mask = box(WHITE, radius, 0, 0);
+        v.setForeground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33FFFFFF), null, mask));
+        v.setClickable(true);
+    }
+
+    static void pressRound(View v) {
+        GradientDrawable mask = circle(WHITE, 0, 0);
+        v.setForeground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33FFFFFF), null, mask));
     }
 
     static void toast(Context c, String s) { android.widget.Toast.makeText(c, s, android.widget.Toast.LENGTH_SHORT).show(); }
