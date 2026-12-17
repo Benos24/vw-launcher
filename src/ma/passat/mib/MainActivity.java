@@ -97,7 +97,7 @@ public class MainActivity extends Activity {
     private TextView volText, voltText;
     private TextView bigClock, bigDate, p2Temp, p2Desc, p2City, p2Hi, p2Lo, p2Wind, p2Hum;
     private ImageView p2Icon;
-    private View[] homePages, homeDots;
+    private View[] homePages;
     private int homePage;
     private View mapTileView;
     private LinearLayout mediaTileView;
@@ -305,7 +305,9 @@ public class MainActivity extends Activity {
         topTemp = text(this, "", 21, WHITE, true);
         td.addView(topTemp, new LinearLayout.LayoutParams(-2, -2));
         topSep = separator(this);
-        td.addView(topSep);
+        LinearLayout.LayoutParams sl = (LinearLayout.LayoutParams) topSep.getLayoutParams();
+        sl.setMargins(px(16), 0, px(16), 0);   // same breathing room as between the clock and its icons
+        td.addView(topSep, sl);
         date = text(this, "", 21, WHITE, true);
         td.addView(date, new LinearLayout.LayoutParams(-2, -2));   // wrap: re-measured every time the text changes
         c.addView(td, new LinearLayout.LayoutParams(-2, -2));
@@ -414,20 +416,6 @@ public class MainActivity extends Activity {
         HomePager pager = new HomePager(this);
         homePages = new View[]{homeTiles(), homeCar()};
         for (View v : homePages) pager.addView(v, new FrameLayout.LayoutParams(-1, -1));
-        LinearLayout dots = row(this);
-        dots.setGravity(Gravity.CENTER);
-        homeDots = new View[2];
-        for (int i = 0; i < 2; i++) {
-            homeDots[i] = new View(this);
-            LinearLayout.LayoutParams lp = lp(9, 9);
-            lp.setMargins(px(5), 0, px(5), 0);
-            dots.addView(homeDots[i], lp);
-        }
-        dots.setOnClickListener(v -> showHomePage((homePage + 1) % homePages.length, true));   // tap also works
-        dots.setContentDescription("Changer de page d'accueil");
-        FrameLayout.LayoutParams dp = new FrameLayout.LayoutParams(px(160), px(40), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        dp.bottomMargin = -px(14);
-        pager.addView(dots, dp);
         pager.post(() -> showHomePage(homePage, false));
         return pager;
     }
@@ -442,12 +430,6 @@ public class MainActivity extends Activity {
             float x = (i - target) * w;
             if (animate) homePages[i].animate().translationX(x).setDuration(260).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
             else homePages[i].setTranslationX(x);
-        }
-        for (int i = 0; i < homeDots.length; i++) {
-            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) homeDots[i].getLayoutParams();
-            lp.width = px(i == target ? 26 : 9);
-            homeDots[i].setLayoutParams(lp);
-            homeDots[i].setBackground(box(i == target ? accent : 0xFF6A6D72, 5, 0, 0));
         }
     }
 

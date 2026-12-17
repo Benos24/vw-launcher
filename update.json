@@ -1,5 +1,5 @@
 {
-  "version": "1.9.2",
-  "apk": "releases/VW-Launcher-1.9.2.apk",
-  "notes": "• Barre du haut (page tuiles) : température | date complète, séparées par le même trait que les applis, centrées\n• Page voiture : lecteur style « Intégré » centré sur toute la largeur (sans la tension), suit la source qui joue (Radio, Music, Bluetooth, Spotify, CarPlay)\n• Réglages → Apparence → Style du lecteur : 3 styles au choix\n• Menu des applis : titre « Applis » retiré\n• Photo de la voiture décalée du bord droit"
+  "version": "1.9.3",
+  "apk": "releases/VW-Launcher-1.9.3.apk",
+  "notes": "• Points de page retirés en bas de l'accueil (le bouton du haut les remplace)\n• Température | date mieux espacées en haut\n• Lecteur de la page voiture sur la source active, 3 styles dans les réglages"
 }
