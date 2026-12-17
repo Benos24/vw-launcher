@@ -1,5 +1,5 @@
 {
-  "version": "1.9.9",
-  "apk": "releases/VW-Launcher-1.9.9.apk",
-  "notes": "• Tuile Musique : pochette et titre centrés\n• Titres des tuiles centrés en Montserrat, sans +"
+  "version": "1.9.10",
+  "apk": "releases/VW-Launcher-1.9.10.apk",
+  "notes": "• Petite barre décorative du haut : au centre exact de l'écran\n• Température | date alignées sur la même ligne que l'heure et les icônes\n• Tuile Musique : pochette et titre centrés"
 }

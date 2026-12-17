@@ -297,11 +297,7 @@ public class MainActivity extends Activity {
         r.addView(voltText);
         LinearLayout c = col(this);
         c.setGravity(Gravity.CENTER_HORIZONTAL);
-        View handle = new View(this);
-        handle.setBackground(box(GREY, 2, 0, 0));
-        c.addView(handle, lp(64, 3));
         LinearLayout td = row(this);                       // "12°C | Jeudi 17 Décembre", same divider as the app buttons
-        td.setPadding(0, px(8), 0, 0);
         topTemp = text(this, "", 21, WHITE, true);
         td.addView(topTemp, new LinearLayout.LayoutParams(-2, -2));
         topSep = separator(this);
@@ -328,6 +324,11 @@ public class MainActivity extends Activity {
         r.addView(separator(this));
         r.addView(gridButton());
         bar.addView(r, new FrameLayout.LayoutParams(-1, -1));
+        View handle = new View(this);   // decorative MIB4 handle, at the exact centre of the screen
+        handle.setBackground(box(GREY, 2, 0, 0));
+        FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(px(64), px(3), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        hp.topMargin = px(8);
+        bar.addView(handle, hp);
         topInfo = new View[]{clock, netIcon, gpsIcon, voltText};
         topCentre = c;
         showTopInfo(homePage != 1);   // set before the first frame: no flash when the screen is rebuilt
