@@ -1,5 +1,5 @@
 {
-  "version": "1.9.1",
-  "apk": "releases/VW-Launcher-1.9.1.apk",
-  "notes": "• Corrigé : la température et la date du haut étaient coupées (« 12°C… »), elles s'affichent maintenant en entier\n• Le mini-lecteur suit la source qui joue vraiment (Spotify, Music, Bluetooth, ZLINK/CarPlay…)"
+  "version": "1.9.2",
+  "apk": "releases/VW-Launcher-1.9.2.apk",
+  "notes": "• Barre du haut (page tuiles) : température | date complète, séparées par le même trait que les applis, centrées\n• Page voiture : lecteur style « Intégré » centré sur toute la largeur (sans la tension), suit la source qui joue (Radio, Music, Bluetooth, Spotify, CarPlay)\n• Réglages → Apparence → Style du lecteur : 3 styles au choix\n• Menu des applis : titre « Applis » retiré\n• Photo de la voiture décalée du bord droit"
 }

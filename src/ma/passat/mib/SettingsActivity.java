@@ -197,6 +197,9 @@ public class SettingsActivity extends Activity {
                 v -> choose("Fond", BG_NAMES, i -> prefs.edit().putInt("bg", i).putBoolean("dirty", true).apply()));
         toggle("Icônes style VW", "Icônes colorées sur fond noir pour les applis connues ; sinon icônes d'origine", "vw_icons", true);
         toggle("Plein écran", "Masque la barre système de l'écran (heure, retour, accueil)", "immersive", false);
+        String[] styles = {"A – Intégré (icône, titre · artiste, progression)", "B – Carte (pochette, étiquette de source)", "C – Bandeau source (RADIO, CARPLAY…)"};
+        item("Style du lecteur (page voiture)", styles[Math.min(2, prefs.getInt("mini_style", 0))],
+                v -> choose("Style du lecteur", styles, i -> prefs.edit().putInt("mini_style", i).putBoolean("dirty", true).apply()));
         toggle("Mode nuit avec les phares", "Phares allumés : carte sombre et accueil moins lumineux", "night_dim", true);
     }
 
