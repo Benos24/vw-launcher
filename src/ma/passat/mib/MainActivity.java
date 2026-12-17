@@ -424,6 +424,8 @@ public class MainActivity extends Activity {
 
     private void showHomePage(int target, boolean animate) {
         homePage = target;
+        // The car page shows its own big clock and date: hide the small ones in the top bar there.
+        showTopInfo(target != 1);
         View parent = (View) homePages[0].getParent();
         float w = parent.getWidth();
         for (int i = 0; i < homePages.length; i++) {
@@ -826,7 +828,14 @@ public class MainActivity extends Activity {
         return f;
     }
 
+    private void showTopInfo(boolean show) {
+        int v = show ? View.VISIBLE : View.INVISIBLE;
+        if (clock != null) clock.setVisibility(v);
+        if (date != null) ((View) date.getParent()).setVisibility(v);
+    }
+
     private void openDrawer() {
+        showTopInfo(true);   // the app menu hides the car page, so the top bar needs its clock again
         drawer.setVisibility(View.VISIBLE);
         drawer.setAlpha(0f);
         drawer.setScaleX(0.97f);
@@ -835,7 +844,7 @@ public class MainActivity extends Activity {
         fillDrawer();
     }
 
-    private void closeDrawer() { if (drawer != null) drawer.setVisibility(View.GONE); }
+    private void closeDrawer() { if (drawer != null) drawer.setVisibility(View.GONE); showTopInfo(homePage != 1); }
 
     private void fillDrawer() {
         List<Apps.AppInfo> apps = Apps.ordered(this);

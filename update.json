@@ -1,5 +1,5 @@
 {
-  "version": "1.8.4",
-  "apk": "releases/VW-Launcher-1.8.4.apk",
-  "notes": "• Balayage entre les pages d'accueil : marche aussi lentement, la page suit le doigt, plus de menu GPS qui s'ouvre par erreur\n• Nouveau bouton en haut pour passer d'un affichage d'accueil à l'autre\n• Date en majuscules, mois en entier, centrée en haut"
+  "version": "1.8.5",
+  "apk": "releases/VW-Launcher-1.8.5.apk",
+  "notes": "• Page d'accueil avec la voiture : l'heure et la date de la barre du haut sont masquées (elles sont déjà en grand sur la page)\n• Balayage lent fiable, bouton d'affichage en haut, date centrée en majuscules"
 }
