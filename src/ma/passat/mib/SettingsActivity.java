@@ -141,6 +141,14 @@ public class SettingsActivity extends Activity {
                 isDefaultHome() ? "Activé : ce launcher s'ouvre avec le bouton Accueil et au démarrage" : "Pas encore activé : appuyez pour le choisir",
                 v -> makeDefault());
         toggle("Ouvrir au démarrage de l'écran", "Relance le launcher à l'allumage, même si l'écran remet son launcher d'origine", "boot_start", true);
+        boolean overlay = Settings.canDrawOverlays(this);
+        item("Démarrage automatique fiable", overlay ? "Autorisé : le launcher peut s'ouvrir seul (démarrage, après mise à jour)"
+                        : "Appuyez puis activez « Afficher par-dessus les autres applis »",
+                v -> open(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + getPackageName()))));
+        boolean awake = getSystemService(android.os.PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
+        item("Ne jamais mettre le launcher en veille", awake ? "Autorisé : l'écran ne ferme pas le launcher en arrière-plan"
+                        : "Appuyez puis acceptez",
+                v -> open(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:" + getPackageName()))));
         toggle("Format 24 heures", "Sinon 1:50 PM", "h24", true);
         boolean loc = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
         item("Localisation (vitesse et météo)", loc ? "Autorisée" : "Non autorisée : appuyez pour autoriser",

@@ -1,5 +1,5 @@
 {
-  "version": "1.9.4",
-  "apk": "releases/VW-Launcher-1.9.4.apk",
-  "notes": "• Réglages → Mises à jour : nouvelle ligne pour autoriser l'installation automatique des mises à jour\n• Points de page retirés, température | date mieux espacées"
+  "version": "1.9.5",
+  "apk": "releases/VW-Launcher-1.9.5.apk",
+  "notes": "• Réglages → Général : « Démarrage automatique fiable » (afficher par-dessus) et « Ne jamais mettre le launcher en veille »\n• Réglages → Mises à jour : autorisation d'installation des mises à jour"
 }
