@@ -1,5 +1,5 @@
 {
-  "version": "1.8",
-  "apk": "releases/VW-Launcher-1.8.apk",
-  "notes": "• Nouvelle page d'accueil : balayez vers la gauche pour l'horloge en grand, la météo (mini/maxi, vent, humidité) et la Passat CC\n• Points en bas pour savoir sur quelle page vous êtes\n• Appui sur la page : ouvre l'appli météo choisie"
+  "version": "1.8.1",
+  "apk": "releases/VW-Launcher-1.8.1.apk",
+  "notes": "• Corrigé : le balayage entre les pages d'accueil ne marchait pas au-dessus des tuiles\n• Appui sur les points en bas de l'accueil : change aussi de page"
 }

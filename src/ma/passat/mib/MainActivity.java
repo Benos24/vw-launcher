@@ -407,8 +407,10 @@ public class MainActivity extends Activity {
             lp.setMargins(px(5), 0, px(5), 0);
             dots.addView(homeDots[i], lp);
         }
-        FrameLayout.LayoutParams dp = new FrameLayout.LayoutParams(-1, px(14), Gravity.BOTTOM);
-        dp.bottomMargin = -px(8);
+        dots.setOnClickListener(v -> showHomePage((homePage + 1) % homePages.length, true));   // tap also works
+        dots.setContentDescription("Changer de page d'accueil");
+        FrameLayout.LayoutParams dp = new FrameLayout.LayoutParams(px(160), px(40), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        dp.bottomMargin = -px(14);
         pager.addView(dots, dp);
         pager.post(() -> showHomePage(homePage, false));
         return pager;
@@ -431,24 +433,32 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Hands taps to the tiles, takes clear horizontal swipes to change home page. */
+    /**
+     * Watches every gesture on the home screen, before the tiles see it: a clear horizontal swipe
+     * changes page even when a tile or an Android widget keeps the touch for itself.
+     */
     private class HomePager extends FrameLayout {
         private float downX, downY;
-        private final int slop = ViewConfiguration.get(MainActivity.this).getScaledTouchSlop() * 3;
+        private boolean swiped;
+        private final int slop = ViewConfiguration.get(MainActivity.this).getScaledTouchSlop() * 2;
         HomePager(Context c) { super(c); }
-        @Override public boolean onInterceptTouchEvent(MotionEvent e) {
-            if (e.getAction() == MotionEvent.ACTION_DOWN) { downX = e.getX(); downY = e.getY(); }
-            return e.getAction() == MotionEvent.ACTION_MOVE && Math.abs(e.getX() - downX) > slop
-                    && Math.abs(e.getX() - downX) > 2 * Math.abs(e.getY() - downY);
-        }
-        @Override public boolean onTouchEvent(MotionEvent e) {
-            if (e.getAction() == MotionEvent.ACTION_DOWN) downX = e.getX();
-            if (e.getAction() == MotionEvent.ACTION_UP) {
-                float dx = e.getX() - downX;
-                if (dx < -slop && homePage < homePages.length - 1) showHomePage(homePage + 1, true);
-                else if (dx > slop && homePage > 0) showHomePage(homePage - 1, true);
+        @Override public boolean dispatchTouchEvent(MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN: downX = e.getX(); downY = e.getY(); swiped = false; break;
+                case MotionEvent.ACTION_MOVE:
+                    float dx = e.getX() - downX, dy = e.getY() - downY;
+                    if (!swiped && Math.abs(dx) > slop * 3 && Math.abs(dx) > 1.5f * Math.abs(dy)) {
+                        swiped = true;
+                        int target = homePage + (dx < 0 ? 1 : -1);
+                        if (target >= 0 && target < homePages.length) showHomePage(target, true);
+                        MotionEvent cancel = MotionEvent.obtain(e);   // the tile under the finger must not also act
+                        cancel.setAction(MotionEvent.ACTION_CANCEL);
+                        super.dispatchTouchEvent(cancel);
+                        cancel.recycle();
+                    }
+                    break;
             }
-            return true;
+            return swiped || super.dispatchTouchEvent(e);
         }
         @Override protected void onSizeChanged(int w, int h, int ow, int oh) { super.onSizeChanged(w, h, ow, oh); post(() -> showHomePage(homePage, false)); }
     }
