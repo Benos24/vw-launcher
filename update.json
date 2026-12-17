@@ -1,5 +1,5 @@
 {
-  "version": "1.5",
-  "apk": "releases/VW-Launcher-1.5.apk",
-  "notes": "• Vrai volume de l'écran (0-30) dans la barre du bas, synchronisé avec les boutons physiques et le volant\n• GPS dans la tuile : s'ouvre en fenêtre posée sur la carte (appui long sur la carte → Navigation dans la tuile)\n• Appli Music : pochette lue dans le fichier en cours, Play fonctionne même appli fermée\n• Tuile musique liée à l'appli choisie, reconnexion automatique, widgets à la bonne taille\n• Pastille « Launcher settings » retirée"
+  "version": "1.6",
+  "apk": "releases/VW-Launcher-1.6.apk",
+  "notes": "• Touche Retour dans la Radio ou un lecteur : retour à l'accueil sans couper le son (à activer une fois : Réglages du launcher → Général → Retour garde la radio et la musique)\n• Vrai volume de l'écran (0-30) dans la barre du bas\n• GPS dans la tuile en fenêtre (appui long sur la carte)\n• Pochettes de l'appli Music"
 }

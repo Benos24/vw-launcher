@@ -149,6 +149,11 @@ public class SettingsActivity extends Activity {
         item("Afficher le titre en cours", media ? "Autorisé : titre, artiste et pochette sur l'accueil"
                         : "Appuyez puis activez « VW Launcher » dans la liste",
                 v -> open(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")));
+        String acc = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        boolean back = acc != null && acc.contains(getPackageName() + "/");
+        item("Retour garde la radio et la musique", back ? "Activé : Retour revient à l'accueil sans couper le son"
+                        : "Appuyez puis activez « VW Launcher – Retour garde le son »",
+                v -> open(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         item("Adresse Domicile", prefs.getString("addr_home", "Non définie"), v -> address("home", "Domicile"));
         item("Adresse Travail", prefs.getString("addr_work", "Non définie"), v -> address("work", "Travail"));
     }

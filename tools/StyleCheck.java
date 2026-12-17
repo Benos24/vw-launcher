@@ -26,3 +26,15 @@ class VersionCheck {
         System.out.println("versions OK");
     }
 }
+
+class BackCheck {
+    public static void main(String[] a) throws Exception {
+        java.lang.reflect.Method m = Class.forName("ma.passat.mib.BackService").getDeclaredMethod("keepsPlaying", String.class, String.class);
+        m.setAccessible(true);
+        Object[][] cases = {{"com.syu.radio", null, true}, {"com.syu.music", null, true}, {"com.spotify.music", null, true},
+                {"com.syu.bt", null, true}, {"com.my.player", "com.my.player", true}, {"com.google.android.apps.maps", null, false},
+                {"com.android.settings", null, false}, {null, null, false}};
+        for (Object[] c : cases) if ((boolean) m.invoke(null, c[0], c[1]) != (boolean) c[2]) throw new AssertionError(c[0]);
+        System.out.println("retour OK");
+    }
+}
