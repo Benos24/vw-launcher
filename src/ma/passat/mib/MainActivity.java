@@ -746,6 +746,7 @@ public class MainActivity extends Activity {
         t.addView(head);
         t.addView(gap(this, 14));
         LinearLayout mid = row(this);
+        mid.setGravity(Gravity.CENTER);   // cover + title block centred in the tile
         mediaArt = new ImageView(this);
         mediaArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
         mediaArt.setBackground(box(0xFF1A1C20, 8, 0, 0));
@@ -755,9 +756,11 @@ public class MainActivity extends Activity {
         tx.setPadding(px(18), 0, 0, 0);
         mediaTitle = text(this, "Aucune lecture", 26, WHITE, true);
         mediaArtist = text(this, "", 20, GREY, false);
-        tx.addView(mediaTitle);
-        tx.addView(mediaArtist);
-        mid.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
+        mediaTitle.setMaxWidth(px(260));   // tile is 412 px wide: 110 cover + 18 gap + 260 text
+        mediaArtist.setMaxWidth(px(260));
+        tx.addView(mediaTitle, new LinearLayout.LayoutParams(-2, -2));   // wrap: re-measured when the song changes
+        tx.addView(mediaArtist, new LinearLayout.LayoutParams(-2, -2));
+        mid.addView(tx, new LinearLayout.LayoutParams(-2, -2));
         t.addView(mid);
         t.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
         LinearLayout prog = row(this);
