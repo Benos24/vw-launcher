@@ -1,5 +1,5 @@
 {
-  "version": "2.0",
-  "apk": "releases/VW-Launcher-2.0.apk",
-  "notes": "• Menu des applis neutre comme sur VW : plus de bouton fermer, un appui hors d'une appli ou sur le bouton du bas le ferme\n• Boussole style VW, titre au-dessus de la voiture, réglages rangés (rubrique Autorisations)"
+  "version": "2.0.1",
+  "apk": "releases/VW-Launcher-2.0.1.apk",
+  "notes": "• Menu des applis : seuls l'icône et le nom d'une appli l'ouvrent ; un appui dans le vide ferme le menu\n• Page voiture : seule la ligne météo ouvre l'appli météo (plus d'ouverture en touchant la voiture ou le vide)"
 }

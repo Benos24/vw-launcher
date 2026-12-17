@@ -560,7 +560,12 @@ public class MainActivity extends Activity {
         p2Hum = stat(st, R.drawable.ms_humidity_percentage_f, 0xFF5BC8E8);
         c.addView(st);
         f.addView(c, new FrameLayout.LayoutParams(px(560), -1, Gravity.START));
-        f.setOnClickListener(v -> { if (!Apps.launch(this, Apps.slot(this, "weather"))) chooseFor("weather"); });
+        // only the weather lines open the weather app; the car, the clock and empty space do nothing
+        View.OnClickListener openWeather = v -> { if (!Apps.launch(this, Apps.slot(this, "weather"))) chooseFor("weather"); };
+        w.setOnClickListener(openWeather);
+        st.setOnClickListener(openWeather);
+        press(w, 12);
+        press(st, 12);
         return f;
     }
 
@@ -1144,7 +1149,7 @@ public class MainActivity extends Activity {
         int cellW = (drawerGrid.getWidth() > 0 ? drawerGrid.getWidth() : px(1040)) / 6;
         int cellH = (drawerGrid.getHeight() > 0 ? drawerGrid.getHeight() : px(420)) / 2;
         for (int i = page * PAGE; i < Math.min(total, (page + 1) * PAGE); i++) {
-            if (i == apps.size()) { drawerGrid.addView(settingsCell(), cellParams(cellW, cellH)); continue; }
+            if (i == apps.size()) { drawerGrid.addView(hitArea(settingsCell(cellW)), cellParams(cellW, cellH)); continue; }
             Apps.AppInfo a = apps.get(i);
             final int index = i;
             LinearLayout cell = col(this);
@@ -1153,14 +1158,13 @@ public class MainActivity extends Activity {
             TextView l = text(this, a.label, 22, WHITE, false);
             l.setGravity(Gravity.CENTER);
             l.setPadding(px(4), px(12), px(4), 0);
-            cell.addView(l, new LinearLayout.LayoutParams(-1, -2));
+            l.setMaxWidth(cellW - px(8));
+            cell.addView(l, new LinearLayout.LayoutParams(-2, -2));
             cell.setContentDescription(a.label);
             cell.setOnClickListener(v -> { closeDrawer(); Apps.launch(this, a); });
             cell.setOnLongClickListener(v -> { appMenu(apps, index); return true; });
             press(cell, 12);
-            GridLayout.LayoutParams p = new GridLayout.LayoutParams();
-            p.width = cellW; p.height = cellH;
-            drawerGrid.addView(cell, p);
+            drawerGrid.addView(hitArea(cell), cellParams(cellW, cellH));
         }
         drawerDots.removeAllViews();
         for (int i = 0; i < pages; i++) {
@@ -1191,7 +1195,17 @@ public class MainActivity extends Activity {
         return p;
     }
 
-    private View settingsCell() {
+    /**
+     * Only the icon and its name react: the rest of the grid cell is dead space,
+     * so a tap there falls through to the panel (which closes the menu) instead of opening an app.
+     */
+    private View hitArea(View target) {
+        FrameLayout f = new FrameLayout(this);
+        f.addView(target, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        return f;
+    }
+
+    private View settingsCell(int cellW) {
         LinearLayout cell = col(this);
         cell.setGravity(Gravity.CENTER);
         FrameLayout ic = new FrameLayout(this);
@@ -1202,7 +1216,8 @@ public class MainActivity extends Activity {
         TextView l = text(this, "Launcher settings", 22, WHITE, false);
         l.setGravity(Gravity.CENTER);
         l.setPadding(px(4), px(12), px(4), 0);
-        cell.addView(l, new LinearLayout.LayoutParams(-1, -2));
+        l.setMaxWidth(cellW - px(8));
+        cell.addView(l, new LinearLayout.LayoutParams(-2, -2));
         cell.setContentDescription("Réglages du launcher");
         cell.setOnClickListener(v -> { closeDrawer(); openSettings(); });
         press(cell, 12);
