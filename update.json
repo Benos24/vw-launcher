@@ -1,5 +1,5 @@
 {
-  "version": "1.6",
-  "apk": "releases/VW-Launcher-1.6.apk",
-  "notes": "• Touche Retour dans la Radio ou un lecteur : retour à l'accueil sans couper le son (à activer une fois : Réglages du launcher → Général → Retour garde la radio et la musique)\n• Vrai volume de l'écran (0-30) dans la barre du bas\n• GPS dans la tuile en fenêtre (appui long sur la carte)\n• Pochettes de l'appli Music"
+  "version": "1.7",
+  "apk": "releases/VW-Launcher-1.7.apk",
+  "notes": "• Tension de la batterie dans la barre du haut (orange si elle est basse)\n• Phares allumés : carte sombre et accueil moins lumineux (Réglages → Apparence)\n• GPS en fenêtre : se remet tout seul dans la tuile à chaque retour à l'accueil (un 2e appui sur Accueil affiche l'accueil seul)\n• Tuile musique : fond tiré de la pochette\n• Touches du volant : Réglages → Raccourcis → Touche du volant → appli"
 }

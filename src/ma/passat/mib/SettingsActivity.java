@@ -3,6 +3,7 @@ package ma.passat.mib;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.view.KeyEvent;
 import android.app.role.RoleManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -196,6 +197,27 @@ public class SettingsActivity extends Activity {
                 v -> choose("Fond", BG_NAMES, i -> prefs.edit().putInt("bg", i).putBoolean("dirty", true).apply()));
         toggle("Icônes style VW", "Icônes colorées sur fond noir pour les applis connues ; sinon icônes d'origine", "vw_icons", true);
         toggle("Plein écran", "Masque la barre système de l'écran (heure, retour, accueil)", "immersive", false);
+        toggle("Mode nuit avec les phares", "Phares allumés : carte sombre et accueil moins lumineux", "night_dim", true);
+    }
+
+    private void learnWheelKey() {
+        if (!BackService.running) {
+            toast(this, "Activez d'abord « Retour garde la radio et la musique » (Général)");
+            return;
+        }
+        AlertDialog d = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Touche du volant").setMessage("Appuyez maintenant sur la touche du volant à utiliser…")
+                .setNegativeButton("Annuler", (x, w) -> BackService.learn = null).create();
+        BackService.learn = code -> {
+            d.dismiss();
+            if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_HOME) { toast(this, "Cette touche ne peut pas être réaffectée"); return; }
+            pickApp(this, "Appli pour la touche " + KeyEvent.keyCodeToString(code).replace("KEYCODE_", ""), false, app -> {
+                if (app == null) return;
+                Apps.setSlot(this, BackService.swcSlot(code), app);
+                build();
+            });
+        };
+        d.show();
     }
 
     interface Index { void on(int i); }
@@ -217,6 +239,17 @@ public class SettingsActivity extends Activity {
         hint.setSingleLine(false);
         hint.setPadding(0, 0, 0, px(10));
         list.addView(hint);
+        item("Touche du volant → appli", "Appuyez ici, puis sur une touche du volant : elle ouvrira l'appli choisie au lieu de son action habituelle",
+                v -> learnWheelKey());
+        java.util.Map<String, ?> all = prefs.getAll();
+        for (String k : all.keySet()) {
+            if (!k.startsWith("slot_swc_")) continue;
+            final String slot = k.substring(5);
+            Apps.AppInfo app = Apps.slot(this, slot);
+            item("Touche volant " + KeyEvent.keyCodeToString(Integer.parseInt(slot.substring(4))).replace("KEYCODE_", ""),
+                    (app == null ? "Appli introuvable" : "Ouvre " + app.label) + " — appuyez pour rendre son action d'origine",
+                    v -> { prefs.edit().remove(k).apply(); build(); });
+        }
         for (String[] s : SLOTS) {
             Apps.AppInfo a = Apps.slot(this, s[0]);
             item(s[1], a == null ? "Vide" : a.label, v -> pickApp(this, s[1], true, app -> {

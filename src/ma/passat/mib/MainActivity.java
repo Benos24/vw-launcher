@@ -94,7 +94,12 @@ public class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private Fyt fyt;
     private boolean fytBound;
-    private TextView volText;
+    private TextView volText, voltText;
+    private View mapTileView;
+    private LinearLayout mediaTileView;
+    private Bitmap tileCover;      // cover currently painted behind the music tile
+    private int lightsShown = -1; // headlight state the screen was built for
+    private long lastAutoNav;
     private String syuPath;       // file the FYT Music app is playing (its session has no cover)
     private String coverPath;     // file whose embedded cover is in coverArt
     private Bitmap coverArt;
@@ -110,10 +115,11 @@ public class MainActivity extends Activity {
         msm = getSystemService(MediaSessionManager.class);
         awm = AppWidgetManager.getInstance(this);
         host = new AppWidgetHost(this, 1024);
-        fyt = new Fyt((vol, muted) -> showVolume());
+        fyt = new Fyt(() -> { showVolume(); showCar(); });
         fytBound = fyt.bind(this);
         registerReceiver(syuMusicInfo, new IntentFilter("com.fyt.launcher.music"));
         rebuild();
+        autoNav();
         IntentFilter f = new IntentFilter(Intent.ACTION_TIME_TICK);
         f.addAction(Intent.ACTION_TIME_CHANGED);
         registerReceiver(tick, f);
@@ -188,6 +194,7 @@ public class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         closeDrawer(); // Home pressed while already home
+        autoNav();
     }
 
     @Override public void onBackPressed() { closeDrawer(); }
@@ -240,6 +247,7 @@ public class MainActivity extends Activity {
         updateClock();
         showCachedWeather();
         bindMedia();
+        if (fyt != null) showCar();
     }
 
     /** Bar button bound to a slot: tap opens the app, long press chooses another one. */
@@ -279,6 +287,10 @@ public class MainActivity extends Activity {
         gpsIcon = icon(this, R.drawable.ms_location_on, DIM, 24);
         gpsIcon.setContentDescription("Position GPS");
         r.addView(gpsIcon);
+        r.addView(gap(this, 12));
+        voltText = text(this, "", 20, GREY, false);
+        voltText.setContentDescription("Tension de la batterie");
+        r.addView(voltText);
         r.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         for (int i = 0; i < 5; i++) r.addView(slot("top" + i, 32, 56));
         r.addView(separator(this));
@@ -398,7 +410,10 @@ public class MainActivity extends Activity {
         FrameLayout f = new FrameLayout(this);
         f.setBackground(box(0xFFE3E3E6, 10, 0, 0));
         f.setClipToOutline(true);
-        MapPreview map = new MapPreview(this);
+        mapTileView = f;
+        boolean night = fyt != null && fyt.lights == 1 && prefs.getBoolean("night_dim", true);
+        if (night) f.setBackground(box(0xFF23262B, 10, 0, 0));
+        MapPreview map = new MapPreview(this, night);
         map.setOnClickListener(v -> openNav(f));
         map.setOnLongClickListener(v -> { tileMenu("nav"); return true; });
         f.addView(map, new FrameLayout.LayoutParams(-1, -1));
@@ -541,6 +556,12 @@ public class MainActivity extends Activity {
     private View mediaTile() {
         LinearLayout t = tileBox("media");
         t.setPadding(px(20), px(16), px(20), px(16));
+        mediaTileView = t;
+        tileCover = null;
+        t.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(View v, android.graphics.Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), px(14)); }
+        });
+        t.setClipToOutline(true);
         LinearLayout head = row(this);
         head.addView(icon(this, R.drawable.ms_music_note, accent, 22));
         mediaSource = text(this, "Musique", 20, 0xFFD8DADD, false);
@@ -832,6 +853,42 @@ public class MainActivity extends Activity {
         mediaTime.setText(mmss(pos) + " / " + mmss(dur));
     }
 
+    /** Blurred, darkened cover behind the music tile, like the MIB4 player card. */
+    private void paintCover(Bitmap art) {
+        if (mediaTileView == null || art == tileCover) return;
+        tileCover = art;
+        if (art == null) { tile(mediaTileView); return; }
+        // Downscaled then stretched with filtering: a cheap blur that needs no extra library.
+        android.graphics.drawable.BitmapDrawable blur = new android.graphics.drawable.BitmapDrawable(getResources(),
+                Bitmap.createScaledBitmap(art, 12, 12, true));
+        blur.setFilterBitmap(true);
+        mediaTileView.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
+                blur, box((Ui.TILE & 0x00FFFFFF) | 0xC8000000, 14, Ui.TILE_BORDER, 1.5f)}));
+    }
+
+    /** Battery voltage in the top bar; headlights switch the home screen to night. */
+    private void showCar() {
+        if (voltText != null && fyt.volts > 0) {
+            voltText.setText(String.format(Locale.FRANCE, "%.1f V", fyt.volts));
+            voltText.setTextColor(fyt.volts < 11.8f ? 0xFFFF9F1C : GREY); // under ~11.8 V at rest the battery is getting low
+        }
+        if (fyt.lights == lightsShown) return;
+        lightsShown = fyt.lights;
+        android.view.WindowManager.LayoutParams w = getWindow().getAttributes();
+        w.screenBrightness = fyt.lights == 1 && prefs.getBoolean("night_dim", true) ? prefs.getInt("night_level", 35) / 100f : -1f;
+        getWindow().setAttributes(w);
+        rebuild(); // night map colours
+    }
+
+    /** Home pressed: put the navigation back in its tile, like the stock FYT launchers. */
+    private void autoNav() {
+        if (!prefs.getBoolean("nav_window", false) || mapTileView == null) return;
+        // shortcut: a second Home within 20 s shows the bare home screen, so a nav app that opens full screen can never lock it
+        if (SystemClock.elapsedRealtime() - lastAutoNav < 20_000) return;
+        lastAutoNav = SystemClock.elapsedRealtime();
+        mapTileView.post(() -> openNav(mapTileView));
+    }
+
     /** Real 0-30 volume of the unit, as reported by the FYT service. */
     private void showVolume() {
         if (volText == null) return;
@@ -950,6 +1007,7 @@ public class MainActivity extends Activity {
         if (art == null && m != null) art = m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
         if (art == null && m != null) art = artFromUri(m);
         if (art == null && controller != null && "com.syu.music".equals(controller.getPackageName())) art = syuCover();
+        paintCover(art);
         if (art != null) {
             mediaArt.clearColorFilter();
             mediaArt.setPadding(0, 0, 0, 0);
@@ -1264,13 +1322,14 @@ public class MainActivity extends Activity {
     /** Decorative light map like the MIB4 home tile. */
     static class MapPreview extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        MapPreview(Context c) { super(c); }
+        private final boolean night;
+        MapPreview(Context c, boolean night) { super(c); this.night = night; }
         @Override protected void onDraw(Canvas c) {
             float sx = getWidth() / 760f, sy = getHeight() / 560f;
             c.scale(sx, sy);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeCap(Paint.Cap.ROUND);
-            p.setColor(Color.WHITE);
+            p.setColor(night ? 0xFF3A3E46 : Color.WHITE);
             p.setStrokeWidth(6);
             float[][] roads = {{0, 260, 760, 300}, {0, 470, 760, 420}, {300, 0, 330, 560}, {560, 0, 540, 560}};
             for (float[] r : roads) c.drawLine(r[0], r[1], r[2], r[3], p);
@@ -1278,7 +1337,7 @@ public class MainActivity extends Activity {
             curve.moveTo(40, 560);
             curve.cubicTo(110, 420, 180, 300, 260, 160);
             curve.cubicTo(300, 90, 330, 40, 360, 0);
-            p.setColor(0xFFF3D27A);
+            p.setColor(night ? 0xFF9C8240 : 0xFFF3D27A);
             p.setStrokeWidth(12);
             c.drawPath(curve, p);
             p.setColor(0xFFD0D0D4);

@@ -15,18 +15,20 @@ import android.os.Parcel;
  * Raw binder calls so we need no AIDL files: toolkit code 1 = getRemoteModule(id);
  * module code 1 = cmd(code, int[], float[], String[]), code 3 = register(callback, code, 1).
  * Sound module 4: cmd 0 with -1 / -2 = volume up / down; update 0 = volume, 3 = mute.
+ * Main module 0: update 50 = headlights (1 = on), 114 = battery voltage x10.
  */
 final class Fyt implements ServiceConnection {
-    interface Listener { void onSound(int volume, boolean muted); }
+    interface Listener { void onChange(); }
 
     private static final String TOOLKIT = "com.syu.ipc.IRemoteToolkit", MODULE = "com.syu.ipc.IRemoteModule",
             CALLBACK = "com.syu.ipc.IModuleCallback";
-    private static final int SOUND = 4, U_VOLUME = 0, U_MUTE = 3;
+    private static final int MAIN = 0, SOUND = 4, U_VOLUME = 0, U_MUTE = 3, U_LIGHTS = 50, U_VOLTS = 114;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Listener listener;
     private IBinder sound;
-    int volume = -1;
+    int volume = -1, lights = -1;   // -1: not reported yet
+    float volts = -1;
     boolean muted;
 
     Fyt(Listener l) { listener = l; }
@@ -44,17 +46,24 @@ final class Fyt implements ServiceConnection {
     void volumeDown() { if (!muted) cmd(-6); cmd(-2); }
 
     @Override public void onServiceConnected(ComponentName n, IBinder toolkit) {
+        try {
+            sound = module(toolkit, SOUND);
+            register(sound, U_VOLUME);
+            register(sound, U_MUTE);
+            IBinder main = module(toolkit, MAIN);
+            register(main, U_LIGHTS);
+            register(main, U_VOLTS);
+        } catch (Exception ignored) { } // whatever connected before the error keeps working
+    }
+
+    private static IBinder module(IBinder toolkit, int id) throws Exception {
         Parcel d = Parcel.obtain(), r = Parcel.obtain();
         try {
             d.writeInterfaceToken(TOOLKIT);
-            d.writeInt(SOUND);
+            d.writeInt(id);
             toolkit.transact(1, d, r, 0);
             r.readException();
-            sound = r.readStrongBinder();
-            register(U_VOLUME);
-            register(U_MUTE);
-        } catch (Exception e) {
-            sound = null;
+            return r.readStrongBinder();
         } finally { d.recycle(); r.recycle(); }
     }
 
@@ -74,14 +83,15 @@ final class Fyt implements ServiceConnection {
         } finally { d.recycle(); }
     }
 
-    private void register(int code) throws Exception {
+    private void register(IBinder module, int code) throws Exception {
+        if (module == null) return;
         Parcel d = Parcel.obtain();
         try {
             d.writeInterfaceToken(MODULE);
             d.writeStrongBinder(callback);
             d.writeInt(code);
             d.writeInt(1);
-            sound.transact(3, d, null, IBinder.FLAG_ONEWAY);
+            module.transact(3, d, null, IBinder.FLAG_ONEWAY);
         } finally { d.recycle(); }
     }
 
@@ -92,14 +102,22 @@ final class Fyt implements ServiceConnection {
             int update = d.readInt();
             int[] ints = d.createIntArray();
             if (ints != null && ints.length > 0) {
-                if (update == U_VOLUME) volume = ints[0];
-                else if (update == U_MUTE) muted = ints[0] == 1;
-                else return true;
-                ui.post(() -> listener.onSound(volume, muted));
+                if (!apply(update, ints[0])) return true;
+                ui.post(listener::onChange);
             }
             return true;
         }
     };
+
+    /** Stores one update; false when the code is not one we use. */
+    boolean apply(int update, int v) {
+        if (update == U_VOLUME) volume = v;
+        else if (update == U_MUTE) muted = v == 1;
+        else if (update == U_LIGHTS) lights = v == 1 ? 1 : 0;
+        else if (update == U_VOLTS) { if (v <= 0 || v >= 500) return false; volts = v / 10f; } // same 0-50 V sanity range as the stock launcher
+        else return false;
+        return true;
+    }
 
     /**
      * Opens an app in a floating window over the given screen rectangle (FYT "PIP"),
