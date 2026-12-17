@@ -1,5 +1,5 @@
 {
-  "version": "1.8.5",
-  "apk": "releases/VW-Launcher-1.8.5.apk",
-  "notes": "• Page d'accueil avec la voiture : l'heure et la date de la barre du haut sont masquées (elles sont déjà en grand sur la page)\n• Balayage lent fiable, bouton d'affichage en haut, date centrée en majuscules"
+  "version": "1.8.6",
+  "apk": "releases/VW-Launcher-1.8.6.apk",
+  "notes": "• Page voiture : heure, date, icônes Internet et localisation masquées en haut\n• Page tuiles : température et date complète en majuscules, centrées en haut\n• Corrigé : les infos du haut qui apparaissaient et disparaissaient en changeant de page"
 }

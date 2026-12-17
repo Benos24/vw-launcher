@@ -296,16 +296,6 @@ public class MainActivity extends Activity {
         voltText.setContentDescription("Tension de la batterie");
         r.addView(voltText);
         r.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
-        LinearLayout c = col(this);
-        c.setGravity(Gravity.CENTER_HORIZONTAL);
-        View handle = new View(this);
-        handle.setBackground(box(GREY, 2, 0, 0));
-        c.addView(handle, lp(64, 3));
-        date = text(this, "", 20, WHITE, true);
-        date.setPadding(0, px(9), 0, 0);
-        c.addView(date);
-        r.addView(c);
-        r.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         FrameLayout pages = new FrameLayout(this);
         pages.addView(icon(this, R.drawable.ms_view_carousel_f, accent, 36), new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         pages.setContentDescription("Changer d'affichage d'accueil");
@@ -319,6 +309,22 @@ public class MainActivity extends Activity {
         r.addView(separator(this));
         r.addView(gridButton());
         bar.addView(r, new FrameLayout.LayoutParams(-1, -1));
+        // Temperature and full date, centred on the screen, on two lines so the buttons never cover them.
+        LinearLayout c = col(this);
+        c.setGravity(Gravity.CENTER_HORIZONTAL);
+        View handle = new View(this);
+        handle.setBackground(box(GREY, 2, 0, 0));
+        c.addView(handle, lp(64, 3));
+        topTemp = text(this, "", 24, WHITE, true);
+        topTemp.setPadding(0, px(7), 0, px(3));
+        c.addView(topTemp);
+        date = text(this, "", 16, GREY, true);
+        c.addView(date);
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL | Gravity.TOP);
+        cp.topMargin = px(8);
+        bar.addView(c, cp);
+        topInfo = new View[]{clock, c, netIcon, gpsIcon};
+        showTopInfo(homePage != 1);   // set before the first frame: no flash when the screen is rebuilt
 
         return bar;
     }
@@ -828,14 +834,14 @@ public class MainActivity extends Activity {
         return f;
     }
 
+    private View[] topInfo;
+    private TextView topTemp;
     private void showTopInfo(boolean show) {
-        int v = show ? View.VISIBLE : View.INVISIBLE;
-        if (clock != null) clock.setVisibility(v);
-        if (date != null) ((View) date.getParent()).setVisibility(v);
+        if (topInfo == null) return;
+        for (View v : topInfo) v.setVisibility(show ? View.VISIBLE : View.INVISIBLE);
     }
 
     private void openDrawer() {
-        showTopInfo(true);   // the app menu hides the car page, so the top bar needs its clock again
         drawer.setVisibility(View.VISIBLE);
         drawer.setAlpha(0f);
         drawer.setScaleX(0.97f);
@@ -844,7 +850,7 @@ public class MainActivity extends Activity {
         fillDrawer();
     }
 
-    private void closeDrawer() { if (drawer != null) drawer.setVisibility(View.GONE); showTopInfo(homePage != 1); }
+    private void closeDrawer() { if (drawer != null) drawer.setVisibility(View.GONE); }
 
     private void fillDrawer() {
         List<Apps.AppInfo> apps = Apps.ordered(this);
@@ -989,7 +995,8 @@ public class MainActivity extends Activity {
         Date now = new Date();
         clock.setText(new SimpleDateFormat(h24 ? "HH:mm" : "h:mm a", Locale.FRANCE).format(now));
         String d = new SimpleDateFormat("EEEE d MMMM", Locale.FRANCE).format(now).toUpperCase(Locale.FRANCE);
-        date.setText(prefs.contains("w_temp") ? Math.round(prefs.getFloat("w_temp", 0)) + "°C  ·  " + d : d);
+        date.setText(d);
+        topTemp.setText(prefs.contains("w_temp") ? Math.round(prefs.getFloat("w_temp", 0)) + "°C" : "");
         if (bigClock != null) {
             bigClock.setText(new SimpleDateFormat(h24 ? "HH:mm" : "h:mm", Locale.FRANCE).format(now));
             String full = new SimpleDateFormat("EEEE d MMMM", Locale.FRANCE).format(now);
