@@ -1,5 +1,5 @@
 {
-  "version": "1.4",
-  "apk": "releases/VW-Launcher-1.4.apk",
-  "notes": "• Tuile musique : suit l'appli choisie (plus Spotify par défaut), se reconnecte après la fermeture de l'appli, pochettes mieux récupérées\n• Play sur la tuile : démarre le lecteur choisi même s'il est fermé ; il prend la main sur l'autre source\n• Tuile GPS : nouveau mode « Navigation dans la tuile (fenêtre) » (appui long sur la carte)\n• Widgets Android dimensionnés à la taille de la tuile (plus de zoom)\n• Pastille « Launcher settings » retirée (l'icône reste dans le menu)\n• Boutons de volume retirés : ils ne pilotaient pas le vrai volume 0-30 de l'écran"
+  "version": "1.5",
+  "apk": "releases/VW-Launcher-1.5.apk",
+  "notes": "• Vrai volume de l'écran (0-30) dans la barre du bas, synchronisé avec les boutons physiques et le volant\n• GPS dans la tuile : s'ouvre en fenêtre posée sur la carte (appui long sur la carte → Navigation dans la tuile)\n• Appli Music : pochette lue dans le fichier en cours, Play fonctionne même appli fermée\n• Tuile musique liée à l'appli choisie, reconnexion automatique, widgets à la bonne taille\n• Pastille « Launcher settings » retirée"
 }

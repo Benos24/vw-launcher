@@ -92,6 +92,12 @@ public class MainActivity extends Activity {
     private MediaSessionManager msm;
     private MediaController controller;
     private final Handler ui = new Handler(Looper.getMainLooper());
+    private Fyt fyt;
+    private boolean fytBound;
+    private TextView volText;
+    private String syuPath;       // file the FYT Music app is playing (its session has no cover)
+    private String coverPath;     // file whose embedded cover is in coverArt
+    private Bitmap coverArt;
     private long lastWeather;
 
     // ---------------------------------------------------------------- lifecycle
@@ -104,6 +110,9 @@ public class MainActivity extends Activity {
         msm = getSystemService(MediaSessionManager.class);
         awm = AppWidgetManager.getInstance(this);
         host = new AppWidgetHost(this, 1024);
+        fyt = new Fyt((vol, muted) -> showVolume());
+        fytBound = fyt.bind(this);
+        registerReceiver(syuMusicInfo, new IntentFilter("com.fyt.launcher.music"));
         rebuild();
         IntentFilter f = new IntentFilter(Intent.ACTION_TIME_TICK);
         f.addAction(Intent.ACTION_TIME_CHANGED);
@@ -170,6 +179,8 @@ public class MainActivity extends Activity {
     @Override protected void onDestroy() {
         unregisterReceiver(tick);
         unregisterReceiver(packages);
+        unregisterReceiver(syuMusicInfo);
+        if (fytBound) unbindService(fyt);
         try { getSystemService(ConnectivityManager.class).unregisterNetworkCallback(netCb); } catch (Exception ignored) { }
         super.onDestroy();
     }
@@ -321,6 +332,15 @@ public class MainActivity extends Activity {
 
         LinearLayout r = row(this);
         r.setPadding(px(28), 0, px(24), 0);
+        if (fytBound) {
+            r.addView(barIcon(R.drawable.ms_volume_down, "Baisser le volume", v -> fyt.volumeDown()));
+            volText = text(this, "", 36, WHITE, true);
+            volText.setGravity(Gravity.CENTER);
+            r.addView(volText, lp(64, 56));
+            r.addView(barIcon(R.drawable.ms_volume_up, "Monter le volume", v -> fyt.volumeUp()));
+            r.addView(separator(this));
+            showVolume();
+        } else volText = null;
         r.addView(slot("bot0", 30, 60));
         r.addView(slot("bot1", 30, 60));
         r.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
@@ -812,6 +832,42 @@ public class MainActivity extends Activity {
         mediaTime.setText(mmss(pos) + " / " + mmss(dur));
     }
 
+    /** Real 0-30 volume of the unit, as reported by the FYT service. */
+    private void showVolume() {
+        if (volText == null) return;
+        volText.setText(fyt.volume < 0 ? "–" : String.valueOf(fyt.volume));
+        volText.setTextColor(fyt.muted ? 0xFFFF3048 : WHITE);
+    }
+
+    private final BroadcastReceiver syuMusicInfo = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            String path = i.getStringExtra("play_path");
+            if (path != null && !path.equals(syuPath)) { syuPath = path; showMedia(); }
+        }
+    };
+
+    /** Cover embedded in the file the FYT Music app plays, read once per file off the UI thread. */
+    private Bitmap syuCover() {
+        final String path = syuPath;
+        if (path == null) return null;
+        if (path.equals(coverPath)) return coverArt;
+        coverPath = path;
+        coverArt = null;
+        new Thread(() -> {
+            Bitmap b = null;
+            android.media.MediaMetadataRetriever r = new android.media.MediaMetadataRetriever();
+            try {
+                r.setDataSource(path);
+                byte[] pic = r.getEmbeddedPicture();
+                if (pic != null) b = android.graphics.BitmapFactory.decodeByteArray(pic, 0, pic.length);
+            } catch (Exception ignored) {
+            } finally { try { r.release(); } catch (Exception ignored) { } }
+            final Bitmap art = b;
+            ui.post(() -> { if (path.equals(coverPath)) { coverArt = art; if (art != null) showMedia(); } });
+        }).start();
+        return null;
+    }
+
     // ---------------------------------------------------------------- media
 
     private boolean listenerEnabled() {
@@ -893,6 +949,7 @@ public class MainActivity extends Activity {
         if (art == null && m != null) art = m.getBitmap(MediaMetadata.METADATA_KEY_ART);
         if (art == null && m != null) art = m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
         if (art == null && m != null) art = artFromUri(m);
+        if (art == null && controller != null && "com.syu.music".equals(controller.getPackageName())) art = syuCover();
         if (art != null) {
             mediaArt.clearColorFilter();
             mediaArt.setPadding(0, 0, 0, 0);
@@ -943,6 +1000,7 @@ public class MainActivity extends Activity {
     private boolean startChosenPlayer() {
         String pkg = mediaPackage();
         if (pkg == null) return false;
+        if (pkg.equals("com.syu.music")) return Fyt.syuMusic(this, "com.syu.music.playpause");
         Intent mb = new Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(pkg);
         if (getPackageManager().queryBroadcastReceivers(mb, 0).isEmpty()) return Apps.launch(this, Apps.slot(this, "media"));
         for (int a : new int[]{KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP})
@@ -1052,6 +1110,8 @@ public class MainActivity extends Activity {
         if (!prefs.getBoolean("nav_window", false)) { Apps.launch(this, a); return; }
         int[] p = new int[2];
         tile.getLocationOnScreen(p);
+        try { Fyt.openInWindow(this, a.cn.getPackageName(), p[0], p[1], p[0] + tile.getWidth(), p[1] + tile.getHeight()); return; }
+        catch (Exception ignored) { } // not a FYT unit: try Android's own freeform windows
         android.app.ActivityOptions o = android.app.ActivityOptions.makeBasic()
                 .setLaunchBounds(new android.graphics.Rect(p[0], p[1], p[0] + tile.getWidth(), p[1] + tile.getHeight()));
         try {
@@ -1082,7 +1142,7 @@ public class MainActivity extends Activity {
                     else if (it.startsWith("Navigation dans la tuile")) {
                         boolean on = !prefs.getBoolean("nav_window", false);
                         prefs.edit().putBoolean("nav_window", on).apply();
-                        toast(this, on ? "Le GPS s'ouvrira dans la tuile. S'il s'ouvre en plein écran : Options pour les développeurs → « Activer les fenêtres de forme libre », puis redémarrer." : "Le GPS s'ouvrira en plein écran");
+                        toast(this, on ? "Le GPS s'ouvrira dans la tuile" : "Le GPS s'ouvrira en plein écran");
                     }
                     else if (it.endsWith("Domicile")) editAddress("home", "Domicile");
                     else editAddress("work", "Travail");
