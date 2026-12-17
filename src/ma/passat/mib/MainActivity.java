@@ -95,6 +95,10 @@ public class MainActivity extends Activity {
     private Fyt fyt;
     private boolean fytBound;
     private TextView volText, voltText;
+    private TextView bigClock, bigDate, p2Temp, p2Desc, p2City, p2Hi, p2Lo, p2Wind, p2Hum;
+    private ImageView p2Icon;
+    private View[] homePages, homeDots;
+    private int homePage;
     private View mapTileView;
     private LinearLayout mediaTileView;
     private Bitmap tileCover;      // cover currently painted behind the music tile
@@ -389,7 +393,136 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------------- home tiles
 
+    /** Two home pages side by side: swipe left for the clock / weather / car page. */
     private View home() {
+        HomePager pager = new HomePager(this);
+        homePages = new View[]{homeTiles(), homeCar()};
+        for (View v : homePages) pager.addView(v, new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout dots = row(this);
+        dots.setGravity(Gravity.CENTER);
+        homeDots = new View[2];
+        for (int i = 0; i < 2; i++) {
+            homeDots[i] = new View(this);
+            LinearLayout.LayoutParams lp = lp(9, 9);
+            lp.setMargins(px(5), 0, px(5), 0);
+            dots.addView(homeDots[i], lp);
+        }
+        FrameLayout.LayoutParams dp = new FrameLayout.LayoutParams(-1, px(14), Gravity.BOTTOM);
+        dp.bottomMargin = -px(8);
+        pager.addView(dots, dp);
+        pager.post(() -> showHomePage(homePage, false));
+        return pager;
+    }
+
+    private void showHomePage(int target, boolean animate) {
+        homePage = target;
+        View parent = (View) homePages[0].getParent();
+        float w = parent.getWidth();
+        for (int i = 0; i < homePages.length; i++) {
+            float x = (i - target) * w;
+            if (animate) homePages[i].animate().translationX(x).setDuration(260).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+            else homePages[i].setTranslationX(x);
+        }
+        for (int i = 0; i < homeDots.length; i++) {
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) homeDots[i].getLayoutParams();
+            lp.width = px(i == target ? 26 : 9);
+            homeDots[i].setLayoutParams(lp);
+            homeDots[i].setBackground(box(i == target ? accent : 0xFF6A6D72, 5, 0, 0));
+        }
+    }
+
+    /** Hands taps to the tiles, takes clear horizontal swipes to change home page. */
+    private class HomePager extends FrameLayout {
+        private float downX, downY;
+        private final int slop = ViewConfiguration.get(MainActivity.this).getScaledTouchSlop() * 3;
+        HomePager(Context c) { super(c); }
+        @Override public boolean onInterceptTouchEvent(MotionEvent e) {
+            if (e.getAction() == MotionEvent.ACTION_DOWN) { downX = e.getX(); downY = e.getY(); }
+            return e.getAction() == MotionEvent.ACTION_MOVE && Math.abs(e.getX() - downX) > slop
+                    && Math.abs(e.getX() - downX) > 2 * Math.abs(e.getY() - downY);
+        }
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            if (e.getAction() == MotionEvent.ACTION_DOWN) downX = e.getX();
+            if (e.getAction() == MotionEvent.ACTION_UP) {
+                float dx = e.getX() - downX;
+                if (dx < -slop && homePage < homePages.length - 1) showHomePage(homePage + 1, true);
+                else if (dx > slop && homePage > 0) showHomePage(homePage - 1, true);
+            }
+            return true;
+        }
+        @Override protected void onSizeChanged(int w, int h, int ow, int oh) { super.onSizeChanged(w, h, ow, oh); post(() -> showHomePage(homePage, false)); }
+    }
+
+    /** Page 2: big clock, date, weather and the car, like the MIB4 vehicle screen. */
+    private View homeCar() {
+        FrameLayout f = new FrameLayout(this);
+        ImageView car = new ImageView(this);
+        car.setImageResource(R.drawable.cc_car);
+        car.setAdjustViewBounds(true);
+        car.setContentDescription("Volkswagen Passat CC");
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(px(660), -2, Gravity.END | Gravity.CENTER_VERTICAL);
+        cp.topMargin = px(110);
+        f.addView(car, cp);
+        LinearLayout c = col(this);
+        c.setGravity(Gravity.CENTER_VERTICAL);
+        c.setPadding(px(20), 0, 0, 0);
+        bigClock = text(this, "", 150, WHITE, false);
+        bigClock.setTypeface(android.graphics.Typeface.create("sans-serif-light", android.graphics.Typeface.NORMAL));
+        bigClock.setIncludeFontPadding(false);
+        c.addView(bigClock);
+        bigDate = text(this, "", 28, 0xFFD8DADD, false);
+        c.addView(bigDate);
+        View rule = new View(this);
+        rule.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{accent, accent & 0x00FFFFFF}));
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(px(380), px(1.5f));
+        rp.setMargins(0, px(10), 0, px(10));
+        c.addView(rule, rp);
+        LinearLayout w = row(this);
+        w.setGravity(Gravity.CENTER_VERTICAL);
+        p2Icon = icon(this, R.drawable.ms_sunny_f, 0xFFFFC23D, 72);
+        w.addView(p2Icon);
+        p2Temp = text(this, "–", 76, WHITE, true);
+        p2Temp.setPadding(px(16), 0, px(16), 0);
+        w.addView(p2Temp);
+        LinearLayout wd = col(this);
+        p2Desc = text(this, "", 24, WHITE, false);
+        p2City = text(this, "", 20, GREY, false);
+        wd.addView(p2Desc);
+        wd.addView(p2City);
+        w.addView(wd);
+        c.addView(w);
+        LinearLayout st = row(this);
+        st.setGravity(Gravity.CENTER_VERTICAL);
+        st.setPadding(0, px(10), 0, 0);
+        p2Hi = stat(st, R.drawable.ms_arrow_upward_f, 0xFFFF8A1E);
+        p2Lo = stat(st, R.drawable.ms_arrow_downward_f, 0xFF5BC8E8);
+        statSep(st);
+        p2Wind = stat(st, R.drawable.ms_air_f, 0xFF5BC8E8);
+        statSep(st);
+        p2Hum = stat(st, R.drawable.ms_humidity_percentage_f, 0xFF5BC8E8);
+        c.addView(st);
+        f.addView(c, new FrameLayout.LayoutParams(px(560), -1, Gravity.START));
+        f.setOnClickListener(v -> { if (!Apps.launch(this, Apps.slot(this, "weather"))) chooseFor("weather"); });
+        return f;
+    }
+
+    private TextView stat(LinearLayout parent, int icon, int color) {
+        parent.addView(icon(this, icon, color, 22));
+        TextView t = text(this, "–", 20, 0xFFD8DADD, false);
+        t.setPadding(px(5), 0, px(12), 0);
+        parent.addView(t);
+        return t;
+    }
+
+    private void statSep(LinearLayout parent) {
+        View v = new View(this);
+        v.setBackgroundColor(0xFF2A2D33);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px(1), px(22));
+        lp.setMargins(px(2), 0, px(14), 0);
+        parent.addView(v, lp);
+    }
+
+    private View homeTiles() {
         LinearLayout r = row(this);
         r.setGravity(Gravity.TOP);
         r.addView(widgetOr("nav", mapTile()), new LinearLayout.LayoutParams(px(760), -1));
@@ -810,6 +943,11 @@ public class MainActivity extends Activity {
         clock.setText(new SimpleDateFormat(h24 ? "HH:mm" : "h:mm a", Locale.FRANCE).format(now));
         String d = new SimpleDateFormat("EEE d MMM", Locale.FRANCE).format(now);
         date.setText(prefs.contains("w_temp") ? Math.round(prefs.getFloat("w_temp", 0)) + "°C  ·  " + d : d);
+        if (bigClock != null) {
+            bigClock.setText(new SimpleDateFormat(h24 ? "HH:mm" : "h:mm", Locale.FRANCE).format(now));
+            String full = new SimpleDateFormat("EEEE d MMMM", Locale.FRANCE).format(now);
+            bigDate.setText(Character.toUpperCase(full.charAt(0)) + full.substring(1));
+        }
     }
 
     /** Globe = Internet available, pin = GPS fix in the last 10 s (white), otherwise dimmed. */
@@ -882,7 +1020,7 @@ public class MainActivity extends Activity {
 
     /** Home pressed: put the navigation back in its tile, like the stock FYT launchers. */
     private void autoNav() {
-        if (!prefs.getBoolean("nav_window", false) || mapTileView == null) return;
+        if (!prefs.getBoolean("nav_window", false) || mapTileView == null || homePage != 0) return;
         // shortcut: a second Home within 20 s shows the bare home screen, so a nav app that opens full screen can never lock it
         if (SystemClock.elapsedRealtime() - lastAutoNav < 20_000) return;
         lastAutoNav = SystemClock.elapsedRealtime();
@@ -1095,7 +1233,7 @@ public class MainActivity extends Activity {
         final double lat = l.getLatitude(), lon = l.getLongitude();
         new Thread(() -> {
             try {
-                URL u = new URL(String.format(Locale.US, "https://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto", lat, lon));
+                URL u = new URL(String.format(Locale.US, "https://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f&current=temperature_2m,weather_code,is_day,wind_speed_10m,relative_humidity_2m&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto", lat, lon));
                 HttpURLConnection c = (HttpURLConnection) u.openConnection();
                 c.setConnectTimeout(8000);
                 c.setReadTimeout(8000);
@@ -1114,6 +1252,8 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) { }
                 prefs.edit().putFloat("w_temp", (float) cur.getDouble("temperature_2m"))
                         .putInt("w_code", cur.getInt("weather_code")).putString("w_city", city)
+                        .putFloat("w_wind", (float) cur.optDouble("wind_speed_10m", Double.NaN))
+                        .putFloat("w_hum", (float) cur.optDouble("relative_humidity_2m", Double.NaN))
                         .putFloat("w_min", day == null ? Float.NaN : (float) day.getJSONArray("temperature_2m_min").getDouble(0))
                         .putFloat("w_max", day == null ? Float.NaN : (float) day.getJSONArray("temperature_2m_max").getDouble(0)).apply();
                 ui.post(this::showCachedWeather);
@@ -1141,6 +1281,18 @@ public class MainActivity extends Activity {
         weatherIcon.setColorFilter(color);
         float lo = prefs.getFloat("w_min", Float.NaN), hi = prefs.getFloat("w_max", Float.NaN);
         weatherDesc.setText(Float.isNaN(lo) ? d : d + " · " + Math.round(lo) + "°/" + Math.round(hi) + "°");
+        if (p2Temp != null) {
+            p2Icon.setImageResource(ic);
+            p2Icon.setColorFilter(color);
+            p2Temp.setText(t + "°");
+            p2Desc.setText(d);
+            p2City.setText(prefs.getString("w_city", ""));
+            p2Hi.setText(Float.isNaN(hi) ? "–" : Math.round(hi) + "°");
+            p2Lo.setText(Float.isNaN(lo) ? "–" : Math.round(lo) + "°");
+            float wind = prefs.getFloat("w_wind", Float.NaN), hum = prefs.getFloat("w_hum", Float.NaN);
+            p2Wind.setText(Float.isNaN(wind) ? "–" : Math.round(wind) + " km/h");
+            p2Hum.setText(Float.isNaN(hum) ? "–" : Math.round(hum) + " %");
+        }
         updateClock();
     }
 

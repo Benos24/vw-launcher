@@ -1,5 +1,5 @@
 {
-  "version": "1.7",
-  "apk": "releases/VW-Launcher-1.7.apk",
-  "notes": "• Tension de la batterie dans la barre du haut (orange si elle est basse)\n• Phares allumés : carte sombre et accueil moins lumineux (Réglages → Apparence)\n• GPS en fenêtre : se remet tout seul dans la tuile à chaque retour à l'accueil (un 2e appui sur Accueil affiche l'accueil seul)\n• Tuile musique : fond tiré de la pochette\n• Touches du volant : Réglages → Raccourcis → Touche du volant → appli"
+  "version": "1.8",
+  "apk": "releases/VW-Launcher-1.8.apk",
+  "notes": "• Nouvelle page d'accueil : balayez vers la gauche pour l'horloge en grand, la météo (mini/maxi, vent, humidité) et la Passat CC\n• Points en bas pour savoir sur quelle page vous êtes\n• Appui sur la page : ouvre l'appli météo choisie"
 }
