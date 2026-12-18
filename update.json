@@ -1,5 +1,5 @@
 {
-  "version": "2.0.1",
-  "apk": "releases/VW-Launcher-2.0.1.apk",
-  "notes": "• Menu des applis : seuls l'icône et le nom d'une appli l'ouvrent ; un appui dans le vide ferme le menu\n• Page voiture : seule la ligne météo ouvre l'appli météo (plus d'ouverture en touchant la voiture ou le vide)"
+  "version": "2.1",
+  "apk": "releases/VW-Launcher-2.1.apk",
+  "notes": "• Navigation : Waze ou Maps s'affiche en direct dans la tuile (carte et guidage qui bougent), comme le thème d'origine. Bande sous la carte : plein écran, Domicile, Travail, recherche\n• La carte se cache sur la page voiture et dans le menu, et revient à chaque retour à l'accueil\n• Tuile Musique et lecteur de la page voiture : suivent la source qui joue (radio, Bluetooth, musique…), boutons et pochettes corrigés\n• Bouton Retour dans la radio ou la musique : le son continue\n• Balayage entre les pages plus fiable, date de la page voiture plus petite\n• Tuiles Météo et Boussole inversées"
 }
