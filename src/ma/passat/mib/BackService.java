@@ -13,8 +13,10 @@ public class BackService extends AccessibilityService {
     /** Set by the settings screen: the next key pressed is reported here instead of acting. */
     static volatile java.util.function.IntConsumer learn;
     static volatile boolean running;
+    /** Package of the last app window opened (the music tile follows the media app just opened). */
+    static volatile String lastApp;
     private int swallowUp = -1;
-    private static final String AUDIO_APPS = ".*(radio|music|btmusic|bluetooth|\\.bt$|spotify|deezer|anghami|tidal|podcast).*";
+    private static final String AUDIO_APPS = ".*(radio|music|media|player|btmusic|bluetooth|\\.bt$|\\.bt\\.|a2dp|spotify|deezer|anghami|tidal|podcast|youtube\\.music).*";
 
     static boolean keepsPlaying(String pkg, String mediaPkg) {
         return pkg != null && (pkg.equals(mediaPkg) || pkg.toLowerCase(java.util.Locale.ROOT).matches(AUDIO_APPS));
@@ -40,7 +42,7 @@ public class BackService extends AccessibilityService {
         }
         if (code != KeyEvent.KEYCODE_BACK) return false;
         AccessibilityNodeInfo root = getRootInActiveWindow();
-        String pkg = root == null || root.getPackageName() == null ? null : root.getPackageName().toString();
+        String pkg = root == null || root.getPackageName() == null ? lastApp : root.getPackageName().toString();
         Apps.AppInfo media = Apps.slot(this, "media");
         if (!keepsPlaying(pkg, media == null ? null : media.cn.getPackageName())) return false;
         if (e.getAction() == KeyEvent.ACTION_UP) performGlobalAction(GLOBAL_ACTION_HOME);
@@ -49,6 +51,11 @@ public class BackService extends AccessibilityService {
 
     @Override protected void onServiceConnected() { running = true; }
     @Override public boolean onUnbind(android.content.Intent i) { running = false; learn = null; return super.onUnbind(i); }
-    @Override public void onAccessibilityEvent(AccessibilityEvent e) { }
+    @Override public void onAccessibilityEvent(AccessibilityEvent e) {
+        CharSequence p = e.getPackageName();
+        // only real app screens: not our own launcher, not the system bars or the keyboard
+        if (p != null && e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !p.toString().equals(getPackageName())
+                && !p.toString().startsWith("com.android.systemui") && !p.toString().contains("inputmethod")) lastApp = p.toString();
+    }
     @Override public void onInterrupt() { }
 }

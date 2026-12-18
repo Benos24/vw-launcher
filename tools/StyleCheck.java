@@ -38,3 +38,14 @@ class BackCheck {
         System.out.println("retour OK");
     }
 }
+
+class BackTopwayCheck {
+    public static void main(String[] a) throws Exception {
+        java.lang.reflect.Method m = Class.forName("ma.passat.mib.BackService").getDeclaredMethod("keepsPlaying", String.class, String.class);
+        m.setAccessible(true);
+        Object[][] cases = {{"com.tw.radio", true}, {"com.tw.media", true}, {"com.tw.bt", true}, {"com.tw.music", true},
+                {"com.waze", false}, {"com.google.android.apps.maps", false}, {"com.android.settings", false}};
+        for (Object[] c : cases) if ((boolean) m.invoke(null, c[0], null) != (boolean) c[1]) throw new AssertionError(c[0]);
+        System.out.println("retour Topway OK");
+    }
+}

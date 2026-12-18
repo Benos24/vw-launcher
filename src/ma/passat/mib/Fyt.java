@@ -119,23 +119,6 @@ final class Fyt implements ServiceConnection {
         return true;
     }
 
-    /**
-     * Opens an app in a floating window over the given screen rectangle (FYT "PIP"),
-     * the way the stock launchers put the map in their tile.
-     */
-    static void openInWindow(Context c, String pkg, int left, int top, int right, int bottom) throws Exception {
-        setprop("sys.lsec.pip_rect", left + " " + top + " " + right + " " + bottom);
-        setprop("sys.lsec.force_pip", "true");
-        Intent i = c.getPackageManager().getLaunchIntentForPackage(pkg);
-        if (i == null) throw new IllegalStateException("no launcher activity");
-        c.startActivity(i.putExtra("force_pip", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-    }
-
-    // setprop through the shell: the unit's policy decides, and no hidden API is needed.
-    private static void setprop(String k, String v) throws Exception {
-        Runtime.getRuntime().exec(new String[]{"setprop", k, v}).waitFor();
-    }
-
     /** Play/pause/next/prev for the FYT Music app, which also works while it is closed. */
     static boolean syuMusic(Context c, String action) {
         try {

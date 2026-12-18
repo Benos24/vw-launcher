@@ -204,11 +204,26 @@ final class Apps {
         try {
             Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(a.cn)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-            c.startActivity(i);
+            c.startActivity(i, options(WINDOWING_FULLSCREEN, null));   // a nav app left in the tile window opens big again
             return true;
         } catch (Exception e) {
             Ui.toast(c, "Impossible d'ouvrir " + a.label);
             return false;
         }
+    }
+
+    static final int WINDOWING_FULLSCREEN = 1, WINDOWING_FREEFORM = 5;
+
+    /**
+     * Launch options with a windowing mode. ActivityOptions.setLaunchWindowingMode() is hidden, but its bundle key
+     * ("android.activity.windowingMode", AOSP 9 to 14) is read by the system for any caller: no hidden API call needed.
+     * Freeform (5) + bounds is how the stock DoFun launcher puts the map in its tile.
+     */
+    static android.os.Bundle options(int windowingMode, android.graphics.Rect bounds) {
+        android.app.ActivityOptions o = android.app.ActivityOptions.makeBasic();
+        if (bounds != null) o.setLaunchBounds(bounds);
+        android.os.Bundle b = o.toBundle();
+        b.putInt("android.activity.windowingMode", windowingMode);
+        return b;
     }
 }
