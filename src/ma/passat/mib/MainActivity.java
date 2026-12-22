@@ -795,16 +795,16 @@ public class MainActivity extends Activity {
         LinearLayout wd = col(this);
         p2Desc = text(this, "", 21, WHITE, false);
         p2Desc.setTypeface(montserrat(600));
-        p2Desc.setSingleLine(false);   // "Partiellement nuageux" goes on two lines rather than getting small
-        p2Desc.setMaxLines(2);
-        p2Desc.setIncludeFontPadding(false);
+        p2Desc.setSingleLine(false);   // a single-line text is cut instead of shrinking
+        p2Desc.setMaxLines(1);
+        p2Desc.setEllipsize(null);
+        p2Desc.setAutoSizeTextTypeUniformWithConfiguration(px(14), px(21), 1, android.util.TypedValue.COMPLEX_UNIT_PX);
         p2City = text(this, "", 17, 0xFFD8DADD, false);
         p2City.setTypeface(montserrat(500));
-        p2City.setPadding(0, px(3), 0, 0);
-        wd.addView(p2Desc, new LinearLayout.LayoutParams(-1, -2));
+        wd.addView(p2Desc, new LinearLayout.LayoutParams(-1, px(30)));
         wd.addView(p2City);
         w.addView(wd, new LinearLayout.LayoutParams(0, -2, 1));
-        c.addView(w, new LinearLayout.LayoutParams(px(400), -2));   // as wide as the line above, never into the car
+        c.addView(w, new LinearLayout.LayoutParams(px(450), -2));   // room for "Partiellement nuageux" on one line, never into the car
         LinearLayout st = row(this);
         st.setGravity(Gravity.CENTER_VERTICAL);
         st.setPadding(0, px(14), 0, 0);
