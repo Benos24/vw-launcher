@@ -189,7 +189,7 @@ final class Ui {
                 return r;
             }
         };
-        new AlertDialog.Builder(c, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new Ui.Dlg(c)
                 .setTitle(title)
                 .setAdapter(ad, (d, which) -> cb.on(all.get(which)))
                 .setNegativeButton("Annuler", null)
@@ -214,5 +214,22 @@ final class Ui {
         Drawable d = c.getDrawable(res).mutate();
         d.setTint(color);
         return d;
+    }
+
+    private static final java.util.Set<android.app.Dialog> OPEN = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+
+    static void closeDialogs() { for (android.app.Dialog d : new java.util.ArrayList<>(OPEN)) if (d.isShowing()) d.dismiss(); OPEN.clear(); }
+
+    /** Dialog of the home screen: drawn above the nav window when Android allows it ("over other apps"). */
+    static class Dlg extends android.app.AlertDialog.Builder {
+        Dlg(Context c) { super(c, android.R.style.Theme_DeviceDefault_Dialog_Alert); }
+        @Override public android.app.AlertDialog create() {
+            android.app.AlertDialog d = super.create();
+            if (getContext() instanceof android.view.ContextThemeWrapper && android.provider.Settings.canDrawOverlays(getContext())) {
+                d.getWindow().setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
+                OPEN.add(d);
+            }
+            return d;
+        }
     }
 }

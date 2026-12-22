@@ -15,12 +15,48 @@ public class BackService extends AccessibilityService {
     static volatile boolean running;
     /** Package of the last app window opened (the music tile follows the media app just opened). */
     static volatile String lastApp;
+    private static BackService me;
     private int swallowUp = -1;
+
+    /** Is a window of this app on screen right now? null when the service is off. */
+    static Boolean sees(String pkg) {
+        BackService s = me;
+        if (s == null || pkg == null) return null;
+        for (android.view.accessibility.AccessibilityWindowInfo w : s.getWindows()) {
+            AccessibilityNodeInfo r = w.getRoot();
+            if (r != null && pkg.contentEquals(String.valueOf(r.getPackageName()))) return true;
+        }
+        return false;
+    }
+
     private static final String AUDIO_APPS = ".*(radio|music|media|player|btmusic|bluetooth|\\.bt$|\\.bt\\.|a2dp|spotify|deezer|anghami|tidal|podcast|youtube\\.music).*";
 
     static boolean keepsPlaying(String pkg, String mediaPkg) {
         return pkg != null && (pkg.equals(mediaPkg) || pkg.toLowerCase(java.util.Locale.ROOT).matches(AUDIO_APPS));
     }
+
+    /** The stock launcher's home screen (its theme shop and its settings are other screens: left alone). */
+    static boolean stockHome(String pkg, String cls) { return "com.dofun.variety".equals(pkg) && cls != null && cls.endsWith(".Launcher"); }
+
+    /** The unit starts its own launcher by itself, at power-on and after sleep, over the one chosen by the driver. */
+    private void replaceStock() {
+        if (!Apps.prefs(this).getBoolean("boot_start", true)) return;
+        android.content.pm.ResolveInfo r = getPackageManager().resolveActivity(new android.content.Intent(android.content.Intent.ACTION_MAIN)
+                .addCategory(android.content.Intent.CATEGORY_HOME), android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+        if (r == null || !getPackageName().equals(r.activityInfo.packageName)) return;   // went back to the stock launcher on purpose
+        startActivity(new android.content.Intent(this, MainActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+
+    private String lastClass;
+    /** After sleep the stock screen may already be there without any new event: look a few times. */
+    private final android.content.BroadcastReceiver screenOn = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(android.content.Context c, android.content.Intent i) {
+            for (int ms : new int[]{500, 2000, 5000}) new android.os.Handler(getMainLooper()).postDelayed(() -> {
+                AccessibilityNodeInfo r = getRootInActiveWindow();
+                if (r != null && stockHome(String.valueOf(r.getPackageName()), lastClass)) replaceStock();
+            }, ms);
+        }
+    };
 
     static String swcSlot(int keyCode) { return "swc_" + keyCode; }
 
@@ -49,10 +85,21 @@ public class BackService extends AccessibilityService {
         return true; // swallow both down and up so the app never sees Back
     }
 
-    @Override protected void onServiceConnected() { running = true; }
-    @Override public boolean onUnbind(android.content.Intent i) { running = false; learn = null; return super.onUnbind(i); }
+    @Override protected void onServiceConnected() {
+        running = true;
+        me = this;
+        registerReceiver(screenOn, new android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_ON));
+        // Right after power-on: Android lets this service bring the launcher forward, unlike the boot receiver alone.
+        if (android.os.SystemClock.elapsedRealtime() < 180_000 && Apps.prefs(this).getBoolean("boot_start", true))
+            startActivity(new android.content.Intent(this, MainActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+    @Override public boolean onUnbind(android.content.Intent i) { try { unregisterReceiver(screenOn); } catch (Exception ignored) { } running = false; me = null; learn = null; return super.onUnbind(i); }
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
         CharSequence p = e.getPackageName();
+        if (p != null && e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            if (p.toString().equals("com.dofun.variety")) lastClass = String.valueOf(e.getClassName());
+            if (stockHome(p.toString(), String.valueOf(e.getClassName()))) replaceStock();
+        }
         // only real app screens: not our own launcher, not the system bars or the keyboard
         if (p != null && e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !p.toString().equals(getPackageName())
                 && !p.toString().startsWith("com.android.systemui") && !p.toString().contains("inputmethod")) lastApp = p.toString();

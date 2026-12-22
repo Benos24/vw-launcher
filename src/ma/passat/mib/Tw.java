@@ -1,0 +1,328 @@
+package ma.passat.mib;
+
+import android.content.BroadcastReceiver;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.ServiceConnection;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.os.Binder;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.Message;
+import android.os.Parcel;
+import android.os.SystemClock;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Topway head unit (TS10S): same three channels as the stock launcher and its Radio, Music and Bluetooth apps.
+ * 1. com.tw.service.xt, the command service: volume, current source, radio / Bluetooth keys (raw binder calls, no AIDL).
+ * 2. Broadcasts of com.tw.music and com.tw.bt: title, artist, file, position.
+ * 3. android.tw.john.TWUtil (vendor class in the firmware): radio frequency, mute, headlights, battery voltage. Read only:
+ *    the only thing written is "send me the current value" (code, 255).
+ */
+final class Tw implements ServiceConnection {
+    interface Listener { void onCar(); void onMedia(); }
+
+    /** What is playing, whatever the source. */
+    static final class Now {
+        String pkg, title, artist;
+        Bitmap art;
+        long dur, pos, at;   // at = elapsedRealtime of pos
+        float speed = 1;
+        boolean playing;
+        long position() {
+            long p = playing ? pos + (long) ((SystemClock.elapsedRealtime() - at) * speed) : pos;
+            return Math.max(0, Math.min(dur, p));
+        }
+    }
+
+    static final int RADIO = 1, MUSIC = 3, BT = 8;
+    static final String PKG_RADIO = "com.tw.radio", PKG_MUSIC = "com.tw.music", PKG_BT = "com.tw.bt";
+    private static final String XT = "com.tw.service.xt", CMD = "com.tw.service.xt.aidl.ITWCommandAidl",
+            CB = "com.tw.service.xt.aidl.ITWCommandCallbackAidl";
+    // ITWCommandAidl transactions
+    private static final int REGISTER = 1, UNREGISTER = 2, BAND = 18, BT_PLAY = 23, BT_PREV = 24, BT_NEXT = 25, MUSIC_PLAY = 33, MUSIC_PAUSE = 34,
+            VOL_UP = 40, VOL_DOWN = 41, VOL_MUTE = 42, GET_VOLUME = 46, MEDIA_NEXT = 55, MEDIA_PREV = 56, EXTENDED = 67;
+    // TWUtil messages
+    private static final int U_MUTE = 515, U_LIGHTS = 516, U_SOURCE = 769, U_RADIO = 1025, U_RDS = 1028, U_VOLTS = 1292;
+
+    private final Context c;
+    private final Listener l;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final ExecutorService io = Executors.newSingleThreadExecutor();   // the service answers synchronously: never on the UI thread
+    private IBinder xt;
+    private Object util;
+    private boolean closed;
+    private int utilTries;
+    private String utilState = "pas encore ouvert";
+    boolean bound;
+
+    int volume = -1, lights = -1, source = -1;   // -1: not reported yet
+    float volts = -1;
+    boolean muted;
+    int band, freq;
+    String station = "";
+    String title, artist, path;
+    private long musicPos, musicDur, musicAt;
+    String btTitle, btArtist;
+    boolean btPlaying;
+    private long btPos, btDur, btAt;
+
+    Tw(Context c, Listener l) { this.c = c; this.l = l; }
+
+    void open() {
+        try {
+            bound = c.bindService(new Intent(XT + ".CommandService.Bind").setClassName(XT, XT + ".CommandService"), this, Context.BIND_AUTO_CREATE);
+        } catch (Exception e) { bound = false; }
+        IntentFilter f = new IntentFilter("com.tw.music.info");
+        f.addAction("com.tw.launcher.music_progress_duration");
+        f.addAction("com.unisound.intent.action.SEND_ID3_INFO");
+        f.addAction("com.zjinnova.zlink.action.OUT_DARK_START");
+        f.addAction("com.zjinnova.zlink.action.OUT_DARK_STOP");
+        if (android.os.Build.VERSION.SDK_INT >= 33) c.registerReceiver(info, f, Context.RECEIVER_EXPORTED); else c.registerReceiver(info, f);
+        openUtil();
+    }
+
+    void close() {
+        closed = true;
+        ui.removeCallbacksAndMessages(null);
+        c.unregisterReceiver(info);
+        if (util != null) for (String m : new String[]{"stop", "close"}) try { util.getClass().getMethod(m).invoke(util); } catch (Throwable ignored) { }
+        util = null;
+        call(UNREGISTER, p -> p.writeStrongBinder(callback));
+        io.shutdown();
+        if (bound) c.unbindService(this);
+    }
+
+    // ---------------------------------------------------------------- command service
+
+    private interface Args { void write(Parcel p); }
+
+    private void call(int code) { call(code, null); }
+
+    private void call(int code, Args a) {
+        IBinder b = xt;
+        if (b == null) return;
+        io.execute(() -> {
+            Parcel d = Parcel.obtain(), r = Parcel.obtain();
+            try {
+                d.writeInterfaceToken(CMD);
+                if (a != null) a.write(d);
+                b.transact(code, d, r, 0);
+                r.readException();
+            } catch (Exception ignored) {   // service gone: it reconnects by itself
+            } finally { d.recycle(); r.recycle(); }
+        });
+    }
+
+    @Override public void onServiceConnected(ComponentName n, IBinder b) {
+        xt = b;
+        call(REGISTER, p -> p.writeStrongBinder(callback));
+        Bundle ask = new Bundle();
+        ask.putString("project", "system");
+        ask.putString("action", "source_request");
+        call(EXTENDED, p -> { p.writeInt(1); ask.writeToParcel(p, 0); });
+        call(GET_VOLUME);
+    }
+
+    @Override public void onServiceDisconnected(ComponentName n) { xt = null; }
+
+    private final Binder callback = new Binder() {
+        @Override protected boolean onTransact(int code, Parcel d, Parcel reply, int flags) throws android.os.RemoteException {
+            if (code == INTERFACE_TRANSACTION) { reply.writeString(CB); return true; }
+            if (code < 1 || code > 8) return super.onTransact(code, d, reply, flags);
+            d.enforceInterface(CB);
+            if (code == 1) { int v = d.readInt(); ui.post(() -> { volume = v; l.onCar(); }); }
+            else if (code == 8 && d.readInt() != 0) { Bundle b = Bundle.CREATOR.createFromParcel(d); ui.post(() -> onBundle(b)); }
+            if (reply != null) reply.writeNoException();
+            return true;
+        }
+    };
+
+    private void onBundle(Bundle b) {
+        String a = b.getString("action", "");
+        if (a.equals("Source_recieve")) setSource(b.getInt("SourceValue", -1));   // vendor spelling
+        else if (a.equals("com.tw.bt.av.play")) { btPlaying = b.getBoolean("playState"); btAt = SystemClock.elapsedRealtime(); l.onMedia(); }
+    }
+
+    private void setSource(int s) {
+        if (s == source) return;
+        source = s;
+        if (s == BT) askBtTitle();
+        if (s == RADIO) { ask(U_RADIO); ask(U_RDS); }
+        l.onMedia();
+    }
+
+    /** The Bluetooth app only sends titles after having been asked once. */
+    private void askBtTitle() { c.sendBroadcast(new Intent("com.unisound.intent.action.GET_ID3_INFO")); }
+
+    // ---------------------------------------------------------------- broadcasts of the stock players
+
+    private final BroadcastReceiver info = new BroadcastReceiver() {
+        @Override public void onReceive(Context x, Intent i) { onInfo(i); }
+    };
+
+    private void onInfo(Intent i) {
+        long now = SystemClock.elapsedRealtime();
+        switch (String.valueOf(i.getAction())) {
+            case "com.tw.music.info":
+                title = i.getStringExtra("musicTitle");
+                artist = i.getStringExtra("musicaArtist");   // vendor spelling
+                path = i.getStringExtra("musicPath");
+                musicPos = 0;
+                l.onMedia();
+                break;
+            case "com.tw.launcher.music_progress_duration":   // every second, only while playing
+                boolean was = musicPlaying();
+                musicPos = i.getIntExtra("msg_music_progress", 0);
+                musicDur = i.getIntExtra("msg_music_duration", 0);
+                musicAt = now;
+                if (source < 0) source = MUSIC;   // command service unreachable: whoever plays is the source
+                if (!was) l.onMedia();
+                break;
+            case "com.unisound.intent.action.SEND_ID3_INFO":
+                String t = i.getStringExtra("musicTitle"), a = i.getStringExtra("musicArtist");
+                boolean changed = !java.util.Objects.equals(t, btTitle) || !java.util.Objects.equals(a, btArtist);
+                btTitle = t;
+                btArtist = a;
+                btPos = i.getIntExtra("musicProgress", 0);
+                btDur = i.getIntExtra("musicDuration", 0);
+                btAt = now;
+                if (changed) l.onMedia();
+                break;
+            case "com.zjinnova.zlink.action.OUT_DARK_START": lights = 1; l.onCar(); break;
+            case "com.zjinnova.zlink.action.OUT_DARK_STOP": lights = 0; l.onCar(); break;
+        }
+    }
+
+    private boolean musicPlaying() { return musicAt > 0 && SystemClock.elapsedRealtime() - musicAt < 2600; }
+
+    // ---------------------------------------------------------------- TWUtil
+
+    private final Handler utilHandler = new Handler(Looper.getMainLooper()) {
+        @Override public void handleMessage(Message m) { onUtil(m.what, m.arg1, m.arg2, m.obj); }
+    };
+
+    /** Native vendor code: if it ever kills the launcher while opening, the mark stays and it is never tried again. */
+    private void openUtil() {
+        SharedPreferences p = Apps.prefs(c);
+        if (closed || util != null) return;
+        if (p.getBoolean("tw_opening", false)) { utilState = "désactivé (a planté)"; return; }
+        try {
+            Class<?> k = Class.forName("android.tw.john.TWUtil");
+            p.edit().putBoolean("tw_opening", true).commit();
+            Object u = k.getConstructor(int.class).newInstance(1);
+            int r = (Integer) k.getMethod("open", short[].class).invoke(u, (Object) new short[]{U_MUTE, U_LIGHTS, U_SOURCE, U_RADIO, U_RDS, U_VOLTS});
+            if (r == 0) {
+                k.getMethod("start").invoke(u);
+                k.getMethod("addHandler", String.class, Handler.class).invoke(u, "radio", utilHandler);
+                util = u;
+                utilState = "ouvert";
+                for (int q : new int[]{U_MUTE, U_LIGHTS, U_SOURCE, U_RADIO, U_RDS}) ask(q);
+                askVolts.run();
+            } else {
+                utilState = "refusé (" + r + ")";
+                if (++utilTries < 6) ui.postDelayed(this::openUtil, 5000);   // not ready yet right after boot
+            }
+        } catch (Throwable e) { utilState = "absent (" + (e.getCause() == null ? e : e.getCause()).getClass().getSimpleName() + ")"; }
+        p.edit().putBoolean("tw_opening", false).apply();
+    }
+
+    private final Runnable askVolts = new Runnable() {
+        @Override public void run() { ask(U_VOLTS); ui.postDelayed(this, 30_000); }
+    };
+
+    private void ask(int code) {
+        if (util == null) return;
+        try { util.getClass().getMethod("write", int.class, int.class).invoke(util, code, 255); } catch (Throwable ignored) { }
+    }
+
+    void onUtil(int what, int a1, int a2, Object o) {
+        if (what == U_MUTE) { muted = a1 < 0; l.onCar(); l.onMedia(); }   // top bit = mute
+        else if (what == U_LIGHTS) { lights = a1 == 1 ? 1 : 0; l.onCar(); }
+        else if (what == U_SOURCE) setSource(a1 & 255);
+        else if (what == U_RADIO && a1 == 1) { band = a2; l.onMedia(); }
+        else if (what == U_RADIO && a1 == 2) { if (a2 != freq) station = ""; freq = a2; if (o instanceof String) station = ((String) o).trim(); l.onMedia(); }
+        else if (what == U_RDS && o instanceof String) { station = ((String) o).trim(); l.onMedia(); }
+        else if (what == U_VOLTS && a1 == 0) { float v = volts(o); if (v > 0) { volts = v; l.onCar(); } }
+    }
+
+    /** Two bytes, hundredths of a volt; top bit set = no reading. Anything outside a 12 V system is a bad frame. */
+    static float volts(Object o) {
+        if (!(o instanceof byte[]) || ((byte[]) o).length < 2 || ((byte[]) o)[0] < 0) return -1;
+        float v = ((((byte[]) o)[0] & 0x7F) << 8 | ((byte[]) o)[1] & 0xFF) / 100f;
+        return v >= 6 && v <= 18 ? v : -1;
+    }
+
+    /** Unit: FM in hundredths of MHz, AM (band 2) in kHz. */
+    static String frequency(int band, int freq) {
+        if (freq <= 0) return "Radio";
+        return band == 2 ? freq + " kHz" : String.format(Locale.FRANCE, freq % 10 == 0 ? "%.1f MHz" : "%.2f MHz", freq / 100f);
+    }
+
+    // ---------------------------------------------------------------- what the launcher uses
+
+    /** The stock source being heard, or null when it is an Android app (or nothing). */
+    Now now() {
+        Now n = new Now();
+        n.at = SystemClock.elapsedRealtime();
+        if (source == RADIO) {
+            n.pkg = PKG_RADIO;
+            n.title = frequency(band, freq);
+            n.artist = station.isEmpty() ? band == 2 ? "AM" : "FM" : station;
+            n.playing = !muted;
+        } else if (source == MUSIC) {
+            n.pkg = PKG_MUSIC;
+            n.title = title != null && !title.trim().isEmpty() ? title : path != null ? path.substring(path.lastIndexOf('/') + 1) : "Musique";
+            n.artist = artist;
+            n.dur = musicDur; n.pos = musicPos; n.at = musicAt;
+            n.playing = musicPlaying();
+        } else if (source == BT) {
+            n.pkg = PKG_BT;
+            n.title = btTitle != null && !btTitle.trim().isEmpty() ? btTitle : "Bluetooth";
+            n.artist = btArtist;
+            n.dur = btDur; n.pos = btPos; n.at = btAt;
+            n.playing = btPlaying;
+        } else return null;
+        return n;
+    }
+
+    void next() { step(MEDIA_NEXT, BT_NEXT, "next"); }
+    void previous() { step(MEDIA_PREV, BT_PREV, "prev"); }
+
+    private void step(int media, int bt, String music) {
+        if (source != MUSIC || !music(music)) call(source == BT ? bt : media);
+    }
+
+    /** FM cannot pause: like the stock wheel key, the radio's button cuts and restores the sound. */
+    void playPause() {
+        if (source == MUSIC) { if (!music("pp")) call(musicPlaying() ? MUSIC_PAUSE : MUSIC_PLAY); } else if (source == BT) call(BT_PLAY); else call(VOL_MUTE);
+    }
+
+    void changeBand() { call(BAND); }
+    void volumeUp() { call(VOL_UP); call(GET_VOLUME); }
+    void volumeDown() { call(VOL_DOWN); call(GET_VOLUME); }
+
+    /** Same intents as the Music app's own Android widget; they also work while it is closed. */
+    boolean music(String action) {
+        try { return c.startService(new Intent("com.tw.music.action." + action).setClassName(PKG_MUSIC, PKG_MUSIC + ".MusicService")) != null; }
+        catch (Exception e) { return false; }
+    }
+
+    String report() {
+        return "Service de commandes : " + (xt != null ? "connecté" : bound ? "en attente" : "absent")
+                + "\nTWUtil : " + utilState
+                + "\nSource : " + source + "  volume : " + volume + "  muet : " + muted
+                + "\nRadio : " + frequency(band, freq) + "  " + station
+                + "\nMusique : " + title + "  " + musicPos / 1000 + "/" + musicDur / 1000 + " s"
+                + "\nBluetooth : " + btTitle + "  lecture : " + btPlaying
+                + "\nBatterie : " + volts + " V  phares : " + lights;
+    }
+}

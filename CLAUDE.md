@@ -8,3 +8,6 @@
 - Signature : `release.keystore` n'est PAS dans le dépôt ; l'utilisateur en garde une copie. Sans la même clé, les mises à jour sont refusées par Android.
 - Publication : bump `versionCode`/`versionName`, build, `releases/VW-Launcher-X.Y.apk`, `update.json`, push sur `main`.
 - Auto-tests : `tools/StyleCheck.java` (icônes par nom d'appli, comparaison de versions).
+- Écran = plateforme **Topway** (`com.tw.*`), pas FYT. `Tw.java` : service `com.tw.service.xt` (volume, source, touches radio/BT), diffusions `com.tw.music` / `com.tw.bt`, `TWUtil` en lecture seule (fréquence, muet, phares, tension).
+- `NavWindow.java` : fenêtre libre + `moveTaskToFront(numéro, dimensions)` ; le numéro de tâche est déduit en encadrant l'ouverture de deux tâches vides (`NavMark`). Android 13 ignore « plein écran » sur une fenêtre déjà ouverte : ne pas revenir à `startActivity`.
+- Le launcher d'origine (`com.dofun.variety`) est chiffré (360 Jiagu) : seuls manifeste et ressources se lisent.

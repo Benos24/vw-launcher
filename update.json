@@ -1,5 +1,5 @@
 {
-  "version": "2.1",
-  "apk": "releases/VW-Launcher-2.1.apk",
-  "notes": "• Navigation : Waze ou Maps s'affiche en direct dans la tuile (carte et guidage qui bougent), comme le thème d'origine. Bande sous la carte : plein écran, Domicile, Travail, recherche\n• La carte se cache sur la page voiture et dans le menu, et revient à chaque retour à l'accueil\n• Tuile Musique et lecteur de la page voiture : suivent la source qui joue (radio, Bluetooth, musique…), boutons et pochettes corrigés\n• Bouton Retour dans la radio ou la musique : le son continue\n• Balayage entre les pages plus fiable, date de la page voiture plus petite\n• Tuiles Météo et Boussole inversées"
+  "version": "2.3",
+  "apk": "releases/VW-Launcher-2.3.apk",
+  "notes": "• Démarrage : l'ancien launcher est remplacé tout seul\n• Barre du bas : boutons et icônes plus grands, bouton central au milieu de l'écran\n• Balayage entre les pages refait, la carte ne gêne plus l'animation\n• Tuile GPS : la carte prend toute la tuile\n• Navigation : la carte passe vraiment derrière le menu, la page voiture et les autres applis, puis revient dans la tuile\n• « Plein écran » agrandit Waze ou Maps sans relancer le trajet\n• Les menus d'appui long passent au-dessus de la carte\n• Radio, Musique et Bluetooth de l'écran : titre, fréquence, progression, pochette et boutons par les commandes d'origine\n• Volume, tension de la batterie et phares : commandes d'origine de ton écran\n• Appui long sur la tuile Musique : passer à la Radio, la Musique ou le Bluetooth, changer de bande FM/AM\n• Réglages → Système → Rapport de diagnostic"
 }

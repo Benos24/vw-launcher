@@ -49,3 +49,32 @@ class BackTopwayCheck {
         System.out.println("retour Topway OK");
     }
 }
+
+class TopwayCheck {
+    static Object call(String cls, String name, Class<?>[] t, Object... v) throws Exception {
+        java.lang.reflect.Method m = Class.forName("ma.passat.mib." + cls).getDeclaredMethod(name, t);
+        m.setAccessible(true);
+        return m.invoke(null, v);
+    }
+    static void eq(Object got, Object want) { if (!want.equals(got)) throw new AssertionError(got + " au lieu de " + want); }
+    public static void main(String[] a) throws Exception {
+        Class<?>[] ii = {int.class, int.class};
+        eq(call("NavWindow", "between", ii, 40, 42), 41);   // one task in between: the nav app
+        eq(call("NavWindow", "between", ii, 40, 41), -1);   // already running
+        eq(call("NavWindow", "between", ii, 40, 43), -1);   // two: cannot tell
+        eq(call("NavWindow", "between", ii, -1, 1), -1);    // Android refused the mark
+        eq(call("Tw", "frequency", ii, 0, 9110), "91,1 MHz");
+        eq(call("Tw", "frequency", ii, 0, 10375), "103,75 MHz");
+        eq(call("Tw", "frequency", ii, 2, 1530), "1530 kHz");
+        eq(call("Tw", "frequency", ii, 0, 0), "Radio");
+        Class<?>[] o = {Object.class};
+        eq(call("Tw", "volts", o, (Object) new byte[]{0x05, (byte) 0x3C}), 13.4f);
+        eq(call("Tw", "volts", o, (Object) new byte[]{(byte) 0x85, 0x3C}), -1f);   // no reading
+        eq(call("Tw", "volts", o, "x"), -1f);
+        Class<?>[] ss = {String.class, String.class};
+        eq(call("BackService", "stockHome", ss, "com.dofun.variety", "com.dofun.overseasvariety.Launcher"), true);
+        eq(call("BackService", "stockHome", ss, "com.dofun.variety", "com.dofun.variety.online.DomesticOnlineActivity"), false);
+        eq(call("BackService", "stockHome", ss, "ma.passat.mib", "x.Launcher"), false);
+        System.out.println("Topway OK");
+    }
+}

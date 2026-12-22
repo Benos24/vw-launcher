@@ -139,13 +139,14 @@ public class SettingsActivity extends Activity {
 
     private void general() {
         toggle("Ouvrir au démarrage de l'écran", "Relance le launcher à l'allumage, même si l'écran remet son launcher d'origine", "boot_start", true);
+        toggle("Navigation dans la tuile", "Waze ou Maps en direct sur l'accueil ; sinon la tuile ouvre l'appli en plein écran", "nav_window", true);
         toggle("Format 24 heures", "Sinon 1:50 PM", "h24", true);
         toggle("Titre au-dessus de la voiture", "Texte centré au-dessus de la voiture, sur la page voiture", "car_title_on", true);
         item("Texte du titre", prefs.getString("car_title", "Welcome Amine"), v -> {
             android.widget.EditText e = new android.widget.EditText(this);
             e.setSingleLine(true);
             e.setText(prefs.getString("car_title", "Welcome Amine"));
-            new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Texte du titre").setView(e)
+            new Ui.Dlg(this).setTitle("Texte du titre").setView(e)
                     .setPositiveButton("OK", (d, w) -> { prefs.edit().putString("car_title", e.getText().toString().trim()).putBoolean("dirty", true).apply(); build(); })
                     .setNegativeButton("Annuler", null).show();
         });
@@ -207,7 +208,7 @@ public class SettingsActivity extends Activity {
     private void address(String key, String title) {
         android.widget.EditText e = new android.widget.EditText(this);
         e.setText(prefs.getString("addr_" + key, ""));
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Adresse " + title).setView(e)
+        new Ui.Dlg(this).setTitle("Adresse " + title).setView(e)
                 .setPositiveButton("OK", (d, w) -> { prefs.edit().putString("addr_" + key, e.getText().toString().trim()).putBoolean("dirty", true).apply(); build(); })
                 .setNegativeButton("Annuler", null).show();
     }
@@ -237,7 +238,7 @@ public class SettingsActivity extends Activity {
             toast(this, "Activez d'abord « Retour garde le son » (Autorisations, ligne 6)");
             return;
         }
-        AlertDialog d = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        AlertDialog d = new Ui.Dlg(this)
                 .setTitle("Touche du volant").setMessage("Appuyez maintenant sur la touche du volant à utiliser…")
                 .setNegativeButton("Annuler", (x, w) -> BackService.learn = null).create();
         BackService.learn = code -> {
@@ -255,7 +256,7 @@ public class SettingsActivity extends Activity {
     interface Index { void on(int i); }
 
     private void choose(String title, String[] items, Index cb) {
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(title)
+        new Ui.Dlg(this).setTitle(title)
                 .setItems(items, (d, w) -> { cb.on(w); build(); }).show();
     }
 
@@ -324,7 +325,7 @@ public class SettingsActivity extends Activity {
         String[] names = new String[all.size()];
         boolean[] checked = new boolean[all.size()];
         for (int i = 0; i < all.size(); i++) { names[i] = all.get(i).label; checked[i] = hidden.contains(all.get(i).key()); }
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Cocher les applis à masquer")
+        new Ui.Dlg(this).setTitle("Cocher les applis à masquer")
                 .setMultiChoiceItems(names, checked, (d, w, on) -> checked[w] = on)
                 .setPositiveButton("OK", (d, w) -> {
                     for (int i = 0; i < all.size(); i++) Apps.setHidden(this, all.get(i).key(), checked[i]);
@@ -339,7 +340,7 @@ public class SettingsActivity extends Activity {
             android.widget.EditText e = new android.widget.EditText(this);
             e.setText(Updater.repo(this));
             e.setHint("compte/depot");
-            new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Dépôt GitHub").setView(e)
+            new Ui.Dlg(this).setTitle("Dépôt GitHub").setView(e)
                     .setPositiveButton("OK", (d, w) -> { prefs.edit().putString("update_repo", e.getText().toString().trim()).apply(); build(); })
                     .setNegativeButton("Annuler", null).show();
         });
@@ -362,12 +363,16 @@ public class SettingsActivity extends Activity {
             if (!open(new Intent(Settings.ACTION_HOME_SETTINGS))) open(new Intent(Settings.ACTION_SETTINGS));
         });
         item("Tout réinitialiser", "Efface raccourcis, ordre, noms, adresses et couleurs", v ->
-                new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Tout réinitialiser ?")
+                new Ui.Dlg(this).setTitle("Tout réinitialiser ?")
                         .setMessage("Tous les réglages du launcher seront effacés.")
                         .setPositiveButton("Réinitialiser", (d, w) -> { prefs.edit().clear().putBoolean("dirty", true).apply(); build(); })
                         .setNegativeButton("Annuler", null).show());
         String ver = "1.0";
         try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) { }
+        item("Rapport de diagnostic", "État de la radio, de la musique et de la fenêtre GPS : à prendre en photo si quelque chose ne marche pas", v ->
+                new Ui.Dlg(this).setTitle("Diagnostic " + Updater.currentVersion(this)).setMessage(prefs.getString("report", "Revenez à l'accueil puis réessayez"))
+                        .setPositiveButton("Fermer", null).setNeutralButton("Effacer la mémoire GPS", (d, w) ->
+                        prefs.edit().remove("nav_sticky").remove("nav_task").remove("nav_window_failed").remove("tw_opening").apply()).show());
         item("Version", "VW Launcher " + ver + " – style MIB4 pour Passat CC", null);
     }
 }

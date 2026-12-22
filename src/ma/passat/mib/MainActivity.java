@@ -90,10 +90,14 @@ public class MainActivity extends Activity {
     private AudioManager audio;
     private LocationManager loc;
     private MediaSessionManager msm;
-    private MediaController controller, live;   // live = the source actually heard (radio, CarPlay, Spotify…)
+    private MediaController controller;   // Android app playing (CarPlay, Spotify…)
+    private Tw.Now cur;                   // what the tile and the top-bar player show, stock source or Android app
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private Fyt fyt;
-    private boolean fytBound;
+    private Tw tw;
+    private NavWindow nav;
+    private NavCover cover;
+    private boolean touching;             // a finger is on the pages: nothing may bring the map over them
+    boolean topResumed, stopped;   // read by NavWindow
     private TextView volText, voltText, weatherRange;
     private TextView bigClock, bigDate, p2Temp, p2Desc, p2City, p2Hi, p2Lo, p2Wind, p2Hum;
     private ImageView p2Icon;
@@ -103,12 +107,11 @@ public class MainActivity extends Activity {
     private LinearLayout mediaTileView;
     private Bitmap tileCover;      // cover currently painted behind the music tile
     private int lightsShown = -1; // headlight state the screen was built for
+    private TextView waitText;     // "Ouverture de…", only until the map has been shown once
     private View navArea;          // part of the map tile the nav window covers
-    private boolean navShown;      // nav window launched over the tile and not covered since
     private long navLaunchAt;      // when it was launched: a stop right after = the unit opened it full screen
     private boolean launchingNav;
     private boolean navPaused;     // the window did not fit the tile: wait for a tap before trying again
-    private String syuPath;       // file the FYT Music app is playing (its session has no cover)
     private String coverPath;     // file whose embedded cover is in coverArt
     private Bitmap coverArt;
     private long lastWeather;
@@ -123,9 +126,13 @@ public class MainActivity extends Activity {
         msm = getSystemService(MediaSessionManager.class);
         awm = AppWidgetManager.getInstance(this);
         host = new AppWidgetHost(this, 1024);
-        fyt = new Fyt(() -> { showVolume(); showCar(); });
-        fytBound = fyt.bind(this);
-        registerReceiver(syuMusicInfo, new IntentFilter("com.fyt.launcher.music"));
+        nav = new NavWindow(this);
+        cover = new NavCover(this);
+        tw = new Tw(this, new Tw.Listener() {
+            @Override public void onCar() { showVolume(); showCar(); }
+            @Override public void onMedia() { showMedia(); }
+        });
+        tw.open();
         rebuild();
         IntentFilter f = new IntentFilter(Intent.ACTION_TIME_TICK);
         f.addAction(Intent.ACTION_TIME_CHANGED);
@@ -141,9 +148,30 @@ public class MainActivity extends Activity {
             @Override public void onLost(Network n) { ui.post(MainActivity.this::updateIndicators); }
         };
         try { getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(netCb); } catch (Exception ignored) { }
-        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
-            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 1);
+        // music files: only to read the cover inside the file the stock Music app is playing
+        String audioFiles = android.os.Build.VERSION.SDK_INT >= 33 ? "android.permission.READ_MEDIA_AUDIO" : Manifest.permission.READ_EXTERNAL_STORAGE;
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
+                || checkSelfPermission(audioFiles) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, audioFiles}, 1);
     }
+
+    /** API 29+: false while the nav window (or anything else) is in front of the home screen. */
+    @Override public void onTopResumedActivityChanged(boolean top) {
+        topResumed = top;
+        // A tap on the home screen brings it over the window on stock Android: put the map back.
+        ui.removeCallbacks(replaceNav);
+        if (top && nav != null && nav.shown) ui.postDelayed(replaceNav, 700);
+    }
+
+    private final android.graphics.Rect navPlaced = new android.graphics.Rect();
+
+    void navReady() { if (waitText != null) waitText.setText(""); }
+
+    private final Runnable replaceNav = () -> {
+        if (touching || cover.on() || !topResumed || !nav.shown || !hasWindowFocus() || Boolean.TRUE.equals(BackService.sees(navPackage()))) return;
+        nav.shown = false;
+        showNav(false);
+    };
 
     @Override protected void onResume() {
         super.onResume();
@@ -171,7 +199,7 @@ public class MainActivity extends Activity {
         prefs.edit().putString("seen_version", cur).apply();
         if (seen.isEmpty()) return; // first install: nothing to announce
         String notes = prefs.getString("update_notes", "");
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new Ui.Dlg(this)
                 .setTitle("Launcher mis à jour en version " + cur)
                 .setMessage(notes.isEmpty() ? "Nouvelle version installée." : notes)
                 .setPositiveButton("OK", null).show();
@@ -179,15 +207,19 @@ public class MainActivity extends Activity {
 
     @Override protected void onStart() {
         super.onStart();
+        stopped = false;
         try { host.startListening(); } catch (Exception ignored) { }
     }
 
     @Override protected void onStop() {
         super.onStop();
+        stopped = true;
+        cover.remove();
+        Ui.closeDialogs();   // they may be drawn above everything: never leave one over another app
         // Home hidden less than 2 s after the nav was sent to its tile: the unit opened it full screen instead.
-        if (navShown && navLaunchAt > 0 && SystemClock.elapsedRealtime() - navLaunchAt < 2000)
+        if (nav.shown && navLaunchAt > 0 && SystemClock.elapsedRealtime() - navLaunchAt < 2000)
             prefs.edit().putBoolean("nav_fail_pending", true).apply();
-        navShown = false;
+        nav.shown = false;
         navLaunchAt = 0;
         try { host.stopListening(); } catch (Exception ignored) { }
     }
@@ -196,13 +228,14 @@ public class MainActivity extends Activity {
         super.onPause();
         try { loc.removeUpdates(locListener); } catch (Exception ignored) { }
         ui.removeCallbacks(mediaTicker);
+        saveReport();
     }
 
     @Override protected void onDestroy() {
         unregisterReceiver(tick);
         unregisterReceiver(packages);
-        unregisterReceiver(syuMusicInfo);
-        if (fytBound) unbindService(fyt);
+        cover.remove();
+        tw.close();
         try { getSystemService(ConnectivityManager.class).unregisterNetworkCallback(netCb); } catch (Exception ignored) { }
         super.onDestroy();
     }
@@ -211,21 +244,22 @@ public class MainActivity extends Activity {
         super.onNewIntent(i);
         if (i.getBooleanExtra("hide_nav", false)) return;   // we brought ourselves over the nav window
         closeDrawer(); // Home pressed: menu closed, the map goes back in its tile (onResume)
-        navShown = false;
+        nav.shown = false;
     }
 
     @Override public void onBackPressed() { closeDrawer(); }
 
     /** Every launch from the home screen covers the nav window, except the nav window itself. */
     @Override public void startActivityForResult(Intent intent, int code, Bundle options) {
-        if (!launchingNav) { navShown = false; navLaunchAt = 0; ui.removeCallbacks(showNavRunnable); }
+        if (!launchingNav) { nav.leaving(); navLaunchAt = 0; ui.removeCallbacks(showNavRunnable); }
         super.startActivityForResult(intent, code, options);
     }
 
     @Override public void onWindowFocusChanged(boolean f) {
         super.onWindowFocusChanged(f);
         if (f) applyImmersive();
-        if (f && !navShown) { ui.removeCallbacks(showNavRunnable); ui.postDelayed(showNavRunnable, 150); }   // dialog closed, back home…
+        if (f && nav.shown && topResumed) { ui.removeCallbacks(replaceNav); ui.postDelayed(replaceNav, 300); }   // dialog closed after a tap that covered the map
+        if (f && !nav.shown) { ui.removeCallbacks(showNavRunnable); ui.postDelayed(showNavRunnable, 150); }   // dialog closed, back home…
     }
 
     @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) { startLocation(); }
@@ -265,13 +299,13 @@ public class MainActivity extends Activity {
         middle.addView(home(), new FrameLayout.LayoutParams(-1, -1));
         middle.addView(drawer(), new FrameLayout.LayoutParams(-1, -1));
         content.addView(middle, new LinearLayout.LayoutParams(-1, 0, 1));
-        content.addView(bottomBar(), new LinearLayout.LayoutParams(-1, px(76)));
+        content.addView(bottomBar(), new LinearLayout.LayoutParams(-1, px(96)));
         root.addView(content);
         setContentView(root);
         updateClock();
         showCachedWeather();
         bindMedia();
-        if (fyt != null) showCar();
+        showCar();
     }
 
     /** Bar button bound to a slot: tap opens the app, long press chooses another one. */
@@ -282,10 +316,21 @@ public class MainActivity extends Activity {
         ImageView g = slotGlyph(this, a, glyph, vw);
         f.addView(g, new FrameLayout.LayoutParams(px(glyph), px(glyph), Gravity.CENTER));
         f.setContentDescription(a == null ? "Emplacement vide" : a.label);
-        f.setOnClickListener(v -> { if (!Apps.launch(this, Apps.slot(this, id))) chooseFor(id); });
+        f.setOnClickListener(v -> { if (!open(Apps.slot(this, id))) chooseFor(id); });
         f.setOnLongClickListener(v -> { chooseFor(id); return true; });
         press(f, 12);
         return f;
+    }
+
+    private String navPackage() {
+        Apps.AppInfo n = Apps.slot(this, "nav");
+        return n == null ? null : n.cn.getPackageName();
+    }
+
+    /** Opens an app; the nav app already in its tile grows to the whole screen, same route. */
+    private boolean open(Apps.AppInfo a) {
+        if (a != null && a.cn.getPackageName().equals(navPackage()) && nav.full(navPackage())) return true;
+        return Apps.launch(this, a);
     }
 
     private void chooseFor(String id) {
@@ -385,47 +430,48 @@ public class MainActivity extends Activity {
                 new int[]{0x00000000, (accent & 0x00FFFFFF) | 0x8C000000, 0x00000000}));
         bar.addView(glow, new FrameLayout.LayoutParams(-1, px(2), Gravity.TOP));
 
+        // Every button takes the full height of the bar: easy to hit while driving.
         LinearLayout r = row(this);
-        r.setPadding(px(28), 0, px(24), 0);
-        if (fytBound) {
-            r.addView(barIcon(R.drawable.ms_volume_down, "Baisser le volume", v -> fyt.volumeDown()));
-            volText = text(this, "", 36, WHITE, true);
+        r.setPadding(px(16), 0, px(20), 0);
+        if (tw.bound) {
+            r.addView(barIcon(R.drawable.ms_volume_down, "Baisser le volume", v -> tw.volumeDown()));
+            volText = text(this, "", 42, WHITE, true);
             volText.setGravity(Gravity.CENTER);
-            r.addView(volText, lp(64, 56));
-            r.addView(barIcon(R.drawable.ms_volume_up, "Monter le volume", v -> fyt.volumeUp()));
+            r.addView(volText, new LinearLayout.LayoutParams(px(66), -2));
+            r.addView(barIcon(R.drawable.ms_volume_up, "Monter le volume", v -> tw.volumeUp()));
             r.addView(separator(this));
             showVolume();
         } else volText = null;
-        r.addView(slot("bot0", 30, 60));
-        r.addView(slot("bot1", 30, 60));
+        r.addView(slot("bot0", 50, 92));
+        r.addView(slot("bot1", 50, 92));
         r.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
-        FrameLayout home = new FrameLayout(this);
+        r.addView(slot("bot2", 50, 92));
+        r.addView(slot("bot3", 50, 92));
+        r.addView(separator(this));
+        r.addView(icon(this, R.drawable.ms_thermometer, 0xFFFF8A1E, 34));
+        temp = text(this, "--°", 42, WHITE, true);
+        temp.setPadding(px(6), 0, 0, 0);
+        r.addView(temp);
+        bar.addView(r, new FrameLayout.LayoutParams(-1, -1));
+
+        FrameLayout home = new FrameLayout(this);   // on its own, at the exact centre of the screen
         View sq = new View(this);
-        sq.setBackground(box(0, 7, accent, 3));
-        home.addView(sq, new FrameLayout.LayoutParams(px(40), px(40), Gravity.CENTER));
+        sq.setBackground(box(0, 10, accent, 4));
+        home.addView(sq, new FrameLayout.LayoutParams(px(56), px(56), Gravity.CENTER));
         home.setContentDescription("Accueil / menu des applis");
         home.setOnClickListener(v -> { if (drawer.getVisibility() == View.VISIBLE) closeDrawer(); else openDrawer(); });
         home.setOnLongClickListener(v -> { openSettings(); return true; });
         press(home, 12);
-        r.addView(home, lp(72, 60));
-        r.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
-        r.addView(slot("bot2", 30, 60));
-        r.addView(slot("bot3", 30, 60));
-        r.addView(separator(this));
-        r.addView(icon(this, R.drawable.ms_thermometer, 0xFFFF8A1E, 26));
-        temp = text(this, "--°", 36, WHITE, true);
-        temp.setPadding(px(6), 0, 0, 0);
-        r.addView(temp);
-        bar.addView(r, new FrameLayout.LayoutParams(-1, -1));
+        bar.addView(home, new FrameLayout.LayoutParams(px(130), -1, Gravity.CENTER_HORIZONTAL));
         return bar;
     }
 
     private View barIcon(int res, String desc, View.OnClickListener l) {
         FrameLayout f = new FrameLayout(this);
-        f.addView(icon(this, res, WHITE, 32), new FrameLayout.LayoutParams(px(32), px(32), Gravity.CENTER));
+        f.addView(icon(this, res, WHITE, 48), new FrameLayout.LayoutParams(px(48), px(48), Gravity.CENTER));
         f.setContentDescription(desc);
         f.setOnClickListener(l);
-        f.setLayoutParams(lp(60, 56));
+        f.setLayoutParams(new LinearLayout.LayoutParams(px(88), -1));
         press(f, 12);
         return f;
     }
@@ -442,25 +488,41 @@ public class MainActivity extends Activity {
     }
 
     private void showHomePage(int target, boolean animate) {
-        if (target != homePage) { if (target == 0) { ui.removeCallbacks(showNavRunnable); ui.postDelayed(showNavRunnable, animate ? 300 : 50); } else hideNav(); }
+        boolean leavesMap = homePage == 0 && target != 0;
+        View pager = (View) homePages[0].getParent();
+        if (animate && leavesMap && nav.shown) cover.show(pager.getRootView(), pager, homePages);
+        ui.removeCallbacks(showNavRunnable);
         homePage = target;
         // The car page shows its own big clock and date: hide the small ones in the top bar there.
         showTopInfo(target != 1);
-        View parent = (View) homePages[0].getParent();
-        float w = parent.getWidth();
+        // the picture is taken again once the bar is laid out
+        if (cover.on()) pager.post(cover::refresh);
+        float w = pager.getWidth();
         for (int i = 0; i < homePages.length; i++) {
             float x = (i - target) * w;
-            if (animate) homePages[i].animate().translationX(x).setDuration(260).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
-            else homePages[i].setTranslationX(x);
+            android.view.ViewPropertyAnimator an = homePages[i].animate();
+            an.cancel();
+            if (!animate) { homePages[i].setTranslationX(x); continue; }
+            an.translationX(x).setDuration(260).setInterpolator(new android.view.animation.DecelerateInterpolator())
+                    .setUpdateListener(v -> cover.moved());
         }
+        // The map window only moves once the pages are still.
+        ui.removeCallbacks(pagesSettled);
+        ui.postDelayed(pagesSettled, animate ? 280 : 0);
     }
+
+    private final Runnable pagesSettled = () -> {
+        if (homePage != 0) hideNav();
+        else if (nav.shown) { cover.remove(); ui.postDelayed(replaceNav, 50); }   // swipe given up: the map never left
+        else showNav(false);
+    };
 
     /**
      * Watches every gesture on the home screen, before the tiles see it: a clear horizontal swipe
      * changes page even when a tile or an Android widget keeps the touch for itself.
      */
     private class HomePager extends FrameLayout {
-        private float downX, downY, lastX;
+        private float downX, downY;
         private boolean swiped;
         private android.view.VelocityTracker vt;
         private final int slop = ViewConfiguration.get(MainActivity.this).getScaledTouchSlop() * 2;
@@ -471,6 +533,7 @@ public class MainActivity extends Activity {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     downX = e.getX(); downY = e.getY(); swiped = false;
+                    touching = true;
                     if (vt != null) vt.recycle();
                     vt = android.view.VelocityTracker.obtain();
                     break;
@@ -478,32 +541,41 @@ public class MainActivity extends Activity {
                     float dx = e.getX() - downX, dy = e.getY() - downY;
                     if (!swiped && Math.abs(dx) > slop && Math.abs(dx) > 1.5f * Math.abs(dy)) {
                         swiped = true;
+                        ui.removeCallbacks(pagesSettled);
+                        for (View v : homePages) v.animate().cancel();   // a new swipe takes over the one still sliding
+                        if (homePage == 0 && nav.shown) cover.show(getRootView(), this, homePages);
                         MotionEvent cancel = MotionEvent.obtain(e);
                         cancel.setAction(MotionEvent.ACTION_CANCEL);
                         super.dispatchTouchEvent(cancel);
                         cancel.recycle();
                     }
-                    if (swiped) for (View v : homePages) v.setTranslationX(v.getTranslationX() + (e.getX() - lastX));   // page follows the finger
+                    if (swiped) {
+                        float at = -homePage * getWidth() + dx;   // page follows the finger, never past the first or last one
+                        at = Math.max(-(homePages.length - 1) * getWidth(), Math.min(0, at));
+                        for (int i = 0; i < homePages.length; i++) homePages[i].setTranslationX(at + i * getWidth());
+                        cover.dropAfter(3000);
+                        cover.moved();
+                    }
                     break;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
+                    touching = false;
                     if (swiped) {
                         float d = e.getX() - downX, v = 0;
                         if (vt != null) { vt.addMovement(e); vt.computeCurrentVelocity(1000); v = vt.getXVelocity(); }
-                        boolean fling = Math.abs(v) > 700 && Math.signum(v) == Math.signum(d);
-                        int target = homePage + (d < -getWidth() / 8f || fling && d < 0 ? 1 : d > getWidth() / 8f || fling && d > 0 ? -1 : 0);
+                        boolean fling = Math.abs(v) > 350 && Math.signum(v) == Math.signum(d);
+                        int target = homePage + (d < -getWidth() / 10f || fling && d < 0 ? 1 : d > getWidth() / 10f || fling && d > 0 ? -1 : 0);
                         showHomePage(Math.max(0, Math.min(homePages.length - 1, target)), true);
                     }
                     break;
             }
             if (vt != null) vt.addMovement(e);
-            lastX = e.getX();
-            boolean handled = swiped || super.dispatchTouchEvent(e);
+                        boolean handled = swiped || super.dispatchTouchEvent(e);
             // Always keep the gesture: on empty parts of the car page nobody takes the touch-down,
             // and Android would then stop sending the move events here (the swipe "sometimes" failed).
             return handled || e.getActionMasked() == MotionEvent.ACTION_DOWN;
         }
-        @Override protected void onSizeChanged(int w, int h, int ow, int oh) { super.onSizeChanged(w, h, ow, oh); post(() -> showHomePage(homePage, false)); }
+        @Override protected void onSizeChanged(int w, int h, int ow, int oh) { super.onSizeChanged(w, h, ow, oh); post(() -> { if (!touching) showHomePage(homePage, false); }); }
     }
 
     /** Page 2: big clock, date, weather and the car, like the MIB4 vehicle screen. */
@@ -596,7 +668,7 @@ public class MainActivity extends Activity {
         c.addView(st);
         f.addView(c, new FrameLayout.LayoutParams(px(560), -1, Gravity.START));
         // only the weather lines open the weather app; the car, the clock and empty space do nothing
-        View.OnClickListener openWeather = v -> { if (!Apps.launch(this, Apps.slot(this, "weather"))) chooseFor("weather"); };
+        View.OnClickListener openWeather = v -> { if (!open(Apps.slot(this, "weather"))) chooseFor("weather"); };
         w.setOnClickListener(openWeather);
         st.setOnClickListener(openWeather);
         press(w, 12);
@@ -639,15 +711,14 @@ public class MainActivity extends Activity {
 
     private View mapTile() {
         FrameLayout f = new FrameLayout(this);
-        boolean night = fyt != null && fyt.lights == 1 && prefs.getBoolean("night_dim", true);
+        boolean night = tw.lights == 1 && prefs.getBoolean("night_dim", true);
         f.setBackground(box(night ? 0xFF23262B : 0xFFE3E3E6, 10, 0, 0));
         f.setClipToOutline(true);
         mapTileView = f;
         Apps.AppInfo nav = Apps.slot(this, "nav");
         String name = nav == null ? "la navigation" : nav.label;
         if (navWindowOn()) {
-            // Window mode: the nav app itself (live map) is laid over the top part, the bar below stays ours.
-            LinearLayout c = col(this);
+            // Window mode: the nav app itself (live map) covers the whole tile. Full screen: its icon in the apps menu.
             FrameLayout area = new FrameLayout(this);
             area.addView(new MapPreview(this, night), new FrameLayout.LayoutParams(-1, -1));
             TextView wait = text(this, nav == null ? "Appui long : choisir l'appli GPS" : "Ouverture de " + name + "…", 22, night ? WHITE : 0xFF3A3D42, false);
@@ -655,36 +726,13 @@ public class MainActivity extends Activity {
             area.setOnClickListener(v -> { if (Apps.slot(this, "nav") == null) chooseFor("nav"); else showNav(true); });
             area.setOnLongClickListener(v -> { tileMenu("nav"); return true; });
             navArea = area;
-            c.addView(area, new LinearLayout.LayoutParams(-1, 0, 1));
-            LinearLayout bar = row(this);
-            bar.setBackgroundColor(night ? 0xFF15171A : 0xFFF7F7F8);
-            bar.setPadding(px(14), 0, px(14), 0);
-            LinearLayout full = row(this);
-            full.addView(icon(this, R.drawable.ms_open_in_new_f, 0xFF2AA9C9, 28));
-            TextView t = text(this, name + " en plein écran", 20, night ? WHITE : 0xFF3A3D42, false);
-            t.setPadding(px(10), 0, 0, 0);
-            full.addView(t, new LinearLayout.LayoutParams(-2, -2));
-            full.setPadding(px(10), 0, px(10), 0);
-            full.setContentDescription("Ouvrir " + name + " en plein écran");
-            full.setOnClickListener(v -> { if (!Apps.launch(this, Apps.slot(this, "nav"))) chooseFor("nav"); });
-            full.setOnLongClickListener(v -> { tileMenu("nav"); return true; });
-            press(full, 10);
-            bar.addView(full, new LinearLayout.LayoutParams(0, -1, 1));
-            bar.addView(barDest("home", "Domicile", R.drawable.ms_home_f, night));
-            bar.addView(barDest("work", "Travail", R.drawable.ms_work_f, night));
-            FrameLayout search = new FrameLayout(this);
-            search.addView(icon(this, R.drawable.ms_search, night ? WHITE : 0xFF3A3D42, 30), new FrameLayout.LayoutParams(px(30), px(30), Gravity.CENTER));
-            search.setContentDescription("Rechercher une adresse");
-            search.setOnClickListener(v -> askAddress("Rechercher une destination", "", this::navigateTo));
-            press(search, 10);
-            bar.addView(search, lp(64, 64));
-            c.addView(bar, new LinearLayout.LayoutParams(-1, px(72)));
-            f.addView(c, new FrameLayout.LayoutParams(-1, -1));
+            waitText = wait;
+            f.addView(area, new FrameLayout.LayoutParams(-1, -1));
             return f;
         }
         navArea = null;
         MapPreview map = new MapPreview(this, night);
-        map.setOnClickListener(v -> { if (!Apps.launch(this, Apps.slot(this, "nav"))) chooseFor("nav"); });
+        map.setOnClickListener(v -> { if (!open(Apps.slot(this, "nav"))) chooseFor("nav"); });
         map.setOnLongClickListener(v -> { tileMenu("nav"); return true; });
         f.addView(map, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout cards = row(this);
@@ -703,7 +751,7 @@ public class MainActivity extends Activity {
         TextView t = text(this, "Ouvrir " + name, 20, 0xFF3A3D42, false);
         t.setPadding(px(12), 0, 0, 0);
         pill.addView(t);
-        pill.setOnClickListener(v -> { if (!Apps.launch(this, Apps.slot(this, "nav"))) chooseFor("nav"); });
+        pill.setOnClickListener(v -> { if (!open(Apps.slot(this, "nav"))) chooseFor("nav"); });
         pill.setOnLongClickListener(v -> { tileMenu("nav"); return true; });
         press(pill, 28);
         FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(-2, px(56), Gravity.BOTTOM | Gravity.START);
@@ -716,27 +764,6 @@ public class MainActivity extends Activity {
         sp.setMargins(0, 0, px(24), px(24));
         f.addView(search, sp);
         return f;
-    }
-
-    /** Compact Domicile / Travail button for the bar under the nav window. */
-    private View barDest(String key, String title, int ic, boolean night) {
-        LinearLayout b = row(this);
-        b.setPadding(px(12), 0, px(12), 0);
-        FrameLayout circ = new FrameLayout(this);
-        circ.setBackground(circle(0xFF2AA9C9, 0, 0));
-        circ.addView(icon(this, ic, WHITE, 24), new FrameLayout.LayoutParams(px(24), px(24), Gravity.CENTER));
-        b.addView(circ, lp(40, 40));
-        TextView t = text(this, title, 19, night ? WHITE : 0xFF1A1C20, false);
-        t.setPadding(px(8), 0, 0, 0);
-        b.addView(t, new LinearLayout.LayoutParams(-2, -2));
-        b.setContentDescription(title);
-        b.setOnClickListener(v -> {
-            String a = prefs.getString("addr_" + key, "");
-            if (a.isEmpty()) editAddress(key, title); else navigateTo(a);
-        });
-        b.setOnLongClickListener(v -> { editAddress(key, title); return true; });
-        press(b, 10);
-        return b;
     }
 
     private View destCard(String key, String title, int ic) {
@@ -773,12 +800,12 @@ public class MainActivity extends Activity {
     interface Text { void on(String s); }
 
     private void askAddress(String title, String current, Text cb) {
-        hideNav();   // the dialog would otherwise open under the nav window
+        if (!Settings.canDrawOverlays(this)) hideNav();   // the dialog would otherwise open under the nav window
         EditText e = new EditText(this);
         e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS);
         e.setText(current);
         e.setHint("Adresse ou nom du lieu");
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new Ui.Dlg(this)
                 .setTitle(title).setView(e)
                 .setPositiveButton("OK", (d, w) -> cb.on(e.getText().toString().trim()))
                 .setNegativeButton("Annuler", null).show();
@@ -794,17 +821,22 @@ public class MainActivity extends Activity {
                 : Uri.parse("geo:0,0?q=" + q);
         Intent i = new Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         if (pkg != null) i.setPackage(pkg);
-        Bundle o = windowOptions();
-        try { launchingNav = o != null; startActivity(i, o); if (o != null) markNavShown(); } catch (Exception e) {
+        android.graphics.Rect r = navWindowOn() && freeformSupported() ? navRect() : null;
+        if (r != null && pkg != null && getPackageManager().resolveActivity(i, 0) != null) {
+            navLaunchAt = SystemClock.elapsedRealtime();
+            this.nav.show(pkg, i, r, true);
+            return;
+        }
+        try { startActivity(i); } catch (Exception e) {
             try { startActivity(i.setPackage(null)); } catch (Exception e2) { toast(this, "Aucune appli de navigation trouvée"); }
-        } finally { launchingNav = false; }
+        }
     }
 
     private LinearLayout tileBox(String slotId) {
         LinearLayout t = col(this);
         tile(t);
         t.setPadding(px(18), px(16), px(18), px(16));
-        t.setOnClickListener(v -> { if (!Apps.launch(this, slotId.equals("media") ? playingApp() : Apps.slot(this, slotId))) chooseFor(slotId); });
+        t.setOnClickListener(v -> { if (!open(slotId.equals("media") ? playingApp() : Apps.slot(this, slotId))) chooseFor(slotId); });
         t.setOnLongClickListener(v -> { tileMenu(slotId); return true; });
         press(t, 14);
         return t;
@@ -812,13 +844,7 @@ public class MainActivity extends Activity {
 
     /** App of the source shown in the music tile, else the app chosen for the tile. */
     private Apps.AppInfo playingApp() {
-        if (live != null) for (Apps.AppInfo x : Apps.all(this)) if (x.cn.getPackageName().equals(live.getPackageName())) return x;
-        if (live != null) {
-            Intent i = getPackageManager().getLaunchIntentForPackage(live.getPackageName());
-            if (i != null && i.getComponent() != null) {
-                for (Apps.AppInfo x : Apps.all(this)) if (x.cn.equals(i.getComponent())) return x;
-            }
-        }
+        if (cur != null) for (Apps.AppInfo x : Apps.all(this)) if (x.cn.getPackageName().equals(cur.pkg)) return x;
         return Apps.slot(this, "media");
     }
 
@@ -1157,7 +1183,7 @@ public class MainActivity extends Activity {
         }
         m.addView(gap(this, 8));
         m.addView(miniButton(R.drawable.ms_skip_next_f, 34, WHITE, KeyEvent.KEYCODE_MEDIA_NEXT));
-        m.setOnClickListener(v -> { if (!Apps.launch(this, playingApp())) chooseFor("media"); });   // tap: open the app that is playing
+        m.setOnClickListener(v -> { if (!open(playingApp())) chooseFor("media"); });   // tap: open the app that is playing
         mini = m;
         m.setVisibility(homePage == 1 ? View.VISIBLE : View.INVISIBLE);
         updateMini();
@@ -1169,12 +1195,9 @@ public class MainActivity extends Activity {
 
     private void updateMini() {
         if (miniTitle == null) return;
-        MediaMetadata m = live == null ? null : live.getMetadata();
-        String title = m == null ? null : m.getString(MediaMetadata.METADATA_KEY_TITLE);
-        String artist = m == null ? null : m.getString(MediaMetadata.METADATA_KEY_ARTIST);
-        PlaybackState st = live == null ? null : live.getPlaybackState();
-        boolean playing = st != null && st.getState() == PlaybackState.STATE_PLAYING;
-        Object[] src = source(live == null ? mediaPackage() : live.getPackageName());
+        String title = cur == null ? null : cur.title, artist = cur == null ? null : cur.artist;
+        boolean playing = cur != null && cur.playing;
+        Object[] src = source(cur == null ? mediaPackage() : cur.pkg);
         int color = (Integer) src[1];
         if (miniArtist == null) {   // style A: one line
             miniTitle.setText(title == null ? "Aucune lecture" : artist == null ? title : title + "  ·  " + artist);
@@ -1192,10 +1215,7 @@ public class MainActivity extends Activity {
             if (miniArt != null) miniSrc.setBackground(box(color, 8, 0, 0));
         }
         if (miniArt != null) {
-            Bitmap art = m == null ? null : m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
-            if (art == null && m != null) art = m.getBitmap(MediaMetadata.METADATA_KEY_ART);
-            if (art == null && m != null) art = m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
-            if (art == null && m != null) art = artFromUri(m);
+            Bitmap art = cur == null ? null : cur.art;
             if (art != null) { miniArt.clearColorFilter(); miniArt.setPadding(0, 0, 0, 0); miniArt.setImageBitmap(art); }
             else { miniArt.setImageResource((Integer) src[2]); miniArt.setColorFilter(color); miniArt.setPadding(px(10), px(10), px(10), px(10)); }
             ((View) miniArt.getParent()).setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
@@ -1207,15 +1227,11 @@ public class MainActivity extends Activity {
 
     private void updateMiniProgress() {
         if (miniFill == null) return;
-        MediaMetadata m = live == null ? null : live.getMetadata();
-        PlaybackState st = live == null ? null : live.getPlaybackState();
-        long dur = m == null ? 0 : m.getLong(MediaMetadata.METADATA_KEY_DURATION);
-        miniBar.setVisibility(dur > 0 && st != null ? View.VISIBLE : View.INVISIBLE);
-        if (dur <= 0 || st == null) return;
-        long pos = st.getPosition();
-        if (st.getState() == PlaybackState.STATE_PLAYING) pos += (long) ((SystemClock.elapsedRealtime() - st.getLastPositionUpdateTime()) * st.getPlaybackSpeed());
+        boolean known = cur != null && cur.dur > 0;
+        miniBar.setVisibility(known ? View.VISIBLE : View.INVISIBLE);
+        if (!known) return;
         ViewGroup.LayoutParams lp = miniFill.getLayoutParams();
-        lp.width = (int) (miniBar.getWidth() * Math.min(1, Math.max(0, pos / (double) dur)));
+        lp.width = (int) (miniBar.getWidth() * (cur.position() / (double) cur.dur));
         miniFill.setLayoutParams(lp);
     }
     private void showTopInfo(boolean show) {
@@ -1227,6 +1243,7 @@ public class MainActivity extends Activity {
     }
 
     private void openDrawer() {
+        cover.remove();
         hideNav();
         drawer.setVisibility(View.VISIBLE);
         drawer.setAlpha(0f);
@@ -1264,7 +1281,7 @@ public class MainActivity extends Activity {
             l.setMaxWidth(cellW - px(8));
             cell.addView(l, new LinearLayout.LayoutParams(-2, -2));
             cell.setContentDescription(a.label);
-            cell.setOnClickListener(v -> { closeDrawer(); Apps.launch(this, a); });
+            cell.setOnClickListener(v -> { closeDrawer(); open(a); });
             cell.setOnLongClickListener(v -> { appMenu(apps, index); return true; });
             press(cell, 12);
             drawerGrid.addView(hitArea(cell), cellParams(cellW, cellH));
@@ -1333,7 +1350,7 @@ public class MainActivity extends Activity {
         Apps.AppInfo a = apps.get(i);
         String[] items = {"Déplacer vers la gauche", "Déplacer vers la droite", "Mettre en premier", "Mettre à la fin",
                 "Renommer", "Masquer du menu", "Infos de l'appli", "Désinstaller"};
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new Ui.Dlg(this)
                 .setTitle(a.label)
                 .setItems(items, (d, w) -> {
                     switch (w) {
@@ -1354,7 +1371,7 @@ public class MainActivity extends Activity {
     private void rename(Apps.AppInfo a) {
         EditText e = new EditText(this);
         e.setText(a.label);
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new Ui.Dlg(this)
                 .setTitle("Renommer").setView(e)
                 .setPositiveButton("OK", (d, w) -> {
                     String s = e.getText().toString().trim();
@@ -1426,7 +1443,13 @@ public class MainActivity extends Activity {
 
     private final Runnable mediaTicker = new Runnable() {
         @Override public void run() {
+            Tw.Now n = tw.now();   // the stock players do not announce a pause: compare once a second
+            if (n != null && cur != null && n.pkg.equals(cur.pkg)) {
+                if (n.playing != cur.playing) showMedia(); else { cur.pos = n.pos; cur.dur = n.dur; cur.at = n.at; }
+            }
             updateProgress();
+            android.graphics.Rect tile = nav.shown ? navRect() : null;
+            if (tile != null && !touching && !cover.on() && !tile.equals(navPlaced)) { nav.shown = false; showNav(true); }
             ui.postDelayed(this, 1000);
         }
     };
@@ -1437,14 +1460,8 @@ public class MainActivity extends Activity {
         updateMiniProgress();
         if (mediaBar == null) return;
         View row = (View) mediaBar.getParent();
-        MediaMetadata m = controller == null ? null : controller.getMetadata();
-        PlaybackState s = controller == null ? null : controller.getPlaybackState();
-        long dur = m == null ? 0 : m.getLong(MediaMetadata.METADATA_KEY_DURATION);
-        if (dur <= 0 || s == null) { row.setVisibility(View.INVISIBLE); return; }
-        long pos = s.getPosition();
-        if (s.getState() == PlaybackState.STATE_PLAYING)
-            pos += (long) ((SystemClock.elapsedRealtime() - s.getLastPositionUpdateTime()) * s.getPlaybackSpeed());
-        pos = Math.min(dur, Math.max(0, pos));
+        if (cur == null || cur.dur <= 0) { row.setVisibility(View.INVISIBLE); return; }
+        long pos = cur.position(), dur = cur.dur;
         row.setVisibility(View.VISIBLE);
         int w = mediaBar.getWidth();
         ViewGroup.LayoutParams lp = mediaFill.getLayoutParams();
@@ -1468,35 +1485,28 @@ public class MainActivity extends Activity {
 
     /** Battery voltage in the top bar; headlights switch the home screen to night. */
     private void showCar() {
-        if (voltText != null && fyt.volts > 0) {
-            voltText.setText(String.format(Locale.FRANCE, "%.1f V", fyt.volts));
-            voltText.setTextColor(fyt.volts < 11.8f ? 0xFFFF9F1C : GREY); // under ~11.8 V at rest the battery is getting low
+        if (voltText != null && tw.volts > 0) {
+            voltText.setText(String.format(Locale.FRANCE, "%.1f V", tw.volts));
+            voltText.setTextColor(tw.volts < 11.8f ? 0xFFFF9F1C : GREY); // under ~11.8 V at rest the battery is getting low
         }
-        if (fyt.lights == lightsShown) return;
-        lightsShown = fyt.lights;
+        if (tw.lights == lightsShown) return;
+        lightsShown = tw.lights;
         android.view.WindowManager.LayoutParams w = getWindow().getAttributes();
-        w.screenBrightness = fyt.lights == 1 && prefs.getBoolean("night_dim", true) ? prefs.getInt("night_level", 35) / 100f : -1f;
+        w.screenBrightness = tw.lights == 1 && prefs.getBoolean("night_dim", true) ? prefs.getInt("night_level", 35) / 100f : -1f;
         getWindow().setAttributes(w);
         rebuild(); // night map colours
     }
 
-    /** Real 0-30 volume of the unit, as reported by the FYT service. */
+    /** Real volume of the unit, as reported by its command service. */
     private void showVolume() {
         if (volText == null) return;
-        volText.setText(fyt.volume < 0 ? "–" : String.valueOf(fyt.volume));
-        volText.setTextColor(fyt.muted ? 0xFFFF3048 : WHITE);
+        volText.setText(tw.volume < 0 ? "–" : String.valueOf(tw.volume));
+        volText.setTextColor(tw.muted ? 0xFFFF3048 : WHITE);
     }
 
-    private final BroadcastReceiver syuMusicInfo = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) {
-            String path = i.getStringExtra("play_path");
-            if (path != null && !path.equals(syuPath)) { syuPath = path; showMedia(); }
-        }
-    };
-
-    /** Cover embedded in the file the FYT Music app plays, read once per file off the UI thread. */
-    private Bitmap syuCover() {
-        final String path = syuPath;
+    /** Cover embedded in the file the stock Music app plays, read once per file off the UI thread. */
+    private Bitmap fileCover() {
+        final String path = tw.path;
         if (path == null) return null;
         if (path.equals(coverPath)) return coverArt;
         coverPath = path;
@@ -1539,8 +1549,8 @@ public class MainActivity extends Activity {
     private void bindMedia() {
         if (mediaTitle == null) return;
         if (!listenerEnabled()) {
-            mediaTitle.setText("Musique");
-            mediaArtist.setText("Activer « titre en cours » dans les réglages");
+            showMedia();   // radio, music and Bluetooth of the unit need no permission
+            if (cur == null) mediaArtist.setText("Activer « titre en cours » dans les réglages");
             return;
         }
         ComponentName me = new ComponentName(this, MediaListener.class);
@@ -1564,8 +1574,7 @@ public class MainActivity extends Activity {
         for (MediaController c : watched) c.unregisterCallback(mediaCb);
         watched.clear();
         if (list != null) for (MediaController c : list) { c.registerCallback(mediaCb, ui); watched.add(c); }
-        live = pick(list, BackService.lastApp, mediaPackage());
-        controller = live;
+        controller = pick(list, BackService.lastApp, mediaPackage());
         showMedia();
     }
 
@@ -1597,40 +1606,56 @@ public class MainActivity extends Activity {
 
     private void showMedia() {
         if (mediaTitle == null) return;
-        MediaMetadata m = controller == null ? null : controller.getMetadata();
-        String title = m == null ? null : m.getString(MediaMetadata.METADATA_KEY_TITLE);
-        String artist = m == null ? null : m.getString(MediaMetadata.METADATA_KEY_ARTIST);
+        cur = nowPlaying();
+        String title = cur == null ? null : cur.title, artist = cur == null ? null : cur.artist;
         mediaTitle.setText(title == null ? "Aucune lecture" : title);
         mediaArtist.setText(artist == null ? "" : artist);
-        String src = "Musique";
-        if (controller != null) {
-            try { src = String.valueOf(getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(controller.getPackageName(), 0))); }
-            catch (Exception ignored) { }
-        }
-        mediaSource.setText(src);
-        Object[] look = source(controller == null ? mediaPackage() : controller.getPackageName());
+        Object[] look = source(cur == null ? mediaPackage() : cur.pkg);
+        mediaSource.setText((String) look[0]);
         mediaHeadIcon.setImageResource((Integer) look[2]);
         mediaHeadIcon.setColorFilter((Integer) look[1]);
-        Bitmap art = m == null ? null : m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
-        if (art == null && m != null) art = m.getBitmap(MediaMetadata.METADATA_KEY_ART);
-        if (art == null && m != null) art = m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
-        if (art == null && m != null) art = artFromUri(m);
-        if (art == null && controller != null && "com.syu.music".equals(controller.getPackageName())) art = syuCover();
+        Bitmap art = cur == null ? null : cur.art;
         paintCover(art);
         if (art != null) {
             mediaArt.clearColorFilter();
             mediaArt.setPadding(0, 0, 0, 0);
             mediaArt.setImageBitmap(art);
         } else {   // no cover (radio, some Bluetooth phones): the source's own glyph and colour
-            mediaArt.setImageResource(controller == null ? R.drawable.ms_album_f : (Integer) look[2]);
-            mediaArt.setColorFilter(controller == null ? 0xFF4A4D53 : (Integer) look[1]);
+            mediaArt.setImageResource(cur == null ? R.drawable.ms_album_f : (Integer) look[2]);
+            mediaArt.setColorFilter(cur == null ? 0xFF4A4D53 : (Integer) look[1]);
             mediaArt.setPadding(px(22), px(22), px(22), px(22));
         }
-        PlaybackState s = controller == null ? null : controller.getPlaybackState();
-        boolean playing = s != null && s.getState() == PlaybackState.STATE_PLAYING;
+        boolean playing = cur != null && cur.playing;
         playIcon.setImageResource(playing ? R.drawable.ms_pause_f : R.drawable.ms_play_arrow_f);
         updateMini();
         updateProgress();
+    }
+
+    /** The stock source (radio, music, Bluetooth) when it is the one heard, else the Android app playing. */
+    private Tw.Now nowPlaying() {
+        Tw.Now n = tw.now();
+        PlaybackState s = controller == null ? null : controller.getPlaybackState();
+        boolean appPlays = s != null && s.getState() == PlaybackState.STATE_PLAYING && !controller.getPackageName().startsWith("com.tw.")
+                && !controller.getPackageName().equals("com.android.bluetooth");   // same sound as the stock Bluetooth source
+        if (n != null && (n.playing || !appPlays)) {
+            if (n.pkg.equals(Tw.PKG_MUSIC)) n.art = fileCover();
+            return n;
+        }
+        if (controller == null) return null;
+        MediaMetadata m = controller.getMetadata();
+        n = new Tw.Now();
+        n.pkg = controller.getPackageName();
+        n.playing = s != null && s.getState() == PlaybackState.STATE_PLAYING;
+        if (s != null) { n.pos = s.getPosition(); n.at = s.getLastPositionUpdateTime(); n.speed = s.getPlaybackSpeed(); }
+        if (m == null) return n;
+        n.title = m.getString(MediaMetadata.METADATA_KEY_TITLE);
+        n.artist = m.getString(MediaMetadata.METADATA_KEY_ARTIST);
+        n.dur = s == null ? 0 : m.getLong(MediaMetadata.METADATA_KEY_DURATION);
+        n.art = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
+        if (n.art == null) n.art = m.getBitmap(MediaMetadata.METADATA_KEY_ART);
+        if (n.art == null) n.art = m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
+        if (n.art == null) n.art = artFromUri(m);
+        return n;
     }
 
     /** Some players only give a content:// link to the cover. */
@@ -1649,6 +1674,12 @@ public class MainActivity extends Activity {
 
     private void media(int key) {
         refreshController();
+        if (cur != null && cur.pkg.startsWith("com.tw.") && tw.now() != null) {   // radio, music, Bluetooth of the unit
+            if (key == KeyEvent.KEYCODE_MEDIA_NEXT) tw.next();
+            else if (key == KeyEvent.KEYCODE_MEDIA_PREVIOUS) tw.previous();
+            else tw.playPause();
+            return;
+        }
         if (controller == null && key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && startChosenPlayer()) return;
         if (controller != null) {
             PlaybackState s = controller.getPlaybackState();
@@ -1676,9 +1707,9 @@ public class MainActivity extends Activity {
     private boolean startChosenPlayer() {
         String pkg = mediaPackage();
         if (pkg == null) return false;
-        if (pkg.equals("com.syu.music")) return Fyt.syuMusic(this, "com.syu.music.playpause");
+        if (pkg.equals(Tw.PKG_MUSIC)) return tw.music("pp");
         Intent mb = new Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(pkg);
-        if (getPackageManager().queryBroadcastReceivers(mb, 0).isEmpty()) return Apps.launch(this, Apps.slot(this, "media"));
+        if (getPackageManager().queryBroadcastReceivers(mb, 0).isEmpty()) return open(Apps.slot(this, "media"));
         for (int a : new int[]{KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP})
             sendBroadcast(new Intent(mb).putExtra(Intent.EXTRA_KEY_EVENT, new KeyEvent(a, KeyEvent.KEYCODE_MEDIA_PLAY)));
         return true;
@@ -1781,6 +1812,12 @@ public class MainActivity extends Activity {
         updateClock();
     }
 
+    /** Shown by the settings screen; kept in preferences because it lives in another activity. */
+    private void saveReport() {
+        prefs.edit().putString("report", tw.report() + "\n\nNAVIGATION\n" + nav.report() + "\nFenêtres libres : " + freeformSupported()
+                + "\n\nÉcran : Android " + android.os.Build.VERSION.RELEASE + "  " + android.os.Build.DISPLAY).apply();
+    }
+
     private void openSettings() { startActivity(new Intent(this, SettingsActivity.class)); }
 
     // ---------------------------------------------------------------- tile menu & Android widgets
@@ -1825,45 +1862,44 @@ public class MainActivity extends Activity {
         return new android.graphics.Rect(p[0], p[1], p[0] + navArea.getWidth(), p[1] + navArea.getHeight());
     }
 
-    private Bundle windowOptions() {
-        if (!navWindowOn()) return null;
-        android.graphics.Rect r = navRect();
-        return r == null ? null : Apps.options(Apps.WINDOWING_FREEFORM, r);
+    /** Called by NavWindow to start the nav app without counting it as "another app opened". */
+    void startNav(Intent i, Bundle o) {
+        launchingNav = true;
+        try { startActivity(i, o); }
+        catch (Exception e) { nav.shown = false; toast(this, "Impossible d'ouvrir le GPS"); }
+        finally { launchingNav = false; }
     }
 
-    private void markNavShown() { navShown = true; navLaunchAt = SystemClock.elapsedRealtime(); }
+    void openNavPlain() { Apps.launch(this, Apps.slot(this, "nav")); }
 
-    /**
-     * Puts the chosen nav app, live, in an Android freeform window exactly over the tile, like the stock DoFun launcher.
-     * The same task is reused: the route keeps running, and the map moves between the tile and full screen.
-     */
+    /** Puts the chosen nav app, live, over the tile. The same task is reused: the route keeps running. */
     private void showNav(boolean userAsked) {
         Apps.AppInfo a = Apps.slot(this, "nav");
-        if (a == null || navShown || !userAsked && (navPaused || !hasWindowFocus())) return;
+        if (a == null || !navWindowOn() || nav.shown && !userAsked || !userAsked && (navPaused || !hasWindowFocus())) return;
         if (!freeformSupported()) { if (userAsked) explainFreeform(); return; }   // never reopen it full screen by itself
+        android.graphics.Rect r = navRect();
+        if (r == null) return;
         if (userAsked) navPaused = false;
-        Bundle o = windowOptions();
-        if (o == null) return;
-        try {
-            launchingNav = true;
-            startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(a.cn)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), o);
-            markNavShown();
-        } catch (Exception e) {
-            toast(this, "Impossible d'ouvrir " + a.label);
-        } finally { launchingNav = false; }
+        cover.dropAfter(700);
+        navPlaced.set(r);
+        navLaunchAt = SystemClock.elapsedRealtime();
+        nav.show(a.cn.getPackageName(), new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(a.cn)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), r, false);
     }
 
-    /** Brings the home screen back over the nav window (other page, menu): the app keeps guiding behind. */
-    private void hideNav() {
+    /** Home screen over the nav window (other page, menu): the app keeps guiding behind. */
+    void hideNav() {
         ui.removeCallbacks(showNavRunnable);
-        if (!navShown) return;
-        navShown = false;
         navLaunchAt = 0;
-        launchingNav = true;   // not a real launch: keep the state above as set
+        nav.hide(() -> cover.dropAfter(30));
+    }
+
+    void comeToFront() {
+        try { getSystemService(android.app.ActivityManager.class).moveTaskToFront(getTaskId(), 0); } catch (Exception ignored) { }
+        launchingNav = true;
         try {
             startActivity(new Intent(this, MainActivity.class).putExtra("hide_nav", true)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_NO_ANIMATION));
         } catch (Exception ignored) {
         } finally { launchingNav = false; }
     }
@@ -1882,7 +1918,7 @@ public class MainActivity extends Activity {
         Apps.AppInfo a = Apps.slot(this, "nav");
         String n = a == null ? "Le GPS" : a.label;
         // Android reuses an app already open full screen without the tile's size: it has to start from the tile once.
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new Ui.Dlg(this)
                 .setTitle("Navigation dans la tuile")
                 .setMessage(n + " était déjà ouvert en plein écran, Android l'a gardé en grand.\n\n"
                         + "Ferme-le une fois depuis les applis récentes (glisser vers le haut), puis touche la tuile : "
@@ -1893,7 +1929,7 @@ public class MainActivity extends Activity {
     }
 
     private void explainFreeform() {
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new Ui.Dlg(this)
                 .setTitle("Navigation dans la tuile")
                 .setMessage("L'écran a ouvert le GPS en plein écran au lieu de la tuile.\n\n"
                         + "Pour l'activer : Réglages Android → Options pour les développeurs → « Forcer l'activation des fenêtres de forme libre » "
@@ -1913,12 +1949,14 @@ public class MainActivity extends Activity {
         StringBuilder m = new StringBuilder();
         if (!notif) m.append("• « VW Launcher – titre en cours » (accès aux notifications) : titre, pochette et boutons de la tuile Musique.\n\n");
         if (!acc) m.append("• « VW Launcher – Retour garde le son » (accessibilité) : le bouton Retour ne coupe plus la radio ni la musique.");
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new Ui.Dlg(this)
                 .setTitle("Deux autorisations à activer").setMessage(m.toString().trim())
                 .setPositiveButton(notif ? "Accessibilité" : "Notifications", (d, w) -> safeStart(new Intent(notif
                         ? Settings.ACTION_ACCESSIBILITY_SETTINGS : "android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")))
                 .setNegativeButton("Plus tard", null).show();
     }
+
+    private static final String[][] SOURCES = {{"Radio", Tw.PKG_RADIO}, {"Musique", Tw.PKG_MUSIC}, {"Bluetooth", Tw.PKG_BT}};
 
     /** Long press on a tile: change the app it opens, or show an Android widget instead. */
     private void tileMenu(String slot) {
@@ -1928,16 +1966,22 @@ public class MainActivity extends Activity {
         items.add("Choisir l'appli ouverte (actuelle : " + (a == null ? "aucune" : a.label) + ")");
         items.add("Afficher un widget Android à la place");
         if (hasWidget) items.add("Remettre la tuile " + tileName(slot) + " d'origine");
+        if (slot.equals("media")) {
+            for (String[] src : SOURCES) if (getPackageManager().getLaunchIntentForPackage(src[1]) != null) items.add("Écouter : " + src[0]);
+            if (tw.source == Tw.RADIO) items.add("Radio : changer de bande (FM / AM)");
+        }
         if (slot.equals("nav")) {
             items.add("Navigation dans la tuile (fenêtre) : " + (navWindowOn() ? "activée" : "désactivée"));
             items.add("Modifier l'adresse Domicile"); items.add("Modifier l'adresse Travail");
         }
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new Ui.Dlg(this)
                 .setTitle("Tuile " + tileName(slot))
                 .setItems(items.toArray(new String[0]), (d, w) -> {
                     String it = items.get(w);
                     if (w == 0) chooseFor(slot);
                     else if (w == 1) pickWidget(slot);
+                    else if (it.startsWith("Écouter")) { for (String[] src : SOURCES) if (it.endsWith(src[0])) safeStart(getPackageManager().getLaunchIntentForPackage(src[1])); }
+                    else if (it.startsWith("Radio :")) tw.changeBand();
                     else if (it.startsWith("Remettre")) { removeWidget(slot); rebuild(); }
                     else if (it.startsWith("Navigation dans la tuile")) {
                         boolean on = !navWindowOn();
@@ -1983,7 +2027,7 @@ public class MainActivity extends Activity {
             catch (Exception e) { app = list.get(i).provider.getPackageName(); }
             names[i] = app + " – " + list.get(i).loadLabel(pm);
         }
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new Ui.Dlg(this)
                 .setTitle("Widget pour la tuile " + tileName(slot))
                 .setItems(names, (d, w) -> {
                     AppWidgetProviderInfo info = list.get(w);
