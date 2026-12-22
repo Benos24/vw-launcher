@@ -238,7 +238,8 @@ public class MainActivity extends Activity {
         hideSheets();
         Ui.closeDialogs();   // they may be drawn above everything: never leave one over another app
         // Home hidden less than 2 s after the nav was sent to its tile: the unit opened it full screen instead.
-        if (nav.shown && navLaunchAt > 0 && SystemClock.elapsedRealtime() - navLaunchAt < 2000)
+        // Not when a second copy of this screen (service + Home at power-on) is what covered us: the map is fine.
+        if (home == this && nav.shown && navLaunchAt > 0 && SystemClock.elapsedRealtime() - navLaunchAt < 2000)
             prefs.edit().putBoolean("nav_fail_pending", true).apply();
         nav.shown = false;
         navLaunchAt = 0;
