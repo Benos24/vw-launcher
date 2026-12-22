@@ -8,3 +8,4 @@
 - `fausse_meteo.py` : station qui change de température à chaque demande. `balayage_lent.sh` : photos d'un balayage doigt posé.
 
 À contrôler avant chaque version : balayages rapides, menu, Waze plein écran puis Home plusieurs fois, panneau système (glisser vers le bas sur la barre du haut) ouvert puis fermé sur les deux pages, radio et musique, titre long et court.
+- Radio : compiler la version d'essai avec `twutil` en plus de `src` (jamais publiée), source 1, puis `am broadcast -a fausse.radio --ei freq 10030 [--es rds MEDI1]`.

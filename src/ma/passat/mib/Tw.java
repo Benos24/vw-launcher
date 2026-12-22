@@ -34,6 +34,9 @@ final class Tw implements ServiceConnection {
     static final class Now {
         String pkg, title, artist;
         Bitmap art;
+        Bitmap small;        // station logo for the top bar: the symbol alone when the whole logo would be unreadable
+        boolean square;      // logo filling a square: looks as large as the others with less height
+        int tint;            // colour that goes with a station logo, 0 = taken from the logo
         long dur, pos, at;   // at = elapsedRealtime of pos
         float speed = 1;
         boolean playing;
@@ -286,6 +289,32 @@ final class Tw implements ServiceConnection {
         return band == 2 ? freq + " kHz" : String.format(Locale.FRANCE, freq % 10 == 0 ? "%.1f MHz" : "%.2f MHz", freq / 100f);
     }
 
+    // ---------------------------------------------------------------- station names and logos
+
+    private Stations stations;
+    private String logoId;
+    private Bitmap logo, logoSmall;
+
+    private String[] known() {
+        if (band == 2) return null;
+        try {
+            if (stations == null) stations = new Stations(c.getAssets().open("radios.txt"));
+            SharedPreferences p = Apps.prefs(c);
+            boolean here = p.contains("w_lat");
+            return stations.find(station, freq, here ? p.getFloat("w_lat", 0) : Double.NaN, here ? p.getFloat("w_lon", 0) : Double.NaN);
+        } catch (Exception e) { return null; }
+    }
+
+    private Bitmap logo(String id) {
+        if (id.equals(logoId)) return logo;
+        logoId = id;
+        try (java.io.InputStream in = c.getAssets().open("radio_" + id + ".png")) { logo = android.graphics.BitmapFactory.decodeStream(in); }
+        catch (Exception e) { logo = null; }
+        try (java.io.InputStream in = c.getAssets().open("radio_" + id + "_bar.png")) { logoSmall = android.graphics.BitmapFactory.decodeStream(in); }
+        catch (Exception e) { logoSmall = logo; }   // most logos have no special version
+        return logo;
+    }
+
     // ---------------------------------------------------------------- what the launcher uses
 
     /** The stock source being heard, or null when it is an Android app (or nothing). */
@@ -294,8 +323,14 @@ final class Tw implements ServiceConnection {
         n.at = SystemClock.elapsedRealtime();
         if (source == RADIO) {
             n.pkg = PKG_RADIO;
-            n.title = frequency(band, freq);
-            n.artist = station.isEmpty() ? band == 2 ? "AM" : "FM" : station;
+            String[] s = known();
+            String name = s == null && station.isEmpty() ? null : (s != null ? s[2] : station).toUpperCase(Locale.FRANCE);
+            n.title = name != null ? name : frequency(band, freq);   // the name in large, the frequency under it
+            n.artist = name != null && freq > 0 ? frequency(band, freq) : band == 2 ? "AM" : "FM";
+            n.art = s == null ? null : logo(s[1]);
+            n.small = n.art == null ? null : logoSmall;
+            n.square = s != null && Stations.square(s[1]);
+            n.tint = s == null ? 0 : Stations.tint(s[1]);
             n.playing = !muted;
         } else if (source == MUSIC) {
             n.pkg = PKG_MUSIC;

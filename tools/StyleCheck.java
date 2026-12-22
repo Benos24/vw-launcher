@@ -77,5 +77,41 @@ class TopwayCheck {
         eq(call("HomeService", "stockHome", ss, "com.dofun.variety", "com.dofun.variety.online.DomesticOnlineActivity"), false);
         eq(call("HomeService", "stockHome", ss, "ma.passat.mib", "x.Launcher"), false);
         System.out.println("Topway OK");
+        StationCheck.main(a);
+    }
+}
+
+/** Station from the RDS text, else from the frequency in the nearest town. Run from the project folder. */
+class StationCheck {
+    static Object stations;
+    static String id(String rds, int freq, double lat, double lon) throws Exception {
+        java.lang.reflect.Method m = stations.getClass().getDeclaredMethod("find", String.class, int.class, double.class, double.class);
+        m.setAccessible(true);
+        String[] s = (String[]) m.invoke(stations, rds, freq, lat, lon);
+        return s == null ? "-" : s[0];
+    }
+    public static void main(String[] a) throws Exception {
+        java.lang.reflect.Constructor<?> k = Class.forName("ma.passat.mib.Stations").getDeclaredConstructor(java.io.InputStream.class);
+        k.setAccessible(true);
+        java.io.File f = new java.io.File(a.length > 0 ? a[0] : ".", "assets/radios.txt");
+        stations = k.newInstance(new java.io.FileInputStream(f));
+        double cLat = 33.59, cLon = -7.61, rLat = 34.01, rLon = -6.83, no = Double.NaN;
+        Object[][] cases = {{"", 10030, cLat, cLon, "hit"}, {"", 9310, cLat, cLon, "r2m"}, {"", 8880, cLat, cLon, "u"}, {"", 9920, cLat, cLon, "luxe"},
+                {"", 9980, rLat, rLon, "hit"}, {"", 10050, rLat, rLon, "mfm"}, {"", 10050, 33.26, -8.51, "hit"},   // same frequency, two towns
+                {"", 10390, 31.63, -8.0, "u"}, {"", 10390, 34.03, -5.0, "aswat"},
+                {"", 10030, 48.85, 2.35, "-"}, {"", 10050, no, no, "-"}, {"", 8755, cLat, cLon, "-"}, {"", 0, cLat, cLon, "-"},
+                {"HIT RADIO", 8755, cLat, cLon, "hit"}, {"HitRadio", 0, no, no, "hit"}, {"MEDI 1", 0, no, no, "medi1"}, {"MEDINAFM", 0, no, no, "medina"},
+                {"MED RADIO", 0, no, no, "med"}, {"WHITNEY", 10030, cLat, cLon, "hit"}, {"WHITNEY", 8755, cLat, cLon, "-"}, {"Radio 2M", 0, no, no, "r2m"}};
+        for (Object[] c : cases) TopwayCheck.eq(id((String) c[0], (Integer) c[1], (Double) c[2], (Double) c[3]), c[4]);
+        java.lang.reflect.Field all = stations.getClass().getDeclaredField("ALL");
+        all.setAccessible(true);
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        for (String[] s : (String[][]) all.get(null)) {
+            ids.add(s[0]);
+            if (!new java.io.File(f.getParent(), "radio_" + s[1] + ".png").exists()) throw new AssertionError("logo absent : " + s[1]);
+        }
+        for (String l : java.nio.file.Files.readAllLines(f.toPath())) if (!l.startsWith("#")) for (String w : l.split(" "))
+            if (w.contains("=") && !ids.contains(w.substring(0, w.indexOf('=')))) throw new AssertionError("station inconnue : " + w);
+        System.out.println("stations OK");
     }
 }

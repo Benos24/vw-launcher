@@ -111,6 +111,12 @@ public class MainActivity extends Activity {
     private View mapTileView;
     private LinearLayout mediaTileView;
     private Bitmap tileCover;      // cover currently painted behind the music tile
+    private View radioBox;         // the music tile while the radio plays: logo, name, frequency, station buttons
+    private ImageView radioLogo;
+    private TextView radioName, radioFreq;
+    private int radioTint;         // station colour painted behind the tile, 0 = none
+    private Bitmap tintOf;
+    private int tint;
     private int lightsShown = -1; // headlight state the screen was built for
     private TextView waitText;     // "Ouverture de…", only until the map has been shown once
     private View navArea;          // part of the map tile the nav window covers
@@ -487,26 +493,28 @@ public class MainActivity extends Activity {
         View infoSep = separator(this);
         ((LinearLayout.LayoutParams) infoSep.getLayoutParams()).setMargins(px(16), 0, 0, 0);
         r.addView(infoSep);
-        LinearLayout c = col(this);
-        c.setGravity(Gravity.CENTER_HORIZONTAL);
-        LinearLayout td = row(this);                       // "12°C | Jeudi 17 Décembre", same divider as the app buttons
+        // | 12°C |   Jeudi 17 Décembre   |  the temperature centred between its two lines, the date in the space left
         topTemp = text(this, "", 28, WHITE, true);   // same font as the clock, a little smaller
         topTemp.setTypeface(montserrat(700));
-        td.addView(topTemp, new LinearLayout.LayoutParams(-2, -2));
+        topTemp.setPadding(px(18), 0, px(18), 0);
+        r.addView(topTemp, new LinearLayout.LayoutParams(-2, -2));
         topSep = separator(this);
-        LinearLayout.LayoutParams sl = (LinearLayout.LayoutParams) topSep.getLayoutParams();
-        sl.setMargins(px(16), 0, px(16), 0);   // same breathing room as between the clock and its icons
-        td.addView(topSep, sl);
+        ((LinearLayout.LayoutParams) topSep.getLayoutParams()).setMargins(0, 0, 0, 0);
+        r.addView(topSep);
         date = text(this, "", 28, WHITE, true);
         date.setTypeface(montserrat(700));
-        date.setSingleLine(true);
-        td.addView(date, new LinearLayout.LayoutParams(-2, -2));   // wrap: re-measured every time the text changes
-        c.addView(td, new LinearLayout.LayoutParams(-2, -2));
-        FrameLayout centre = new FrameLayout(this);
-        centre.addView(c, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
-        r.addView(centre, new LinearLayout.LayoutParams(0, -1, 1));   // takes all the free space: content centred in it
-        centre.addOnLayoutChangeListener((v, l, t, rt, b, ol, ot, or, ob) -> { if (rt - l != or - ol) v.post(this::updateClock); });   // the date is shortened to fit
+        FrameLayout dateBox = new FrameLayout(this);
+        dateBox.addView(date, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));   // wrap: re-measured every time the text changes
+        LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(0, -1, 1);
+        dp.leftMargin = px(6);   // as much as the next line keeps on the other side
+        r.addView(dateBox, dp);
+        dateBox.addOnLayoutChangeListener((v, l, tp, rt, b, ol, ot, or, ob) -> { if (rt - l != or - ol) v.post(this::updateClock); });   // the date is shortened to fit
         topInfo = r;
+        FrameLayout glow = new FrameLayout(this);
+        glow.setVisibility(View.GONE);
+        glow.addView(new View(this), new FrameLayout.LayoutParams(-1, px(2), Gravity.BOTTOM));   // same line as the bottom bar, in the station colour
+        bar.addView(glow, new FrameLayout.LayoutParams(px(711), -1));
+        miniGlow = glow;
         FrameLayout left = new FrameLayout(this);
         left.addView(r, new FrameLayout.LayoutParams(-1, -1));
         left.addView(miniPlayer(), new FrameLayout.LayoutParams(-1, -1));
@@ -574,6 +582,7 @@ public class MainActivity extends Activity {
         r.addView(separator(this));
         r.addView(icon(this, R.drawable.ms_thermometer, 0xFFFF8A1E, 34));
         temp = text(this, "--°", 42, WHITE, true);
+        temp.setTypeface(montserrat(700));
         temp.setPadding(px(6), 0, 0, 0);
         r.addView(temp);
         bar.addView(r, new FrameLayout.LayoutParams(-1, -1));
@@ -759,34 +768,43 @@ public class MainActivity extends Activity {
         bigClock.setTypeface(montserrat(600));
         bigClock.setLetterSpacing(-0.02f);
         bigClock.setIncludeFontPadding(false);
-        c.addView(bigClock);
+        bigClock.setGravity(Gravity.CENTER_HORIZONTAL);   // clock and date share the same centre, whatever their widths
+        c.setClipToPadding(false);
+        bigClock.setEllipsize(null);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(px(440), -2);   // "00:00" is wider than the date: room on both sides
+        bp.setMargins(px(-20), 0, px(-20), 0);
+        c.addView(bigClock, bp);
         bigDate = text(this, "", 26, 0xFFD8DADD, false);
         bigDate.setTypeface(montserrat(600));
         bigDate.setSingleLine(true);   // updateClock makes it as wide as the clock
-        c.addView(bigDate);
+        bigDate.setGravity(Gravity.CENTER_HORIZONTAL);
+        c.addView(bigDate, new LinearLayout.LayoutParams(px(400), -2));
         View rule = new View(this);
         rule.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{accent, accent & 0x00FFFFFF}));
-        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(px(380), px(1.5f));
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(px(400), px(1.5f));
         rp.setMargins(0, px(10), 0, px(10));
         c.addView(rule, rp);
         LinearLayout w = row(this);
         w.setGravity(Gravity.CENTER_VERTICAL);
         p2Icon = icon(this, R.drawable.ms_sunny_f, 0xFFFFC23D, 54);
         w.addView(p2Icon);
-        p2Temp = text(this, "–", 56, WHITE, true);
-        p2Temp.setPadding(px(10), 0, px(14), 0);
+        p2Temp = text(this, "–", 54, WHITE, false);   // everything here in the font of the clock and the date
+        p2Temp.setTypeface(montserrat(700));
+        p2Temp.setPadding(px(10), 0, px(16), 0);
         w.addView(p2Temp);
         LinearLayout wd = col(this);
-        p2Desc = text(this, "", 22, WHITE, false);
-        p2Desc.setSingleLine(false);   // a single-line text is cut instead of shrinking
-        p2Desc.setMaxLines(1);
-        p2Desc.setEllipsize(null);
-        p2Desc.setAutoSizeTextTypeUniformWithConfiguration(px(14), px(22), 1, android.util.TypedValue.COMPLEX_UNIT_PX);
-        p2City = text(this, "", 18, GREY, false);
-        wd.addView(p2Desc, new LinearLayout.LayoutParams(-1, px(30)));
+        p2Desc = text(this, "", 21, WHITE, false);
+        p2Desc.setTypeface(montserrat(600));
+        p2Desc.setSingleLine(false);   // "Partiellement nuageux" goes on two lines rather than getting small
+        p2Desc.setMaxLines(2);
+        p2Desc.setIncludeFontPadding(false);
+        p2City = text(this, "", 17, 0xFFD8DADD, false);
+        p2City.setTypeface(montserrat(500));
+        p2City.setPadding(0, px(3), 0, 0);
+        wd.addView(p2Desc, new LinearLayout.LayoutParams(-1, -2));
         wd.addView(p2City);
         w.addView(wd, new LinearLayout.LayoutParams(0, -2, 1));
-        c.addView(w, new LinearLayout.LayoutParams(px(380), -2));   // as wide as the line above, never into the car
+        c.addView(w, new LinearLayout.LayoutParams(px(400), -2));   // as wide as the line above, never into the car
         LinearLayout st = row(this);
         st.setGravity(Gravity.CENTER_VERTICAL);
         st.setPadding(0, px(14), 0, 0);
@@ -800,7 +818,7 @@ public class MainActivity extends Activity {
         statSep(st);
         p2Hum = stat(st, R.drawable.ms_humidity_percentage_f, 0xFF5BC8E8);
         p2Hum.setPadding(px(4), 0, 0, 0);
-        c.addView(st, new LinearLayout.LayoutParams(px(380), -2));
+        c.addView(st, new LinearLayout.LayoutParams(px(400), -2));
         f.addView(c, new FrameLayout.LayoutParams(px(560), -1, Gravity.START));
         // only the weather lines open the weather app; the car, the clock and empty space do nothing
         View.OnClickListener openWeather = v -> { if (!open(Apps.slot(this, "weather"))) chooseFor("weather"); };
@@ -813,7 +831,8 @@ public class MainActivity extends Activity {
 
     private TextView stat(LinearLayout parent, int icon, int color) {
         parent.addView(icon(this, icon, color, 21));
-        TextView t = text(this, "–", 20, 0xFFD8DADD, false);
+        TextView t = text(this, "–", 21, WHITE, false);
+        t.setTypeface(montserrat(600));
         t.setPadding(px(4), 0, px(9), 0);
         parent.addView(t);
         return t;
@@ -1116,6 +1135,7 @@ public class MainActivity extends Activity {
         t.setPadding(px(20), px(16), px(20), px(16));
         mediaTileView = t;
         tileCover = null;
+        radioTint = 0;
         t.setOutlineProvider(new android.view.ViewOutlineProvider() {
             @Override public void getOutline(View v, android.graphics.Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), px(14)); }
         });
@@ -1173,7 +1193,128 @@ public class MainActivity extends Activity {
         mediaArt.setImageResource(R.drawable.ms_album_f);
         mediaArt.setColorFilter(0xFF4A4D53);
         mediaArt.setPadding(px(22), px(22), px(22), px(22));
+        radioBox = radioBox();
+        radioBox.setVisibility(View.GONE);
+        t.addView(radioBox, new LinearLayout.LayoutParams(-1, 0, 1));
         return t;
+    }
+
+    /** Radio: the logo as high as the tile on the left; name, frequency and station buttons centred in the space on its right. */
+    private View radioBox() {
+        LinearLayout r = row(this);
+        r.setClipChildren(false);   // the shadow of the logo spreads outside it
+        r.setClipToPadding(false);
+        radioLogo = new ImageView(this);
+        radioLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        radioLogo.setClipToOutline(true);
+        radioLogo.setElevation(px(16));
+        r.addView(radioLogo, lp(216, 216));
+        LinearLayout tx = col(this);
+        tx.setGravity(Gravity.CENTER_HORIZONTAL);
+        radioName = text(this, "", 34, WHITE, true);
+        radioName.setTypeface(montserrat(800));
+        radioName.setSingleLine(false);
+        radioName.setGravity(Gravity.CENTER);
+        radioFreq = text(this, "", 24, 0xE6FFFFFF, false);
+        radioFreq.setTypeface(montserrat(500));
+        radioFreq.setGravity(Gravity.CENTER);
+        LinearLayout words = col(this);
+        words.setGravity(Gravity.CENTER);
+        words.addView(radioName, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-1, -2);
+        fp.topMargin = px(4);
+        words.addView(radioFreq, fp);
+        tx.addView(words, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout ctl = row(this);
+        ctl.setGravity(Gravity.CENTER);
+        View prev = roundButton(this, R.drawable.ms_skip_previous_f, WHITE, 0x33FFFFFF, 0, 66, "Station précédente");
+        prev.setOnClickListener(v -> media(KeyEvent.KEYCODE_MEDIA_PREVIOUS));
+        View next = roundButton(this, R.drawable.ms_skip_next_f, WHITE, 0x33FFFFFF, 0, 66, "Station suivante");
+        next.setOnClickListener(v -> media(KeyEvent.KEYCODE_MEDIA_NEXT));
+        ctl.addView(prev); ctl.addView(gap(this, 34)); ctl.addView(next);
+        tx.addView(ctl);
+        LinearLayout.LayoutParams xp = new LinearLayout.LayoutParams(0, -1, 1);
+        xp.leftMargin = px(RADIO_GAP);
+        r.addView(tx, xp);
+        return r;
+    }
+
+    private static final int RADIO_GAP = 18, RADIO_TEXT = 452 - 4 - 216 - RADIO_GAP;   // width left for the name
+
+    private void showRadio() {
+        boolean on = radio();
+        for (int i = 0; i < mediaTileView.getChildCount(); i++) {   // the progress line has its own rule, applied after this
+            View v = mediaTileView.getChildAt(i);
+            v.setVisibility(on == (v == radioBox) ? View.VISIBLE : View.GONE);
+        }
+        if (!on) {
+            if (radioTint != 0) { radioTint = 0; tileCover = null; tile(mediaTileView); }
+            return;
+        }
+        String name = cur.title == null ? "RADIO" : cur.title;
+        if (!name.contentEquals(radioName.getText())) {
+            radioName.setText(name);
+            int size = 38;
+            for (; size > 18; size--) {   // largest size without cutting a word, on three lines at most
+                android.text.TextPaint p = new android.text.TextPaint(radioName.getPaint());
+                p.setTextSize(px(size));
+                boolean fits = android.text.StaticLayout.Builder.obtain(name, 0, name.length(), p, px(RADIO_TEXT)).build().getLineCount() <= 3;
+                for (String w : name.split(" ")) fits &= p.measureText(w) <= px(RADIO_TEXT);
+                if (fits) break;
+            }
+            radioName.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px(size));
+        }
+        radioFreq.setText(cur.artist == null ? "" : cur.artist);
+        int color = stationColor(cur.art);
+        logoCard(radioLogo, cur.art, 18, 46);
+        if (color == radioTint) return;
+        radioTint = color;
+        tileCover = null;
+        GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{shade(color, .62f), shade(color, .30f), shade(color, .12f)});
+        base.setCornerRadius(px(14));
+        GradientDrawable glow = new GradientDrawable();   // light behind the logo, which makes it stand out
+        glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        glow.setGradientCenter(.27f, .5f);
+        glow.setGradientRadius(px(250));
+        glow.setColors(new int[]{(shade(color, 1f) & 0x00FFFFFF) | 0xB0000000, color & 0x00FFFFFF});
+        glow.setCornerRadius(px(14));
+        mediaTileView.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
+                base, glow, box(0, 14, (color & 0x00FFFFFF) | 0x99000000, 1.5f)}));
+    }
+
+    /** Station logo, cut out with its own shadow; or the radio glyph on a card when the station is not known. */
+    private void logoCard(ImageView v, Bitmap logo, float radius, float pad) {
+        v.setBackground(logo != null ? null : box(0xFF1A1C20, radius, 0, 0));
+        if (logo != null) { v.clearColorFilter(); v.setPadding(0, 0, 0, 0); v.setImageBitmap(logo); }
+        else { v.setImageResource(R.drawable.ms_radio_f); v.setColorFilter(0xFFFF8A1E); v.setPadding(px(pad), px(pad), px(pad), px(pad)); }
+    }
+
+    private static int shade(int c, float k) {
+        return 0xFF000000 | (int) (((c >> 16) & 255) * k) << 16 | (int) (((c >> 8) & 255) * k) << 8 | (int) ((c & 255) * k);
+    }
+
+    /** Main colour of the logo; a black and white one gives a neutral blue-grey, no logo the radio orange. */
+    private int stationColor(Bitmap logo) {
+        if (logo == null) return 0xFFB8641A;
+        if (cur.tint != 0) return cur.tint;
+        if (logo == tintOf) return tint;
+        tintOf = logo;
+        Bitmap s = Bitmap.createScaledBitmap(logo, 32, 32, true);
+        float[] hsv = new float[3], weight = new float[12], sat = new float[12], val = new float[12], x = new float[12], y = new float[12];
+        for (int i = 0; i < 1024; i++) {
+            Color.colorToHSV(s.getPixel(i % 32, i / 32), hsv);
+            float w = hsv[1] * hsv[2];
+            if (w < .25f) continue;
+            int h = Math.round(hsv[0] / 30) % 12;
+            weight[h] += w; sat[h] += w * hsv[1]; val[h] += w * hsv[2];
+            x[h] += w * Math.cos(Math.toRadians(hsv[0])); y[h] += w * Math.sin(Math.toRadians(hsv[0]));
+        }
+        int b = 0;
+        for (int h = 1; h < 12; h++) if (weight[h] > weight[b]) b = h;
+        if (weight[b] < 12) return tint = 0xFF5F7488;
+        float hue = (float) (Math.toDegrees(Math.atan2(y[b], x[b])) + 360) % 360;
+        if (hue > 36 && hue < 75) hue = 36;   // darkened yellow turns khaki: amber instead
+        return tint = Color.HSVToColor(new float[]{hue, Math.min(.85f, sat[b] / weight[b]), Math.max(.55f, Math.min(.85f, val[b] / weight[b]))});
     }
 
     // ---------------------------------------------------------------- app drawer
@@ -1207,6 +1348,10 @@ public class MainActivity extends Activity {
     private TextView topTemp;
     private View topSep;
     private View mini, miniFill, miniBar;
+    private View miniPlain, miniRadio, miniGlow;   // usual player, radio player, station colour behind the bar
+    private ImageView miniLogo;
+    private TextView miniName, miniFreq;
+    private int miniTint;
     private ImageView miniArt, miniIcon;
     private ViewGroup miniPlay;
     private TextView miniTitle, miniSrc;
@@ -1261,8 +1406,8 @@ public class MainActivity extends Activity {
             m.addView(pill, new LinearLayout.LayoutParams(-2, px(44)));
         } else {
             miniIcon = icon(this, R.drawable.ms_music_note_f, 0xFF000000, 34);
-            miniIcon.setPadding(px(13), px(13), px(13), px(13));
-            m.addView(miniIcon, lp(64, 64));
+            miniIcon.setPadding(px(11), px(11), px(11), px(11));
+            m.addView(miniIcon, lp(56, 56));
         }
         LinearLayout tx = col(this);
         tx.setPadding(px(29), 0, 0, 0);   // the buttons have empty room around their icon: centred for the eye
@@ -1297,11 +1442,119 @@ public class MainActivity extends Activity {
         miniPlay = (ViewGroup) m.getChildAt(m.getChildCount() - 1);
         m.addView(miniButton(R.drawable.ms_skip_next_f, 56, WHITE, KeyEvent.KEYCODE_MEDIA_NEXT, "Suivant"));
         m.setOnClickListener(v -> { if (!open(playingApp())) chooseFor("media"); });   // tap: open the app that is playing
-        mini = m;
-        m.setVisibility(View.INVISIBLE);   // topAt decides
+        miniPlain = m;
+        miniRadio = miniRadio();
+        miniRadio.setVisibility(View.GONE);
+        FrameLayout both = new FrameLayout(this);
+        both.setClipChildren(false);
+        both.addView(m, new FrameLayout.LayoutParams(-1, -1));
+        both.addView(miniRadio, new FrameLayout.LayoutParams(-1, -1));
+        mini = both;
+        both.setVisibility(View.INVISIBLE);   // topAt decides
         updateMini();
-        return m;
+        return both;
     }
+
+    /** Radio in the top bar, same look as the tile: raised logo, name over frequency, round station buttons. */
+    private View miniRadio() {
+        LinearLayout r = row(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setClipChildren(false);
+        miniLogo = new ImageView(this);
+        miniLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        miniLogo.setClipToOutline(true);
+        miniLogo.setElevation(px(10));
+        r.addView(miniLogo, lp(70, 70));
+        LinearLayout tx = col(this);
+        tx.setGravity(Gravity.CENTER);
+        tx.setPadding(px(MINI_GAP), 0, 0, 0);
+        miniName = text(this, "", 34, WHITE, true);
+        miniName.setTypeface(montserrat(800));
+        miniName.setGravity(Gravity.CENTER);
+        miniName.setIncludeFontPadding(false);
+        tx.addView(miniName, new LinearLayout.LayoutParams(-1, -2));
+        miniFreq = text(this, "", 22, WHITE, false);
+        miniFreq.setTypeface(montserrat(600));
+        miniFreq.setGravity(Gravity.CENTER);
+        miniFreq.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-1, -2);
+        fp.topMargin = px(5);
+        tx.addView(miniFreq, fp);
+        r.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
+        r.addView(miniRound(R.drawable.ms_skip_previous_f, KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Station précédente"));
+        r.addView(miniRound(R.drawable.ms_skip_next_f, KeyEvent.KEYCODE_MEDIA_NEXT, "Station suivante"));
+        r.setOnClickListener(v -> { if (!open(playingApp())) chooseFor("media"); });
+        miniTint = 0;
+        return r;
+    }
+
+    private static final int MINI_GAP = 18, MINI_TEXT = 683 - MINI_GAP - 2 * 80 - 10;   // width left for the logo and the name
+
+    /** Round button in an 80 px area as high as the bar. */
+    private View miniRound(int icon, int key, String desc) {
+        ViewGroup f = (ViewGroup) miniButton(icon, 52, WHITE, key, desc);
+        View glyph = f.getChildAt(0);
+        glyph.setPadding(px(11), px(11), px(11), px(11));
+        glyph.setBackground(circle(0x33FFFFFF, 0, 0));
+        f.setLayoutParams(new LinearLayout.LayoutParams(px(80), -1));
+        return f;
+    }
+
+    private void showMiniRadio() {
+        boolean on = radio();
+        miniPlain.setVisibility(on ? View.GONE : View.VISIBLE);
+        miniRadio.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (miniGlow != null) miniGlow.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (!on) return;
+        Bitmap logo = trimmed(cur.small);
+        logoCard(miniLogo, logo, 13, 14);
+        ViewGroup.LayoutParams lp = miniLogo.getLayoutParams();   // a wide logo gets a wide card
+        int high = px(logo == null || cur.square ? 72 : 80), wide = logo == null ? high : Math.max(px(72), Math.min(px(150), high * logo.getWidth() / logo.getHeight()));
+        if (lp.width != wide || lp.height != high) { lp.width = wide; lp.height = high; miniLogo.setLayoutParams(lp); }
+        String name = cur.title == null ? "RADIO" : cur.title;
+        if (!name.contentEquals(miniName.getText())) {
+            miniName.setText(name);
+            int size = 34;
+            android.text.TextPaint p = new android.text.TextPaint(miniName.getPaint());
+            for (p.setTextSize(px(size)); size > 20 && p.measureText(name) > px(MINI_TEXT) - wide; p.setTextSize(px(size))) size--;
+            miniName.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px(size));
+        }
+        miniFreq.setText(cur.artist == null ? "" : cur.artist);
+        int color = stationColor(cur.art);
+        if (color == miniTint || miniGlow == null) return;
+        miniTint = color;
+        miniFreq.setTextColor(0xFF000000 | mix(color >> 16) << 16 | mix(color >> 8) << 8 | mix(color));
+        GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{shade(color, .72f), shade(color, .36f), color & 0x00FFFFFF});
+        GradientDrawable light = new GradientDrawable();   // behind the logo
+        light.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        light.setGradientCenter(.09f, .5f);
+        light.setGradientRadius(px(190));
+        light.setColors(new int[]{(color & 0x00FFFFFF) | 0xC0000000, color & 0x00FFFFFF});
+        miniGlow.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{base, light}));
+        ((ViewGroup) miniGlow).getChildAt(0).setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{color, color, color & 0x00FFFFFF}));
+    }
+
+    private Bitmap trimOf, trim;
+
+    /** The logo without its transparent margins, which are too much at the size of the bar. */
+    private Bitmap trimmed(Bitmap b) {
+        if (b == null || b == trimOf) return b == null ? null : trim;
+        trimOf = b;
+        int w = b.getWidth(), h = b.getHeight(), x0 = w, y0 = h, x1 = 0, y1 = 0;
+        int[] px = new int[w * h];
+        b.getPixels(px, 0, w, 0, 0, w, h);
+        for (int i = 0; i < px.length; i++) {
+            int c = px[i];
+            if (c >>> 24 < 40) continue;
+            x0 = Math.min(x0, i % w); x1 = Math.max(x1, i % w + 1); y0 = Math.min(y0, i / w); y1 = Math.max(y1, i / w + 1);
+        }
+        int m = w / 80;
+        x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(w, x1 + m); y1 = Math.min(h, y1 + m);
+        return trim = x1 > x0 && y1 > y0 ? Bitmap.createBitmap(b, x0, y0, x1 - x0, y1 - y0) : b;
+    }
+
+    /** One colour channel, two thirds of the way to white. */
+    private static int mix(int c) { return 255 - (255 - (c & 255)) / 3; }
 
     /** Buttons of the top-bar player act on the source actually playing. */
     private void miniMedia(int key) { media(key); }
@@ -1311,6 +1564,7 @@ public class MainActivity extends Activity {
 
     private void updateMini() {
         if (miniTitle == null) return;
+        showMiniRadio();
         String title = cur == null ? null : cur.title, artist = cur == null ? null : cur.artist;
         boolean playing = cur != null && cur.playing;
         Object[] src = source(cur == null ? mediaPackage() : cur.pkg);
@@ -1353,6 +1607,7 @@ public class MainActivity extends Activity {
         topInfo.setAlpha(Math.max(0, 1 - 2 * p));
         topInfo.setVisibility(p < 0.5f ? View.VISIBLE : View.INVISIBLE);
         mini.setAlpha(Math.max(0, 2 * p - 1));
+        miniGlow.setAlpha(mini.getAlpha());
         mini.setVisibility(p > 0.5f ? View.VISIBLE : View.INVISIBLE);
     }
 
@@ -1578,7 +1833,7 @@ public class MainActivity extends Activity {
         topTemp.setVisibility(hasT ? View.VISIBLE : View.GONE);
         topSep.setVisibility(hasT ? View.VISIBLE : View.GONE);
         // "Mercredi 23 Septembre" is too long at this size: short month, then short day too
-        float room = ((View) date.getParent().getParent().getParent()).getWidth() - px(24) - (hasT ? topTemp.getPaint().measureText(topTemp.getText().toString()) + px(33) : 0);
+        float room = ((View) date.getParent()).getWidth() - px(24);
         String s = capitals("EEEE d MMMM", now);
         if (room > 0 && date.getPaint().measureText(s) > room) s = capitals("EEEE d MMM", now);
         if (room > 0 && date.getPaint().measureText(s) > room) s = capitals("EEE d MMM", now);
@@ -1802,7 +2057,8 @@ public class MainActivity extends Activity {
         mediaHeadIcon.setImageResource((Integer) look[2]);
         mediaHeadIcon.setColorFilter((Integer) look[1]);
         Bitmap art = cur == null ? null : cur.art;
-        paintCover(art);
+        showRadio();
+        if (!radio()) paintCover(art);
         if (art != null) {
             mediaArt.clearColorFilter();
             mediaArt.setPadding(0, 0, 0, 0);

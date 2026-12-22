@@ -1,0 +1,275 @@
+# FM frequencies (hundredths of MHz) by transmitter site. Source: HACA, tables of 20 October 2023. latitude longitude station=freq,freq ...
+# aazanen
+35.26 -3.10 medi1=8960 mfm=9010
+# aday
+29.70 -9.00 idaa=9290 inter=9490 amazigh=10200 coran=9950
+# afourar
+32.21 -6.53 idaa=9250 inter=9530 amazigh=10350 coran=10560
+# agadir
+30.42 -9.60 medi1=10460 hit=9560 atlantic=9970 aswat=10040 mfm=9650 med=8930 medina=10600 azawan=9350 chada=10370 mars=9180 plus=9240 luxe=10240 u=9910 idaa=9100 inter=9420 amazigh=9750 coran=8790 r2m=9310 reg-agadir=10530
+# agdez
+30.45 -7.92 medi1=9700 mfm=8970 idaa=8870 inter=9100 amazigh=9500 coran=9900 r2m=9150
+# aghbalou n'k
+31.77 -5.32 reg-meknes=9920
+# ain beni mathar
+34.01 -2.03 hit=9200 med=10050 cap=9520
+# ain chair
+32.20 -2.52 reg-oujda=10420
+# ajdir
+34.74 -3.98 idaa=9520 inter=9840 amazigh=10060 coran=10480
+# akhfenir
+28.10 -12.05 medi1=10580 hit=9950
+# akka
+29.39 -8.26 medi1=9500 idaa=8900 inter=9630 amazigh=10330 coran=10150 r2m=9310
+# al hoceima
+35.25 -3.94 medi1=8850 hit=9080 aswat=9770 mfm=9860 med=9160 medina=10160 cap=10210 chada=10330 mars=9440 idaa=10570 inter=9210 amazigh=9530 coran=8900 r2m=9330 reg-hoceima=10440
+# alnif
+31.11 -5.17 idaa=8900 inter=9120 amazigh=9510 coran=9910 r2m=9310
+# amsittene
+31.16 -9.60 medi1=10520
+# anefgou
+32.29 -5.39 reg-meknes=9730
+# aoulouz
+30.67 -8.18 medi1=9620 mfm=9730 idaa=8840 inter=9460 amazigh=10060 coran=10530 r2m=9340
+# aourir
+30.49 -9.64 idaa=9010 inter=9610 amazigh=10720 coran=10140
+# asilah
+35.47 -6.03 hit=9710
+# assa
+28.61 -9.43 hit=9760 idaa=8850 inter=9520 amazigh=9120 coran=9870 reg-laayoune=10130 reg-dakhla=10370
+# azilal
+31.96 -6.57 mfm=8880
+# azrou
+33.43 -5.22 mfm=9090 idaa=9970 inter=10220 amazigh=10500 coran=10720
+# ben slimane
+33.62 -7.12 hit=9180 mfm=9050
+# beni mellal
+32.34 -6.35 medi1=10290 hit=9810 aswat=9400 mfm=8920 med=9080 medina=10510 chada=9470 mars=9160 idaa=8980 inter=9290 amazigh=9610 coran=9940 r2m=9350 reg-casablanca=10180
+# berrechid
+33.27 -7.59 hit=10530 mfm=10000
+# bir guendouz
+21.60 -16.47 hit=9840
+# bni gmil
+35.08 -4.39 idaa=9360 inter=10180 amazigh=10540 coran=9940 reg-hoceima=8910
+# bni tajit
+32.30 -3.47 idaa=8860 inter=9410 amazigh=10120 coran=10450
+# bouarfa
+32.53 -1.96 medi1=9720 hit=8980 aswat=8910 mfm=10650 med=9590 medina=10470 chada=10560 mars=9060 idaa=8800 inter=9760 amazigh=9430 coran=9110 r2m=9310 reg-oujda=10110
+# boudnib
+31.95 -3.60 medi1=10510 idaa=8840 inter=9070 amazigh=9510 coran=9910
+# boujdour
+26.13 -14.48 medi1=9700 hit=10200 mfm=8800 med=8890 azawan=10520 cap=10600 chada=10560 idaa=9850 inter=9200 amazigh=9520 coran=10240 r2m=9330 reg-laayoune=10470 reg-dakhla=10340
+# boukraa
+26.33 -12.85 medi1=9970 hit=9880 idaa=8880 inter=9190 amazigh=10210 coran=9640 reg-laayoune=10490
+# boumalne dades
+31.38 -5.99 medi1=9690 hit=10020 mfm=8950 med=10370 idaa=9060 inter=9480 amazigh=10180 coran=9860 r2m=9370
+# boumia
+32.72 -5.10 idaa=8810 inter=9570 amazigh=10300 coran=10710 reg-meknes=8990
+# bouznika
+33.79 -7.16 medi1=10720 hit=9180
+# bzou
+32.09 -7.05 idaa=9110 inter=9420 amazigh=9790 coran=10460
+# casablanca
+33.59 -7.61 medi1=8760,9960 hit=10030 atlantic=9250 aswat=10430 mfm=10600 med=8820 medina=10210 cap=10670 chada=10080 mars=9120 plus=9400 luxe=9920 u=8880 idaa=9600 inter=9000 amazigh=9530 coran=9860 r2m=9310 reg-casablanca=10310
+# chefchaouen
+35.17 -5.26 medi1=10210 hit=10070 mfm=9200 med=10590 idaa=8920 inter=9550 amazigh=10520 coran=9880 r2m=9310 reg-tanger=9120 reg-tetouan=10410
+# dakhla
+23.70 -15.93 medi1=9640 hit=9970 aswat=8970 mfm=9390 med=8870 medina=10310 azawan=10540 cap=10600 chada=8800 mars=9430 luxe=9090 u=9930 idaa=9350 inter=9180 amazigh=9500 coran=9830 r2m=9310 reg-laayoune=10490 reg-dakhla=8930
+# demnate
+31.73 -7.01 mfm=9190 idaa=8860 inter=9540 amazigh=9140 coran=9910 reg-casablanca=10730
+# el jadida
+33.26 -8.51 hit=9450,10050 medi1=9670 atlantic=9730 aswat=9510 mfm=10250 med=8930 medina=10130 cap=9270 chada=9620 mars=9150 luxe=9800 idaa=9040 inter=9560 amazigh=10350 coran=9940 r2m=9390 reg-casablanca=10180
+# el marsa
+27.10 -13.41 mfm=8990
+# el mesied
+28.02 -10.81 idaa=8810 inter=9360 amazigh=9610 coran=9820 reg-laayoune=10460 reg-dakhla=10670
+# el ouatia
+28.50 -11.33 medi1=8800 hit=9960
+# enjil
+33.23 -4.64 medi1=9700
+# erfoud
+31.44 -4.23 medi1=9700 hit=8870 mfm=10630 med=10540 azawan=10000 chada=10380 r2m=9300
+# errachidia
+31.93 -4.43 medi1=9600 hit=10410 aswat=10250 mfm=10290 med=10050 azawan=9210 chada=10560 idaa=9130 inter=9780 amazigh=9450 coran=8820 r2m=9350 reg-meknes=8970
+# essaouira
+31.51 -9.77 medi1=9460 hit=9610 atlantic=9680 aswat=9280 mfm=9990 med=8980 cap=10410 chada=9850 mars=8900 luxe=10200 idaa=9790 inter=9140 amazigh=10140 coran=8830 r2m=9330 reg-agadir=10320 reg-marrakech=9550
+# fes
+34.03 -5.00 medi1=10140 hit=9410 atlantic=9880 aswat=10390 mfm=10690 med=8830 medina=10040 cap=10090 chada=9140 mars=8940 plus=9680 u=9640 idaa=9470 inter=10280 amazigh=10740 coran=10510 r2m=9370 reg-fes=10650
+# figuig
+32.11 -1.23 medi1=9700 hit=9780 aswat=10190 mfm=8810 med=10640 medina=9660 cap=10550 chada=9130 mars=8880 idaa=9190 inter=9510 amazigh=9840 coran=10040 r2m=9310 reg-oujda=10590
+# fnidaq
+35.85 -5.36 hit=9550 medina=10270
+# foum zguid
+30.09 -6.87 hit=9950 mfm=10040 med=8990
+# ghafsai
+34.63 -4.91 hit=10090 mfm=9410 med=9090
+# goulmima
+31.69 -4.95 medi1=9680 hit=9750 mfm=10500 med=9100 chada=10320 idaa=8850 inter=9170 amazigh=10420 coran=9520 r2m=9320
+# guelmim
+28.99 -10.06 medi1=10100 hit=9850 atlantic=9600 aswat=9190 mfm=10030 med=10620 azawan=9090 chada=9430 plus=8810 idaa=9470 inter=9800 r2m=9310 reg-agadir=9020 reg-laayoune=9230
+# guergarate
+21.42 -16.96 medi1=9980 aswat=8880 mfm=8880
+# ifrane
+33.53 -5.11 medi1=9790 hit=9460 aswat=10360 mfm=9220 med=10410 medina=10320 mars=8810 idaa=9050 inter=9360 amazigh=9680 coran=10010 r2m=9740
+# imilchil
+32.15 -5.62 idaa=8810 inter=9060 amazigh=9420 coran=10410
+# imintanoute
+31.17 -8.85 medi1=8920 hit=9930 mfm=8800 idaa=9000 inter=9510 amazigh=9690 coran=8760 r2m=9350 reg-agadir=9390
+# kbab
+32.74 -5.52 idaa=9030 inter=9300 amazigh=9660 coran=10010
+# kelaat megouna
+31.25 -6.13 idaa=8870 inter=9140 amazigh=9510 coran=9910
+# kenitra
+34.26 -6.58 medi1=9770 hit=10760 aswat=10580 mfm=10160 med=9480 medina=9950 chada=9810 mars=8930 u=10660 idaa=9160 inter=8850 amazigh=10010 coran=9380 r2m=9330
+# khemisset
+33.82 -6.07 mfm=10300
+# khenifra
+32.93 -5.66 medi1=9760 hit=10120 aswat=10240 mfm=10520 med=10070 medina=9620 mars=9150 idaa=9240 inter=9430 amazigh=8930 coran=9890
+# khmis oulad ayad
+32.25 -6.80 idaa=9210 inter=9570 amazigh=9760 coran=10390
+# khouribga
+32.88 -6.91 medi1=10440 hit=10140 aswat=10660 mfm=9720 med=8940 medina=10070 chada=9230 mars=9390 plus=9270
+# krimda
+35.10 -6.08 reg-tanger=9350
+# ksar sghir
+35.84 -5.55 mfm=9680 idaa=9040 inter=9350 amazigh=9610 coran=10260
+# laayoune
+27.15 -13.20 medi1=10100 hit=9160 aswat=10460 mfm=10710 med=8940 medina=9610 azawan=9570 cap=10630 chada=9860 mars=9480 luxe=10250 u=9900 idaa=9750 inter=8790 amazigh=9100 coran=10510 r2m=9310 reg-dakhla=10300
+# larache
+35.19 -6.16 medi1=9130 hit=9670 mfm=10080 med=10400 cap=10440 chada=9450 idaa=8800 inter=9560 amazigh=9890 coran=10200 r2m=9310
+# marrakech
+31.63 -8.00 medi1=10530 hit=9440 atlantic=9050 aswat=10060 mfm=9770 med=8860 medina=10010 cap=10650 chada=9710 mars=9820 luxe=10120 u=10390 reg-marrakech=9170
+# massa
+30.01 -9.64 medi1=10680 hit=9490 idaa=9120 inter=9730 amazigh=10480 coran=10170
+# mdiq
+35.68 -5.33 mfm=9220 mars=9110 idaa=9340 inter=9590 amazigh=9960 coran=10390
+# meknes
+33.89 -5.55 medi1=10550 hit=9660 atlantic=9720 aswat=9990 med=10420 medina=9290 cap=10610 chada=9030 mars=9070 u=9550 idaa=8880 inter=9510 amazigh=10190 coran=9840 r2m=9330 reg-meknes=9250 reg-fes=9610
+# mhamid
+29.82 -5.72 hit=9980 aswat=9650 mfm=8970 med=9020 azawan=8890 idaa=8830 inter=9870 amazigh=10700 coran=10420 reg-agadir=10160
+# midelt
+32.69 -4.75 hit=9990,10270 medi1=9720 mfm=10060 med=9010 mars=9440
+# mireleft
+29.58 -10.04 hit=8790
+# missour
+33.05 -3.99 medi1=9730 hit=9810 aswat=8770 mfm=10440 med=9020 medina=10080 mars=9400 r2m=9310
+# mokrisset
+34.93 -5.35 reg-tanger=10130
+# moulay bouaza
+33.24 -6.20 idaa=8900 inter=9670 amazigh=10310 coran=10020
+# mrirt
+33.16 -5.57 mfm=10680 idaa=8860 inter=10040 amazigh=9200 coran=9520 reg-meknes=10560
+# msemrir
+31.70 -5.80 idaa=9760,10280 inter=10240,10520 amazigh=9110,10720 coran=9880,10680 reg-meknes=8930,10050
+# nador
+35.17 -2.93 medi1=9990 hit=9260 aswat=10430 mfm=10530 med=10630 medina=10140 cap=9070 chada=9570 mars=10070 idaa=8760 inter=9390 amazigh=9720 coran=9810 r2m=9190 reg-oujda=9510 reg-hoceima=8920
+# nkoub
+30.87 -5.87 idaa=9260 inter=9540 amazigh=10630 coran=10200
+# ouad laou
+35.45 -5.09 hit=9920 mfm=10620
+# oualidia
+32.73 -9.03 medi1=9220 hit=9590 mfm=10630 med=9770 idaa=8910 inter=9530 amazigh=9100 coran=10580 r2m=9410
+# ouaouizart
+32.16 -6.35 idaa=8830 inter=10230 amazigh=10000 coran=10710
+# ouarzazate
+30.92 -6.89 medi1=9990 hit=9200 aswat=9120 mfm=10560 med=8890 azawan=9840 chada=10340 mars=10480 luxe=10140 idaa=9030 inter=9340 amazigh=9660 coran=9880 r2m=9310 reg-marrakech=10090
+# ouazzane
+34.80 -5.58 hit=10480 mfm=9150 idaa=9010 inter=10380 amazigh=10150 coran=10770 r2m=9760
+# oujda
+34.68 -1.91 medi1=10290 hit=9850 aswat=10200 mfm=10100 med=9220 medina=8780 cap=9290 chada=10650 mars=9770 u=10030 idaa=8980 inter=9940 amazigh=9130 coran=9610 r2m=9350 reg-oujda=10400
+# oukaimeden
+31.21 -7.86 idaa=9490 inter=9880 amazigh=8970 coran=8820 r2m=9380
+# outat el haj
+33.34 -3.70 medi1=9670 mfm=10030 idaa=8900 inter=9160 amazigh=9430 coran=10310 r2m=9330
+# rabat
+34.01 -6.83 medi1=9750 hit=9980 atlantic=10690 aswat=9570 mfm=10050 med=9020 medina=9700 chada=10370 mars=9650 luxe=10540 u=9900 idaa=9100 inter=8790 amazigh=10460 coran=9420 r2m=9350
+# rich
+32.26 -4.50 medi1=10550 hit=9900 mfm=10090 idaa=8810 inter=9100 amazigh=9500 coran=9700 r2m=9300
+# rommani
+33.53 -6.61 medi1=9620 hit=9940 mfm=8910 idaa=8860 inter=9150 amazigh=9490 coran=9820
+# saaidia
+35.09 -2.23 medi1=9690 hit=9870 mfm=10590 r2m=9350
+# safi
+32.30 -9.24 medi1=9700 hit=9950 atlantic=9230 aswat=10360 mfm=10540 med=9030 cap=10160 chada=10450 mars=9480 luxe=10040 idaa=9090 inter=9740 amazigh=9410 coran=8780 r2m=9350 reg-marrakech=10700
+# sefrou
+33.83 -4.83 idaa=8760 inter=9540 amazigh=9940 coran=10340 reg-fes=10490
+# settat
+33.00 -7.62 hit=9890 atlantic=10640 aswat=10380 mfm=10290 med=9340 medina=9640 cap=10570 chada=9790 mars=9470 luxe=10240 idaa=9210 inter=8900 amazigh=9080 coran=9830 r2m=9290 reg-casablanca=10730
+# sidi ifni
+29.38 -10.17 medi1=9720 hit=9940 mfm=10000 azawan=8950 idaa=8880 inter=9500 amazigh=9880 coran=9130 r2m=9300 reg-agadir=10400
+# sidi slimane
+34.26 -5.93 hit=9220
+# skhour rhamna
+32.48 -7.92 medi1=9750 hit=9580 atlantic=9220 aswat=10220 mfm=10260 med=8800 chada=10370 mars=9910 luxe=10100 idaa=9260 inter=10150 amazigh=10620 coran=10440 reg-marrakech=10320
+# smara
+26.74 -11.67 medi1=9680 hit=9540 aswat=9350 mfm=9500 med=9180 azawan=10070 cap=10600 chada=10540 idaa=10030 inter=9600 amazigh=9040 coran=10230 r2m=9310 reg-laayoune=10370 reg-dakhla=9780
+# souk larbaa
+34.68 -5.99 medi1=10280 hit=9280 atlantic=10640 aswat=9930 med=10030 medina=9010 chada=10710 mars=9860 u=10110 idaa=10350 inter=9400 amazigh=8970 coran=9600 r2m=9790
+# tafraout
+29.72 -8.97 hit=8960 atlantic=9590 aswat=8850 mfm=9920 med=10270 azawan=9230 chada=9330 idaa=8910 inter=9550 amazigh=9100 coran=9880 r2m=9270
+# talatn yacoub
+31.00 -8.18 idaa=8980 inter=9200 amazigh=9830 coran=10250
+# taliouine
+30.53 -7.91 medi1=9220 hit=9850 mfm=9810 idaa=8860 inter=9510 amazigh=9110 coran=9910 r2m=9300
+# talsint
+32.54 -3.44 reg-oujda=9650
+# tamanar
+31.00 -9.68 hit=9780 mfm=9840 azawan=10440
+# tamri
+30.70 -9.83 idaa=9040 inter=9290 amazigh=10400 coran=9870 reg-agadir=10110
+# tan tan
+28.44 -11.10 medi1=9340 hit=9700 atlantic=9520 aswat=10340 mfm=9990 med=9170 azawan=10650 chada=10130 idaa=9030 inter=9400 amazigh=10200 coran=9210 r2m=9250 reg-laayoune=9770 reg-dakhla=10500
+# tanalt
+29.78 -9.17 idaa=9080 inter=9990 amazigh=10400 coran=10220
+# tanger
+35.77 -5.80 medi1=9530,10100 hit=9640 atlantic=10330 aswat=10230 mfm=8820,10470 med=8960 medina=9110 cap=10540 chada=9430 mars=9230 u=10690 idaa=8760 inter=9010 amazigh=9760 coran=10420 r2m=9330 reg-tanger=8870
+# tanger med
+35.88 -5.50 medi1=10140 hit=9140
+# taounate
+34.54 -4.64 medi1=10310 hit=10360 atlantic=9560 aswat=8790 mfm=10580 medina=9960 cap=9310 mars=9210 idaa=9610 inter=9050 amazigh=10720 coran=9270 reg-fes=8960
+# taourirt
+34.41 -2.90 medi1=9750 hit=9880 aswat=9150 mfm=8840 med=10510 medina=10340 chada=9480 mars=9420 idaa=9660 inter=9340 amazigh=9030 coran=10230 reg-oujda=10700
+# taouz
+30.91 -4.00 hit=10090 aswat=9740 mfm=8830 med=8780
+# tarfaya
+27.94 -12.93 medi1=9790 hit=9720 aswat=9590 mfm=9500 med=8960 azawan=10360 cap=10270 idaa=9020 inter=9180 amazigh=9550 coran=9840 r2m=9270 reg-laayoune=10000
+# targuist
+34.94 -4.32 medi1=9700 hit=10620 aswat=9620 mfm=10450 med=10080 medina=10260 cap=9580 mars=9270 idaa=8950 inter=9500 amazigh=9130 coran=9910
+# taroudant
+30.47 -8.88 medi1=9540 hit=9990 atlantic=10490 aswat=10130 mfm=8870 med=9780 azawan=9440 chada=8810 idaa=9220 inter=9500 amazigh=9120 coran=9870 reg-agadir=10700
+# tata
+29.74 -7.97 hit=9860 aswat=10490 mfm=9000 med=9780 azawan=9240 chada=9610 idaa=8820 inter=9130 amazigh=10130 coran=9900 r2m=9300 reg-laayoune=10370 reg-dakhla=10670
+# taza
+34.21 -4.01 medi1=9620 hit=9950 atlantic=10300 aswat=9580 mfm=10530 med=8860 medina=10170 chada=8990 mars=10710 idaa=9080 inter=10080 amazigh=10350 coran=10570 r2m=9350 reg-fes=10470
+# tazakka
+30.63 -7.87 idaa=9170 inter=9490 amazigh=9820 coran=9910
+# tazemmourt
+30.41 -8.83 r2m=9390
+# taznakht
+30.58 -7.20 idaa=8920 inter=9250 amazigh=10520 coran=9550 r2m=9310
+# tendrara
+33.05 -2.00 reg-oujda=9620
+# tetouan
+35.58 -5.37 medi1=10370 hit=9780 atlantic=8780 aswat=10590 mfm=10670 med=10110 medina=9300 cap=10450 chada=9250 mars=9170 idaa=8840,9060 inter=9020,10020 amazigh=9690,10510 coran=9370,10210 r2m=9390 reg-tetouan=9820,10160
+# tiguelmamine
+33.06 -5.48 idaa=9640 inter=9480 amazigh=8960 coran=9920
+# timguissin
+30.17 -7.17 idaa=8940 inter=9680 amazigh=10630 coran=10130
+# tinghir
+31.51 -5.53 medi1=9710 hit=9800 mfm=9950 med=8830 azawan=10150 idaa=8790 inter=9500 amazigh=9080 coran=9900 r2m=9390
+# tissint
+29.90 -7.32 idaa=9060 inter=9420 amazigh=10110 coran=9710
+# tizi ousli
+34.76 -3.80 reg-hoceima=9440
+# tiznit
+29.70 -9.73 medi1=9690 hit=9150 atlantic=10310 aswat=9060 mfm=10420 med=9370 azawan=10070 chada=10510 luxe=10150 idaa=8900 inter=9260 amazigh=9820 coran=10570
+# youssoufia
+32.25 -8.53 mfm=8880
+# zag
+28.02 -9.29 hit=9620 idaa=8880 inter=9070 amazigh=9480 coran=9950 reg-laayoune=10220 reg-dakhla=10490
+# zagora
+30.33 -5.84 medi1=9700 hit=9180 aswat=10470 mfm=9580 med=8800 azawan=10510 chada=10590 idaa=9430 inter=10050 amazigh=9110 coran=9900 r2m=9310
+# zaouiat sidi hamza
+32.44 -4.71 reg-meknes=9950
+# zaouiate cheikh
+32.65 -5.92 mfm=9100 idaa=9000 inter=9650 amazigh=10200 coran=9840 r2m=9430
