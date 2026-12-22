@@ -285,6 +285,7 @@ public class MainActivity extends Activity {
         // another app is opening (but on some units showing the map itself pauses this screen)
         if (!(nav.shown && SystemClock.elapsedRealtime() - navLaunchAt < 2000)) ui.postDelayed(hideSheets, 300);
         try { loc.removeUpdates(locListener); } catch (Exception ignored) { }
+        savePlace();
         ui.removeCallbacks(mediaTicker);
         saveReport();
     }
@@ -1101,7 +1102,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, px(28));
         lp.setMargins(-px(8), 0, -px(8), 0);
         t.addView(line, lp);
-        if (prefs.contains("heading")) showHeading(prefs.getFloat("heading", 0), false);
+        if (!Float.isNaN(heading) || prefs.contains("heading")) showHeading(Float.isNaN(heading) ? prefs.getFloat("heading", 0) : heading, false);
         return t;
     }
 
@@ -1115,8 +1116,11 @@ public class MainActivity extends Activity {
     private void showHeading(float deg, boolean animate) {
         if (compass == null) return;
         compass.setHeading(deg, animate);
-        compassText.setText(POINTS[Math.round(((deg % 360) + 360) % 360 / 45f) % 8] + " · " + Math.round(((deg % 360) + 360) % 360) + "°");
+        put(compassText, POINTS[Math.round(((deg % 360) + 360) % 360 / 45f) % 8] + " · " + Math.round(((deg % 360) + 360) % 360) + "°");
     }
+
+    /** The same text again would lay the screen out for nothing, at each position. */
+    private static void put(TextView v, String s) { if (!s.contentEquals(v.getText())) v.setText(s); }
 
     /** Dial drawn in code: ring, ticks every 10°, N/E/S/O letters turning with the heading, fixed marker on top. */
     static class CompassView extends View {
@@ -1126,6 +1130,7 @@ public class MainActivity extends Activity {
         private final android.graphics.Typeface face;
         CompassView(Context c, android.graphics.Typeface face) { super(c); this.face = face; }
         void setHeading(float deg, boolean animate) {
+            if (animate && Math.abs(((deg - heading) % 360 + 540) % 360 - 180) < 1) return;   // a position comes every second: same heading, nothing to redraw
             heading = deg;
             if (anim != null) anim.cancel();
             float from = shown, delta = ((deg - shown) % 360 + 540) % 360 - 180;   // shortest way round
@@ -2433,17 +2438,31 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------------- location, speed, weather
 
+    private float heading = Float.NaN;
+    private Location place;   // last position, written once a minute and when leaving the home screen
+    private long savedAt;
+
     private final LocationListener locListener = l -> {
         if (LocationManager.GPS_PROVIDER.equals(l.getProvider())) { lastFix = SystemClock.elapsedRealtime(); updateIndicators(); }
         // GPS course is only meaningful when moving: below ~5 km/h keep the last heading
         if (l.hasBearing() && l.hasSpeed() && l.getSpeed() > 1.4f) {
-            prefs.edit().putFloat("heading", l.getBearing()).apply();
-            showHeading(l.getBearing(), true);
+            heading = l.getBearing();
+            showHeading(heading, homePage == 0);   // hidden behind the car page: no animation
         }
-        if (altText != null && l.hasAltitude()) { altText.setText(Math.round(l.getAltitude()) + " m"); altText.setContentDescription("Altitude " + altText.getText()); }
-        prefs.edit().putFloat("w_lat", (float) l.getLatitude()).putFloat("w_lon", (float) l.getLongitude()).apply();
+        if (altText != null && l.hasAltitude()) { put(altText, Math.round(l.getAltitude()) + " m"); altText.setContentDescription("Altitude " + altText.getText()); }
+        place = l;
+        if (savedAt == 0 || SystemClock.elapsedRealtime() - savedAt > 60_000) savePlace();
         refreshWeather();
     };
+
+    private void savePlace() {
+        if (place == null) return;
+        SharedPreferences.Editor e = prefs.edit().putFloat("w_lat", (float) place.getLatitude()).putFloat("w_lon", (float) place.getLongitude());
+        if (!Float.isNaN(heading)) e.putFloat("heading", heading);
+        e.apply();
+        savedAt = SystemClock.elapsedRealtime();
+        place = null;
+    }
 
     private void startLocation() {
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {

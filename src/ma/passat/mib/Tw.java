@@ -80,9 +80,7 @@ final class Tw implements ServiceConnection {
     Tw(Context c, Listener l) { this.c = c; this.l = l; }
 
     void open() {
-        try {
-            bound = c.bindService(new Intent(XT + ".CommandService.Bind").setClassName(XT, XT + ".CommandService"), this, Context.BIND_AUTO_CREATE);
-        } catch (Exception e) { bound = false; }
+        link.run();
         IntentFilter f = new IntentFilter("com.tw.music.info");
         f.addAction("com.tw.launcher.music_progress_duration");
         f.addAction("com.unisound.intent.action.SEND_ID3_INFO");
@@ -90,6 +88,30 @@ final class Tw implements ServiceConnection {
         f.addAction("com.zjinnova.zlink.action.OUT_DARK_STOP");
         if (android.os.Build.VERSION.SDK_INT >= 33) c.registerReceiver(info, f, Context.RECEIVER_EXPORTED); else c.registerReceiver(info, f);
         openUtil();
+    }
+
+    private long wait = 5000;
+
+    /** Connects to the command service, and again with a fresh link when it is lost: the old one can stay dead for good. */
+    private final Runnable link = new Runnable() {
+        @Override public void run() {
+            if (closed || xt != null) return;
+            if (bound) try { c.unbindService(Tw.this); } catch (Exception ignored) { }
+            try {
+                bound = c.bindService(new Intent(XT + ".CommandService.Bind").setClassName(XT, XT + ".CommandService"), Tw.this, Context.BIND_AUTO_CREATE);
+            } catch (Exception e) { bound = false; }
+            ui.postDelayed(this, wait);
+            wait = Math.min(60_000, wait * 2);
+        }
+    };
+
+    /** dead: the link that failed; ignored when a newer one is already there. */
+    private void lost(IBinder dead) {
+        if (closed || dead != null && dead != xt) return;
+        xt = null;
+        wait = 5000;
+        ui.removeCallbacks(link);
+        ui.postDelayed(link, 1000);
     }
 
     void close() {
@@ -119,13 +141,16 @@ final class Tw implements ServiceConnection {
                 if (a != null) a.write(d);
                 b.transact(code, d, r, 0);
                 r.readException();
-            } catch (Exception ignored) {   // service gone: it reconnects by itself
+            } catch (android.os.DeadObjectException e) { ui.post(() -> lost(b));
+            } catch (Exception ignored) {
             } finally { d.recycle(); r.recycle(); }
         });
     }
 
     @Override public void onServiceConnected(ComponentName n, IBinder b) {
         xt = b;
+        wait = 5000;
+        ui.removeCallbacks(link);
         call(REGISTER, p -> p.writeStrongBinder(callback));
         Bundle ask = new Bundle();
         ask.putString("project", "system");
@@ -134,7 +159,8 @@ final class Tw implements ServiceConnection {
         call(GET_VOLUME);
     }
 
-    @Override public void onServiceDisconnected(ComponentName n) { xt = null; }
+    @Override public void onServiceDisconnected(ComponentName n) { lost(null); }
+    @Override public void onBindingDied(ComponentName n) { lost(null); }
 
     private final Binder callback = new Binder() {
         @Override protected boolean onTransact(int code, Parcel d, Parcel reply, int flags) throws android.os.RemoteException {
