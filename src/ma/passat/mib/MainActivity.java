@@ -402,6 +402,7 @@ public class MainActivity extends Activity {
     private android.graphics.drawable.Drawable ground(int y) { return new Duo(new android.graphics.drawable.ColorDrawable(nightColour()), new Sky(this, 0, y), false); }
 
     private void rebuild() {
+        if (isFinishing() || isDestroyed()) return;   // a copy being replaced (see onCreate) would empty the colour list of the new one
         removeSheets();
         Ui.init(this);
         accent = prefs.getInt("accent", 0xFF2ED0EE);
@@ -1073,32 +1074,39 @@ public class MainActivity extends Activity {
         return Apps.slot(this, "media");
     }
 
-    /** Compass tile, VW style: altitude under the title, rotating rose under a fixed marker, heading below. */
+    /** Compass tile: large rotating rose under a fixed marker; heading and altitude side by side below. */
     private View speedTile() {
         LinearLayout t = tileBox("speed");
         t.addView(tileHeader(text(this, "Boussole", 20, 0xFFD8DADD, false), "speed"));
-        LinearLayout alt = row(this);   // a mountain stands for the word "Altitude"
-        alt.setGravity(Gravity.CENTER);
-        alt.addView(icon(this, R.drawable.altitude, ACCENT, 22));
-        altText = text(this, altText == null ? "–" : altText.getText().toString(), 16, ACCENT, false);   // kept when the screen is rebuilt
-        altText.setTypeface(montserrat(600));
-        altText.setPadding(px(6), 0, 0, 0);
-        alt.addView(altText);
-        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-1, -2);
-        ap.topMargin = px(3);
-        t.addView(alt, ap);
         compass = new CompassView(this, montserrat(800));
         live(compass, o -> ((View) o).invalidate());
         LinearLayout.LayoutParams dial = new LinearLayout.LayoutParams(-1, 0, 1);
-        dial.setMargins(0, px(10), 0, px(9));   // the altitude and the heading must not touch the dial
+        dial.setMargins(0, px(7), 0, px(5));   // clear of the title and of the line below
         t.addView(compass, dial);
-        compassText = text(this, "– · –°", 23, INK, true);
-        compassText.setTypeface(montserrat(700));
-        compassText.setGravity(Gravity.CENTER_HORIZONTAL);
-        t.addView(compassText, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout line = row(this);   // two equal halves: the rule stays under the middle of the dial
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        compassText = text(this, "– · –°", 24, INK, true);
+        compassText.setTypeface(narrow());
+        compassText.setGravity(Gravity.CENTER);
+        line.addView(compassText, new LinearLayout.LayoutParams(0, -2, 1));
+        line.addView(separator(this));
+        LinearLayout alt = row(this);   // a mountain stands for the word "Altitude"
+        alt.setGravity(Gravity.CENTER_VERTICAL);   // against the rule: room for four figures
+        alt.addView(icon(this, R.drawable.altitude, ACCENT, 28));
+        altText = text(this, altText == null ? "–" : altText.getText().toString(), 24, ACCENT, true);   // kept when the screen is rebuilt
+        altText.setTypeface(narrow());
+        altText.setPadding(px(3), 0, 0, 0);
+        alt.addView(altText);
+        line.addView(alt, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, px(28));
+        lp.setMargins(-px(8), 0, -px(8), 0);
+        t.addView(line, lp);
         if (prefs.contains("heading")) showHeading(prefs.getFloat("heading", 0), false);
         return t;
     }
+
+    /** Face of the line at the bottom of the tiles: narrow and bold, not the one of the titles. */
+    private static android.graphics.Typeface narrow() { return android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD); }
 
     private CompassView compass;
     private TextView compassText, altText;
@@ -1107,7 +1115,7 @@ public class MainActivity extends Activity {
     private void showHeading(float deg, boolean animate) {
         if (compass == null) return;
         compass.setHeading(deg, animate);
-        compassText.setText(POINTS[Math.round(((deg % 360) + 360) % 360 / 45f) % 8] + "  ·  " + Math.round(((deg % 360) + 360) % 360) + "°");
+        compassText.setText(POINTS[Math.round(((deg % 360) + 360) % 360 / 45f) % 8] + " · " + Math.round(((deg % 360) + 360) % 360) + "°");
     }
 
     /** Dial drawn in code: ring, ticks every 10°, N/E/S/O letters turning with the heading, fixed marker on top. */
@@ -1145,7 +1153,7 @@ public class MainActivity extends Activity {
                 boolean major = a % 90 == 0, mid = a % 30 == 0;
                 p.setColor(col(major ? INK : mid ? TICK : TICK_SMALL));
                 p.setStrokeWidth(major ? r * 0.05f : r * 0.025f);
-                float in = r * (major ? 0.78f : mid ? 0.84f : 0.88f);
+                float in = r * (major ? 0.84f : mid ? 0.86f : 0.88f);
                 double rad = Math.toRadians(a);
                 c.drawLine(cx + (float) Math.sin(rad) * in, cy - (float) Math.cos(rad) * in,
                         cx + (float) Math.sin(rad) * r * 0.95f, cy - (float) Math.cos(rad) * r * 0.95f, p);
@@ -1153,19 +1161,20 @@ public class MainActivity extends Activity {
             p.setStyle(Paint.Style.FILL);
             p.setTextAlign(Paint.Align.CENTER);
             p.setTypeface(face);
-            p.setTextSize(r * 0.30f);
+            p.setTextSize(r * 0.21f);
             String[] l = {"N", "E", "S", "O"};
             for (int i = 0; i < 4; i++) {
                 double rad = Math.toRadians(i * 90);
-                float x = cx + (float) Math.sin(rad) * r * 0.55f, y = cy - (float) Math.cos(rad) * r * 0.55f + r * 0.105f;
+                float x = cx + (float) Math.sin(rad) * r * 0.67f, y = cy - (float) Math.cos(rad) * r * 0.67f + r * 0.075f;
                 p.setColor(col(i == 0 ? NORTH : INK));
                 c.save();
-                c.rotate(i * 90, x, y - r * 0.105f);   // letters face outward, like a real rose
+                c.rotate(i * 90, x, y - r * 0.075f);   // letters face outward, like a real rose
                 c.drawText(l[i], x, y, p);
                 c.restore();
             }
             c.restore();
-            // fixed marker at the top and a small centre hub
+            emblem(c, cx, cy, r * 0.33f);   // stays upright, the rose turns around it
+            // fixed marker at the top
             Path m = new Path();
             m.moveTo(cx, cy - r * 1.0f + r * 0.02f);
             m.lineTo(cx - r * 0.09f, cy - r * 0.80f);
@@ -1173,7 +1182,32 @@ public class MainActivity extends Activity {
             m.close();
             p.setColor(col(ACCENT));
             c.drawPath(m, p);
-            c.drawCircle(cx, cy, r * 0.05f, p);
+        }
+
+        private static final int[] CHROME = {0xFFFFFFFF, 0xFF9FB0BA, 0xFFF4F8FA, 0xFF7C8E99}, CHROME_DAY = {0xFF8496A1, 0xFF2B3A44, 0xFF7D8F9A, 0xFF1C2830};
+
+        /** Ring, V above, W below, in chrome; asked for by the owner of the car. */
+        private void emblem(Canvas c, float cx, float cy, float r) {
+            int[] chrome = new int[4];
+            for (int i = 0; i < 4; i++) chrome[i] = blend(CHROME[i], CHROME_DAY[i]);
+            p.setShader(new android.graphics.LinearGradient(cx, cy - r, cx, cy + r, chrome, null, android.graphics.Shader.TileMode.CLAMP));
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(r * .075f);
+            c.drawCircle(cx, cy, r * .9625f, p);
+            Path in = new Path();
+            in.addCircle(cx, cy, r * .95f, Path.Direction.CW);
+            c.save();
+            c.clipPath(in);
+            p.setStrokeWidth(r * .135f);
+            Path l = new Path();
+            l.moveTo(cx - r * .47f, cy - r * .95f); l.lineTo(cx, cy - r * .10f); l.lineTo(cx + r * .47f, cy - r * .95f);
+            l.moveTo(cx - r * .92f, cy - r * .50f); l.lineTo(cx - r * .42f, cy + r * .66f); l.lineTo(cx, cy + r * .13f);
+            l.lineTo(cx + r * .42f, cy + r * .66f); l.lineTo(cx + r * .92f, cy - r * .50f);
+            p.setStrokeJoin(Paint.Join.BEVEL);
+            c.drawPath(l, p);
+            c.restore();
+            p.setShader(null);
+            p.setStyle(Paint.Style.FILL);
         }
     }
 
@@ -1186,7 +1220,7 @@ public class MainActivity extends Activity {
         v.setTypeface(montserrat(700));
         v.setPadding(px(4), 0, 0, 0);
         c.addView(v);
-        parent.addView(c);
+        parent.addView(c, new LinearLayout.LayoutParams(-2, -2));
         return v;
     }
 
@@ -1194,8 +1228,8 @@ public class MainActivity extends Activity {
         LinearLayout t = tileBox("weather");
         weatherCity = text(this, "Météo", 20, 0xFFD8DADD, false);   // fixed title; the town is on the car page
         t.addView(tileHeader(weatherCity, "weather"));
-        LinearLayout mid = col(this);   // everything centred in the tile, both ways
-        mid.setGravity(Gravity.CENTER);
+        LinearLayout mid = col(this);   // spread over the whole height: the words end on the line of the compass heading
+        mid.setGravity(Gravity.CENTER_HORIZONTAL);
         LinearLayout r = row(this);
         r.setGravity(Gravity.CENTER);
         weatherIcon = icon(this, R.drawable.ms_partly_cloudy_day_f, SUN, 64);
@@ -1204,24 +1238,26 @@ public class MainActivity extends Activity {
         weatherTemp.setTypeface(montserrat(700));
         weatherTemp.setPadding(px(10), 0, 0, 0);
         r.addView(weatherTemp, new LinearLayout.LayoutParams(-2, -2));
-        mid.addView(r, new LinearLayout.LayoutParams(-2, -2));
-        LinearLayout range = row(this);
+        LinearLayout.LayoutParams now = new LinearLayout.LayoutParams(-2, -2);
+        now.topMargin = px(7);   // clear of the title
+        mid.addView(r, now);
+        mid.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
+        LinearLayout range = col(this);   // highest above lowest, arrows one under the other
         weatherHi = extreme(range, R.drawable.arrow_up_bold, HI);
-        range.addView(gap(this, 22));
+        range.addView(gap(this, 5));
         weatherLo = extreme(range, R.drawable.arrow_down_bold, LO);
         range.setVisibility(View.GONE);
         weatherRange = range;
-        LinearLayout.LayoutParams wr = new LinearLayout.LayoutParams(-2, -2);
-        wr.setMargins(0, px(11), 0, px(10));
-        mid.addView(range, wr);
-        weatherDesc = text(this, "En attente de position", 18, INK, false);
-        weatherDesc.setTypeface(montserrat(600));
+        mid.addView(range, new LinearLayout.LayoutParams(-2, -2));
+        mid.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
+        weatherDesc = text(this, "En attente de position", 22, INK, false);
+        weatherDesc.setTypeface(narrow());
         weatherDesc.setSingleLine(false);   // a single-line text is cut instead of shrinking
         weatherDesc.setMaxLines(1);
         weatherDesc.setEllipsize(null);
         weatherDesc.setGravity(Gravity.CENTER);
-        weatherDesc.setAutoSizeTextTypeUniformWithConfiguration(px(13), px(18), 1, android.util.TypedValue.COMPLEX_UNIT_PX);
-        mid.addView(weatherDesc, new LinearLayout.LayoutParams(-1, px(26)));
+        weatherDesc.setAutoSizeTextTypeUniformWithConfiguration(px(13), px(22), 1, android.util.TypedValue.COMPLEX_UNIT_PX);
+        mid.addView(weatherDesc, new LinearLayout.LayoutParams(-1, px(28)));
         t.addView(mid, new LinearLayout.LayoutParams(-1, 0, 1));
         return t;
     }
