@@ -2270,7 +2270,6 @@ public class MainActivity extends Activity {
         weatherIcon.setColorFilter(color);
         float lo = prefs.getFloat("w_min", Float.NaN), hi = prefs.getFloat("w_max", Float.NaN);
         weatherDesc.setText(d);
-        String at = prefs.contains("w_at") ? new SimpleDateFormat("HH:mm", Locale.FRANCE).format(new Date(prefs.getLong("w_at", 0))) : "";
         weatherCity.setText("Météo");
         weatherRange.setText(Float.isNaN(lo) ? "" : "↓ " + Math.round(lo) + "°    ↑ " + Math.round(hi) + "°");
         if (p2Temp != null) {
@@ -2280,7 +2279,8 @@ public class MainActivity extends Activity {
             p2Desc.setText(d);
             String city = prefs.getString("w_city", "");
             if (city.equals("Météo")) city = "";   // saved by 2.x when the town was unknown
-            p2City.setText(at + (at.isEmpty() || city.isEmpty() ? "" : " · ") + city);   // time first: a long town may be cut
+            p2City.setText(city);
+            p2City.setVisibility(city.isEmpty() ? View.GONE : View.VISIBLE);
             p2Hi.setText(Float.isNaN(hi) ? "–" : Math.round(hi) + "°");
             p2Lo.setText(Float.isNaN(lo) ? "–" : Math.round(lo) + "°");
             float wind = prefs.getFloat("w_wind", Float.NaN), hum = prefs.getFloat("w_hum", Float.NaN);
