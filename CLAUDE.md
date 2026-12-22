@@ -13,4 +13,6 @@
 - Le launcher d'origine (`com.dofun.variety`) est chiffré (360 Jiagu) : seuls manifeste et ressources se lisent.
 - `HomeService` = service d'accessibilité « VW Launcher ». Son raccourci Android affiche un bouton flottant : dire à l'utilisateur de laisser « Raccourci » désactivé.
 - Ne pas utiliser l'émulateur (trop lent, demande de l'utilisateur) : auto-tests + essai dans la voiture.
-- Avec la tuile GPS, Android impose sa barre système : `rebuild()` réserve toujours sa hauteur. Le zoom d'ouverture de la fenêtre vient de l'écran : il est masqué par `NavCover`.
+- `windowIsTranslucent` du thème est voulu : sinon Android arrête Waze dès que l'accueil passe devant, puis le relance avec un zoom.
+- L'utilisateur est en plein écran : ne jamais réserver de place fixe à la barre système, ne jamais mettre de fond noir ou de fausse carte à la place du GPS.
+- `HomeService.sees()` peut répondre faux à tort sur cet écran : ne s'en servir que quand il répond vrai.

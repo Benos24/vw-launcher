@@ -160,7 +160,7 @@ final class NavWindow {
     /** Is the nav window still in front? The accessibility service sees the real windows; else trust the activity order. */
     private boolean visible() {
         Boolean seen = HomeService.sees(pkg);
-        return seen != null ? seen : !a.topResumed;
+        return Boolean.TRUE.equals(seen) || !a.topResumed;   // some units leave free windows out of that list: "not seen" proves nothing
     }
 
     private void move(int id, Rect r, int mode) {

@@ -283,8 +283,7 @@ public class MainActivity extends Activity {
 
     private void applyImmersive() {
         View d = getWindow().getDecorView();
-        // Android forces its bar on as soon as an app window (the nav tile) is open: hiding it would only make it come and go over ours
-        d.setSystemUiVisibility(prefs.getBoolean("immersive", false) && !navWindowOn()
+        d.setSystemUiVisibility(prefs.getBoolean("immersive", false)
                 ? View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                 : 0);
@@ -292,10 +291,7 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------------- layout
 
-    private int systemBarHeight() {
-        int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
-        return id == 0 ? 0 : getResources().getDimensionPixelSize(id);
-    }
+    private Runnable barRoom = () -> { };
 
     private void rebuild() {
         Ui.init(this);
@@ -303,24 +299,25 @@ public class MainActivity extends Activity {
         vw = prefs.getBoolean("vw_icons", true);
         int[] bgs = {0xFF000000, 0xFF050B14, 0xFF111214};
         FrameLayout root = new FrameLayout(this);
-        int strip = navWindowOn() ? systemBarHeight() : 0, bar = strip > 0 ? 76 : 88;
-        root.setPadding(0, strip, 0, 0);
-        // The place of the system bar is always kept, whether Android has already moved us below it or not: no overlap, nothing jumps.
-        root.addOnLayoutChangeListener((v, l, t, rr, b, ol, ot, or, ob) -> {
-            int[] at = new int[2];
-            v.getLocationOnScreen(at);
-            int pad = Math.max(0, strip - at[1]);
-            if (pad != v.getPaddingTop()) v.post(() -> v.setPadding(0, pad, 0, 0));
+        // Full screen: nothing is reserved. Only while Android really keeps its bar on, the home screen makes room for it.
+        root.setOnApplyWindowInsetsListener((v, in) -> {
+            if (android.os.Build.VERSION.SDK_INT < 30 || !prefs.getBoolean("immersive", false)) return in;
+            int type = android.view.WindowInsets.Type.statusBars();
+            int top = in.isVisible(type) ? in.getInsets(type).top : 0;
+            v.removeCallbacks(barRoom);
+            barRoom = () -> { if (v.getPaddingTop() != top) v.setPadding(0, top, 0, 0); };
+            v.postDelayed(barRoom, top == 0 ? 0 : 1500);   // a bar that only passes by moves nothing
+            return in;
         });
         root.setBackgroundColor(bgs[Math.min(2, prefs.getInt("bg", 0))]);
         LinearLayout content = col(this);
-        content.addView(topBar(), new LinearLayout.LayoutParams(-1, px(bar)));   // taller: easier to hit while driving
+        content.addView(topBar(), new LinearLayout.LayoutParams(-1, px(88)));   // taller: easier to hit while driving
         FrameLayout middle = new FrameLayout(this);
         middle.setPadding(px(28), px(6), px(24), px(10));
         middle.addView(home(), new FrameLayout.LayoutParams(-1, -1));
         middle.addView(drawer(), new FrameLayout.LayoutParams(-1, -1));
         content.addView(middle, new LinearLayout.LayoutParams(-1, 0, 1));
-        content.addView(bottomBar(), new LinearLayout.LayoutParams(-1, px(bar)));
+        content.addView(bottomBar(), new LinearLayout.LayoutParams(-1, px(88)));
         root.addView(content);
         setContentView(root);
         updateClock();
@@ -721,7 +718,7 @@ public class MainActivity extends Activity {
         top.addView(widgetOr("speed", speedTile()), weight(1));
         right.addView(top, new LinearLayout.LayoutParams(-1, 0, 1));
         right.addView(gap(this, 14));
-        right.addView(widgetOr("media", mediaTile()), new LinearLayout.LayoutParams(-1, px(272)));
+        right.addView(widgetOr("media", mediaTile()), new LinearLayout.LayoutParams(-1, px(290)));
         r.addView(right, new LinearLayout.LayoutParams(0, -1, 1));
         return r;
     }
@@ -737,7 +734,7 @@ public class MainActivity extends Activity {
         if (navWindowOn()) {
             // Window mode: the nav app itself (live map) covers the whole tile. Full screen: its icon in the apps menu.
             FrameLayout area = new FrameLayout(this);
-            area.setBackgroundColor(0xFF1B2333);   // plain dark until the first picture of the real map
+            if (navPicture == null) navPicture = android.graphics.BitmapFactory.decodeFile(new java.io.File(getFilesDir(), "map.jpg").getPath());
             navShot = new ImageView(this);
             navShot.setScaleType(ImageView.ScaleType.FIT_XY);
             navShot.setImageBitmap(navPicture);
@@ -1003,7 +1000,7 @@ public class MainActivity extends Activity {
         mediaSource.setPadding(px(8), 0, 0, 0);
         head.addView(mediaSource, new LinearLayout.LayoutParams(-2, -2));
         t.addView(head);
-        t.addView(gap(this, 8));
+        t.addView(gap(this, 14));
         LinearLayout mid = row(this);
         mid.setGravity(Gravity.CENTER);   // cover + title block centred in the tile
         mediaArt = new ImageView(this);
@@ -1906,17 +1903,29 @@ public class MainActivity extends Activity {
     private Bitmap navPicture;
     private long navShotAt;
 
+    private long pictureSavedAt = -60_000;
+
+    /** Once a minute: the next start shows the map at once instead of an empty tile. */
+    private void savePicture(Bitmap b) {
+        if (SystemClock.elapsedRealtime() - pictureSavedAt < 60_000) return;
+        pictureSavedAt = SystemClock.elapsedRealtime();
+        new Thread(() -> {
+            try (java.io.FileOutputStream o = openFileOutput("map.jpg", MODE_PRIVATE)) { b.compress(Bitmap.CompressFormat.JPEG, 85, o); }
+            catch (Exception ignored) { }
+        }).start();
+    }
+
     /** Keeps the picture under the nav window fresh, so that hiding and showing the window cannot be noticed. */
     private void shootNav() {
         long now = SystemClock.elapsedRealtime();
         android.graphics.Rect r = nav.shown ? navRect() : null;
-        if (r == null || !r.equals(navPlaced) || cover.on() || touching || Ui.dialogOpen() || now - navLaunchAt < 2500 || now - navShotAt < 2500
-                || !Boolean.TRUE.equals(HomeService.sees(navPackage()))) return;
+        if (r == null || !r.equals(navPlaced) || cover.on() || touching || Ui.dialogOpen() || now - navLaunchAt < 2500 || now - navShotAt < 2500) return;
         navShotAt = now;
         HomeService.photo(r, b -> {
             // the screen may have changed while the picture was being taken
             if (!nav.shown || cover.on() || touching || Ui.dialogOpen() || !r.equals(navRect())) return;
             navPicture = b;
+            savePicture(b);
             if (navShot != null) navShot.setImageBitmap(b);
             navReady();
         });
@@ -1949,11 +1958,7 @@ public class MainActivity extends Activity {
         android.graphics.Rect r = navRect();
         if (r == null) return;
         if (userAsked) navPaused = false;
-        if (!Boolean.TRUE.equals(HomeService.sees(a.cn.getPackageName()))) {
-            View pager = (View) homePages[0].getParent();
-            cover.show(pager.getRootView(), pager, homePages);
-        }
-        cover.dropAfter(900);
+        cover.dropAfter(300);
         navPlaced.set(r);
         navLaunchAt = SystemClock.elapsedRealtime();
         nav.show(a.cn.getPackageName(), new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(a.cn)
