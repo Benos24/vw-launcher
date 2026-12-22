@@ -58,6 +58,7 @@ final class NavCover {
                     c.restore();
                 }
             };
+            v.setSystemUiVisibility(root.getSystemUiVisibility());   // the system bars stay as the home screen wants them
             WindowManager.LayoutParams lp = new WindowManager.LayoutParams(root.getWidth(), root.getHeight(), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                             | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED, PixelFormat.OPAQUE);

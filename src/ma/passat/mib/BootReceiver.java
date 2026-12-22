@@ -10,7 +10,7 @@ public class BootReceiver extends BroadcastReceiver {
         boolean updated = Intent.ACTION_MY_PACKAGE_REPLACED.equals(i.getAction());
         if (!updated && !Apps.prefs(c).getBoolean("boot_start", true)) return;
         open(c);
-        if (updated || BackService.running) return;   // the accessibility service watches for the stock launcher itself
+        if (updated || HomeService.running) return;   // the accessibility service watches for the stock launcher itself
         PendingResult keep = goAsync();
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> { open(c); keep.finish(); }, 7000);
     }

@@ -226,4 +226,12 @@ final class Apps {
         b.putInt("android.activity.windowingMode", windowingMode);
         return b;
     }
+
+    /** Same, without the opening zoom: the nav window must seem never to have left its tile. */
+    static android.os.Bundle still(Context c, int windowingMode, android.graphics.Rect bounds) {
+        android.os.Bundle b = options(windowingMode, bounds);
+        b.putAll(android.app.ActivityOptions.makeCustomAnimation(c, 0, 0).toBundle());
+        b.putInt("android.activity.windowingMode", windowingMode);
+        return b;
+    }
 }

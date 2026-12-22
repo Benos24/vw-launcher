@@ -24,8 +24,8 @@ import java.util.concurrent.Executors;
  * Topway head unit (TS10S): same three channels as the stock launcher and its Radio, Music and Bluetooth apps.
  * 1. com.tw.service.xt, the command service: volume, current source, radio / Bluetooth keys (raw binder calls, no AIDL).
  * 2. Broadcasts of com.tw.music and com.tw.bt: title, artist, file, position.
- * 3. android.tw.john.TWUtil (vendor class in the firmware): radio frequency, mute, headlights, battery voltage. Read only:
- *    the only thing written is "send me the current value" (code, 255).
+ * 3. android.tw.john.TWUtil (vendor class in the firmware): radio frequency, mute, headlights. It is
+ *    asked for current values (code, 255), and once told to give the sound back to the radio (keepPlaying).
  */
 final class Tw implements ServiceConnection {
     interface Listener { void onCar(); void onMedia(); }
@@ -43,7 +43,7 @@ final class Tw implements ServiceConnection {
         }
     }
 
-    static final int RADIO = 1, MUSIC = 3, BT = 8;
+    static final int APP = 0, RADIO = 1, MUSIC = 3, BT = 8;
     static final String PKG_RADIO = "com.tw.radio", PKG_MUSIC = "com.tw.music", PKG_BT = "com.tw.bt";
     private static final String XT = "com.tw.service.xt", CMD = "com.tw.service.xt.aidl.ITWCommandAidl",
             CB = "com.tw.service.xt.aidl.ITWCommandCallbackAidl";
@@ -51,7 +51,7 @@ final class Tw implements ServiceConnection {
     private static final int REGISTER = 1, UNREGISTER = 2, BAND = 18, BT_PLAY = 23, BT_PREV = 24, BT_NEXT = 25, MUSIC_PLAY = 33, MUSIC_PAUSE = 34,
             VOL_UP = 40, VOL_DOWN = 41, VOL_MUTE = 42, GET_VOLUME = 46, MEDIA_NEXT = 55, MEDIA_PREV = 56, EXTENDED = 67;
     // TWUtil messages
-    private static final int U_MUTE = 515, U_LIGHTS = 516, U_SOURCE = 769, U_RADIO = 1025, U_RDS = 1028, U_VOLTS = 1292;
+    private static final int U_MUTE = 515, U_LIGHTS = 516, U_SOURCE = 769, U_RADIO = 1025, U_RDS = 1028;
 
     private final Context c;
     private final Listener l;
@@ -65,7 +65,6 @@ final class Tw implements ServiceConnection {
     boolean bound;
 
     int volume = -1, lights = -1, source = -1;   // -1: not reported yet
-    float volts = -1;
     boolean muted;
     int band, freq;
     String station = "";
@@ -153,11 +152,44 @@ final class Tw implements ServiceConnection {
     }
 
     private void setSource(int s) {
+        if (s >= 128) s = APP;   // top bit: that source has just let go of the sound
         if (s == source) return;
+        if ((source == RADIO || source == MUSIC) && s <= APP) {
+            lost = source;
+            lostAt = SystemClock.elapsedRealtime();
+            if (lostAt - homeAt < 4000) keepPlaying();
+        }
         source = s;
         if (s == BT) askBtTitle();
         if (s == RADIO) { ask(U_RADIO); ask(U_RDS); }
         l.onMedia();
+    }
+
+    private int lost;             // radio or music cut last, and when
+    private long lostAt = -10_000, homeAt = -10_000;
+    private String kept = "–";
+
+    /** Back at the home screen. */
+    void home() {
+        homeAt = SystemClock.elapsedRealtime();
+        if (homeAt - lostAt < 4000) keepPlaying();
+    }
+
+    /**
+     * The Back button closes the stock radio or music app, which cuts the sound; the Home button does not.
+     * When the sound stops just as the home screen comes back, it is given back with the order the app itself uses.
+     */
+    private void keepPlaying() {
+        final int s = lost;
+        lostAt = -10_000;
+        ui.postDelayed(() -> {
+            if (source > APP || c.getSystemService(android.media.AudioManager.class).isMusicActive()) return;   // something else plays now
+            if (s == MUSIC) kept = "musique " + music("resume");
+            else if (util != null) try {
+                util.getClass().getMethod("write", int.class, int.class, int.class).invoke(util, 40465, 192, RADIO);
+                kept = "radio";
+            } catch (Throwable e) { kept = "radio refusée"; }
+        }, 600);
     }
 
     /** The Bluetooth app only sends titles after having been asked once. */
@@ -219,14 +251,13 @@ final class Tw implements ServiceConnection {
             Class<?> k = Class.forName("android.tw.john.TWUtil");
             p.edit().putBoolean("tw_opening", true).commit();
             Object u = k.getConstructor(int.class).newInstance(1);
-            int r = (Integer) k.getMethod("open", short[].class).invoke(u, (Object) new short[]{U_MUTE, U_LIGHTS, U_SOURCE, U_RADIO, U_RDS, U_VOLTS});
+            int r = (Integer) k.getMethod("open", short[].class).invoke(u, (Object) new short[]{U_MUTE, U_LIGHTS, U_SOURCE, U_RADIO, U_RDS});
             if (r == 0) {
                 k.getMethod("start").invoke(u);
                 k.getMethod("addHandler", String.class, Handler.class).invoke(u, "radio", utilHandler);
                 util = u;
                 utilState = "ouvert";
                 for (int q : new int[]{U_MUTE, U_LIGHTS, U_SOURCE, U_RADIO, U_RDS}) ask(q);
-                askVolts.run();
             } else {
                 utilState = "refusé (" + r + ")";
                 if (++utilTries < 6) ui.postDelayed(this::openUtil, 5000);   // not ready yet right after boot
@@ -234,10 +265,6 @@ final class Tw implements ServiceConnection {
         } catch (Throwable e) { utilState = "absent (" + (e.getCause() == null ? e : e.getCause()).getClass().getSimpleName() + ")"; }
         p.edit().putBoolean("tw_opening", false).apply();
     }
-
-    private final Runnable askVolts = new Runnable() {
-        @Override public void run() { ask(U_VOLTS); ui.postDelayed(this, 30_000); }
-    };
 
     private void ask(int code) {
         if (util == null) return;
@@ -251,14 +278,6 @@ final class Tw implements ServiceConnection {
         else if (what == U_RADIO && a1 == 1) { band = a2; l.onMedia(); }
         else if (what == U_RADIO && a1 == 2) { if (a2 != freq) station = ""; freq = a2; if (o instanceof String) station = ((String) o).trim(); l.onMedia(); }
         else if (what == U_RDS && o instanceof String) { station = ((String) o).trim(); l.onMedia(); }
-        else if (what == U_VOLTS && a1 == 0) { float v = volts(o); if (v > 0) { volts = v; l.onCar(); } }
-    }
-
-    /** Two bytes, hundredths of a volt; top bit set = no reading. Anything outside a 12 V system is a bad frame. */
-    static float volts(Object o) {
-        if (!(o instanceof byte[]) || ((byte[]) o).length < 2 || ((byte[]) o)[0] < 0) return -1;
-        float v = ((((byte[]) o)[0] & 0x7F) << 8 | ((byte[]) o)[1] & 0xFF) / 100f;
-        return v >= 6 && v <= 18 ? v : -1;
     }
 
     /** Unit: FM in hundredths of MHz, AM (band 2) in kHz. */
@@ -312,7 +331,7 @@ final class Tw implements ServiceConnection {
 
     /** Same intents as the Music app's own Android widget; they also work while it is closed. */
     boolean music(String action) {
-        try { return c.startService(new Intent("com.tw.music.action." + action).setClassName(PKG_MUSIC, PKG_MUSIC + ".MusicService")) != null; }
+        try { return c.startService(new Intent("com.tw.music.action." + action).putExtra("cmd", action).setClassName(PKG_MUSIC, PKG_MUSIC + ".MusicService")) != null; }
         catch (Exception e) { return false; }
     }
 
@@ -323,6 +342,6 @@ final class Tw implements ServiceConnection {
                 + "\nRadio : " + frequency(band, freq) + "  " + station
                 + "\nMusique : " + title + "  " + musicPos / 1000 + "/" + musicDur / 1000 + " s"
                 + "\nBluetooth : " + btTitle + "  lecture : " + btPlaying
-                + "\nBatterie : " + volts + " V  phares : " + lights;
+                + "\nSon gardé au retour : " + kept + "\nPhares : " + lights;
     }
 }

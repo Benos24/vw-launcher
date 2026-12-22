@@ -9,18 +9,18 @@ import android.view.accessibility.AccessibilityNodeInfo;
  * Back in a radio or music app goes Home instead, so the app (and its sound) keeps running, like Dudu.
  * Also lets a steering-wheel key open a chosen app instead of its usual action.
  */
-public class BackService extends AccessibilityService {
+public class HomeService extends AccessibilityService {
     /** Set by the settings screen: the next key pressed is reported here instead of acting. */
     static volatile java.util.function.IntConsumer learn;
     static volatile boolean running;
     /** Package of the last app window opened (the music tile follows the media app just opened). */
     static volatile String lastApp;
-    private static BackService me;
+    private static HomeService me;
     private int swallowUp = -1;
 
     /** Is a window of this app on screen right now? null when the service is off. */
     static Boolean sees(String pkg) {
-        BackService s = me;
+        HomeService s = me;
         if (s == null || pkg == null) return null;
         for (android.view.accessibility.AccessibilityWindowInfo w : s.getWindows()) {
             AccessibilityNodeInfo r = w.getRoot();
@@ -57,6 +57,42 @@ public class BackService extends AccessibilityService {
             }, ms);
         }
     };
+
+    /** Picture of one part of the screen, or nothing (service off, Android 10 or older, asked too often). Given back on the main thread. */
+    static void photo(android.graphics.Rect area, java.util.function.Consumer<android.graphics.Bitmap> done) {
+        HomeService s = me;
+        if (s == null || android.os.Build.VERSION.SDK_INT < 30) return;
+        try {
+            s.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, SHOTS, new TakeScreenshotCallback() {
+                @Override public void onSuccess(ScreenshotResult r) {
+                    try (android.hardware.HardwareBuffer b = r.getHardwareBuffer()) {
+                        android.graphics.Bitmap all = android.graphics.Bitmap.wrapHardwareBuffer(b, r.getColorSpace());
+                        android.graphics.Rect in = new android.graphics.Rect(0, 0, all.getWidth(), all.getHeight());
+                        if (!in.contains(area)) return;
+                        android.graphics.Bitmap soft = all.copy(android.graphics.Bitmap.Config.ARGB_8888, false);
+                        android.graphics.Bitmap part = android.graphics.Bitmap.createBitmap(soft, area.left, area.top, area.width(), area.height());
+                        new android.os.Handler(s.getMainLooper()).post(() -> done.accept(part));
+                    } catch (Exception | OutOfMemoryError ignored) { }   // the previous picture stays
+                }
+                @Override public void onFailure(int code) { }
+            });
+        } catch (Exception ignored) { }   // right not granted yet: the service must be switched off and on once
+    }
+
+    private static final java.util.concurrent.Executor SHOTS = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    /** Presses the "enlarge" button Android draws on the title strip of a free window. False when there is none. */
+    static boolean maximize(String pkg) {
+        HomeService s = me;
+        if (s == null) return false;
+        for (android.view.accessibility.AccessibilityWindowInfo w : s.getWindows()) {
+            AccessibilityNodeInfo r = w.getRoot();
+            if (r == null || !pkg.contentEquals(String.valueOf(r.getPackageName()))) continue;
+            for (AccessibilityNodeInfo b : r.findAccessibilityNodeInfosByViewId("android:id/maximize_window"))
+                if (b.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+        }
+        return false;
+    }
 
     static String swcSlot(int keyCode) { return "swc_" + keyCode; }
 

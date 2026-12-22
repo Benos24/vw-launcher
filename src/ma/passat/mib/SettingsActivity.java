@@ -180,8 +180,8 @@ public class SettingsActivity extends Activity {
                 v -> open(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")));
         String acc = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
         boolean back = acc != null && acc.contains(getPackageName() + "/");
-        item("6. Retour garde le son, touches du volant", back ? "Autorisé"
-                        : "Appuyez puis activez « VW Launcher – Retour garde le son »",
+        item("6. Fonctions de l'accueil", back ? "Autorisé : tuile GPS, démarrage, bouton Retour et touches du volant"
+                        : "Appuyez puis activez « VW Launcher » (laissez « Raccourci » désactivé)",
                 v -> open(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         boolean canInstall = getPackageManager().canRequestPackageInstalls();
         item("7. Mises à jour par Internet", canInstall ? "Autorisé : les mises à jour s'installent seules"
@@ -234,19 +234,19 @@ public class SettingsActivity extends Activity {
     }
 
     private void learnWheelKey() {
-        if (!BackService.running) {
-            toast(this, "Activez d'abord « Retour garde le son » (Autorisations, ligne 6)");
+        if (!HomeService.running) {
+            toast(this, "Activez d'abord « Fonctions de l'accueil » (Autorisations, ligne 6)");
             return;
         }
         AlertDialog d = new Ui.Dlg(this)
                 .setTitle("Touche du volant").setMessage("Appuyez maintenant sur la touche du volant à utiliser…")
-                .setNegativeButton("Annuler", (x, w) -> BackService.learn = null).create();
-        BackService.learn = code -> {
+                .setNegativeButton("Annuler", (x, w) -> HomeService.learn = null).create();
+        HomeService.learn = code -> {
             d.dismiss();
             if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_HOME) { toast(this, "Cette touche ne peut pas être réaffectée"); return; }
             pickApp(this, "Appli pour la touche " + KeyEvent.keyCodeToString(code).replace("KEYCODE_", ""), false, app -> {
                 if (app == null) return;
-                Apps.setSlot(this, BackService.swcSlot(code), app);
+                Apps.setSlot(this, HomeService.swcSlot(code), app);
                 build();
             });
         };

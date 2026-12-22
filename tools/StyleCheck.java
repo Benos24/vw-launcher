@@ -29,7 +29,7 @@ class VersionCheck {
 
 class BackCheck {
     public static void main(String[] a) throws Exception {
-        java.lang.reflect.Method m = Class.forName("ma.passat.mib.BackService").getDeclaredMethod("keepsPlaying", String.class, String.class);
+        java.lang.reflect.Method m = Class.forName("ma.passat.mib.HomeService").getDeclaredMethod("keepsPlaying", String.class, String.class);
         m.setAccessible(true);
         Object[][] cases = {{"com.syu.radio", null, true}, {"com.syu.music", null, true}, {"com.spotify.music", null, true},
                 {"com.syu.bt", null, true}, {"com.my.player", "com.my.player", true}, {"com.google.android.apps.maps", null, false},
@@ -41,7 +41,7 @@ class BackCheck {
 
 class BackTopwayCheck {
     public static void main(String[] a) throws Exception {
-        java.lang.reflect.Method m = Class.forName("ma.passat.mib.BackService").getDeclaredMethod("keepsPlaying", String.class, String.class);
+        java.lang.reflect.Method m = Class.forName("ma.passat.mib.HomeService").getDeclaredMethod("keepsPlaying", String.class, String.class);
         m.setAccessible(true);
         Object[][] cases = {{"com.tw.radio", true}, {"com.tw.media", true}, {"com.tw.bt", true}, {"com.tw.music", true},
                 {"com.waze", false}, {"com.google.android.apps.maps", false}, {"com.android.settings", false}};
@@ -67,14 +67,10 @@ class TopwayCheck {
         eq(call("Tw", "frequency", ii, 0, 10375), "103,75 MHz");
         eq(call("Tw", "frequency", ii, 2, 1530), "1530 kHz");
         eq(call("Tw", "frequency", ii, 0, 0), "Radio");
-        Class<?>[] o = {Object.class};
-        eq(call("Tw", "volts", o, (Object) new byte[]{0x05, (byte) 0x3C}), 13.4f);
-        eq(call("Tw", "volts", o, (Object) new byte[]{(byte) 0x85, 0x3C}), -1f);   // no reading
-        eq(call("Tw", "volts", o, "x"), -1f);
         Class<?>[] ss = {String.class, String.class};
-        eq(call("BackService", "stockHome", ss, "com.dofun.variety", "com.dofun.overseasvariety.Launcher"), true);
-        eq(call("BackService", "stockHome", ss, "com.dofun.variety", "com.dofun.variety.online.DomesticOnlineActivity"), false);
-        eq(call("BackService", "stockHome", ss, "ma.passat.mib", "x.Launcher"), false);
+        eq(call("HomeService", "stockHome", ss, "com.dofun.variety", "com.dofun.overseasvariety.Launcher"), true);
+        eq(call("HomeService", "stockHome", ss, "com.dofun.variety", "com.dofun.variety.online.DomesticOnlineActivity"), false);
+        eq(call("HomeService", "stockHome", ss, "ma.passat.mib", "x.Launcher"), false);
         System.out.println("Topway OK");
     }
 }

@@ -8,6 +8,8 @@
 - Signature : `release.keystore` n'est PAS dans le dépôt ; l'utilisateur en garde une copie. Sans la même clé, les mises à jour sont refusées par Android.
 - Publication : bump `versionCode`/`versionName`, build, `releases/VW-Launcher-X.Y.apk`, `update.json`, push sur `main`.
 - Auto-tests : `tools/StyleCheck.java` (icônes par nom d'appli, comparaison de versions).
-- Écran = plateforme **Topway** (`com.tw.*`), pas FYT. `Tw.java` : service `com.tw.service.xt` (volume, source, touches radio/BT), diffusions `com.tw.music` / `com.tw.bt`, `TWUtil` en lecture seule (fréquence, muet, phares, tension).
-- `NavWindow.java` : fenêtre libre + `moveTaskToFront(numéro, dimensions)` ; le numéro de tâche est déduit en encadrant l'ouverture de deux tâches vides (`NavMark`). Android 13 ignore « plein écran » sur une fenêtre déjà ouverte : ne pas revenir à `startActivity`.
+- Écran = plateforme **Topway** (`com.tw.*`), pas FYT. `Tw.java` : service `com.tw.service.xt` (volume, source, touches radio/BT), diffusions `com.tw.music` / `com.tw.bt`, `TWUtil` (fréquence, muet, phares ; seule écriture : rendre le son à la radio, `keepPlaying`).
+- `NavWindow.java` : fenêtre libre + `moveTaskToFront(numéro, dimensions)` ; le numéro de tâche est déduit en encadrant l'ouverture de deux tâches vides (`NavMark`). Android 13 ignore « plein écran » sur une fenêtre déjà ouverte : ne pas revenir à `startActivity`. `holdNav()` : à appeler dès qu'une appli s'ouvre, sinon la fermeture du menu remet la carte dans la tuile.
 - Le launcher d'origine (`com.dofun.variety`) est chiffré (360 Jiagu) : seuls manifeste et ressources se lisent.
+- `HomeService` = service d'accessibilité « VW Launcher ». Son raccourci Android affiche un bouton flottant : dire à l'utilisateur de laisser « Raccourci » désactivé.
+- Ne pas utiliser l'émulateur (trop lent, demande de l'utilisateur) : auto-tests + essai dans la voiture.

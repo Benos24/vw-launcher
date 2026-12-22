@@ -1,5 +1,5 @@
 {
-  "version": "2.3",
-  "apk": "releases/VW-Launcher-2.3.apk",
-  "notes": "• Démarrage : l'ancien launcher est remplacé tout seul\n• Barre du bas : boutons et icônes plus grands, bouton central au milieu de l'écran\n• Balayage entre les pages refait, la carte ne gêne plus l'animation\n• Tuile GPS : la carte prend toute la tuile\n• Navigation : la carte passe vraiment derrière le menu, la page voiture et les autres applis, puis revient dans la tuile\n• « Plein écran » agrandit Waze ou Maps sans relancer le trajet\n• Les menus d'appui long passent au-dessus de la carte\n• Radio, Musique et Bluetooth de l'écran : titre, fréquence, progression, pochette et boutons par les commandes d'origine\n• Volume, tension de la batterie et phares : commandes d'origine de ton écran\n• Appui long sur la tuile Musique : passer à la Radio, la Musique ou le Bluetooth, changer de bande FM/AM\n• Réglages → Système → Rapport de diagnostic"
+  "version": "2.6",
+  "apk": "releases/VW-Launcher-2.6.apk",
+  "notes": "• À refaire une fois : Réglages → Autorisations → 6. Fonctions de l'accueil, activer « VW Launcher » et laisser « Raccourci » désactivé (enlève le petit bouton au bord de l'écran)\n• Bouton Retour : la radio et la musique continuent\n• Tuile GPS : plus de fausse carte ni de zoom quand on change de page ou ferme le menu, ta vraie carte reste affichée\n• Waze ou Maps s'ouvre bien en plein écran depuis le menu ou un raccourci, et revient dans la tuile à l'accueil\n• Lecture / pause : le bouton change tout de suite\n• Barres du haut et du bas à la même hauteur, boutons du haut plus grands\n• Tension de la batterie retirée\n• Internet : icône Wi-Fi ou réseau en couleur quand c'est connecté, barrée sinon"
 }

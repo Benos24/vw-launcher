@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="ma.passat.mib"
-    android:versionCode="34"
-    android:versionName="2.3">
+    android:versionCode="37"
+    android:versionName="2.6">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.BIND_APPWIDGET" />
@@ -56,14 +56,14 @@
         <activity android:name=".NavMark" android:exported="false" android:theme="@android:style/Theme.NoDisplay" />
 
         <service
-            android:name=".BackService"
+            android:name=".HomeService"
             android:exported="true"
-            android:label="VW Launcher – Retour garde le son"
+            android:label="VW Launcher"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
             </intent-filter>
-            <meta-data android:name="android.accessibilityservice" android:resource="@xml/back_service" />
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/home_service" />
         </service>
         <service
             android:name=".MediaListener"

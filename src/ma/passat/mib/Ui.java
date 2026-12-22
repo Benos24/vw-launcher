@@ -218,6 +218,8 @@ final class Ui {
 
     private static final java.util.Set<android.app.Dialog> OPEN = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
 
+    static boolean dialogOpen() { for (android.app.Dialog d : OPEN) if (d.isShowing()) return true; return false; }
+
     static void closeDialogs() { for (android.app.Dialog d : new java.util.ArrayList<>(OPEN)) if (d.isShowing()) d.dismiss(); OPEN.clear(); }
 
     /** Dialog of the home screen: drawn above the nav window when Android allows it ("over other apps"). */

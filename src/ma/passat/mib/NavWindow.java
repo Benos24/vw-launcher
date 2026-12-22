@@ -47,6 +47,10 @@ final class NavWindow {
         prefs.edit().putString("nav_task_pkg", pkg).putInt("nav_task_boot", boot()).putInt("nav_task", id).apply();
     }
 
+    private int forgotten = -1;
+
+    private void forget() { forgotten = task; remember(-1); }
+
     boolean known(String p) { use(p); return task >= 0; }
 
     private void later(long ms, Runnable r) {
@@ -65,9 +69,9 @@ final class NavWindow {
         move(task, r, Apps.WINDOWING_FREEFORM);
         later(250, () -> {
             move(task, r, Apps.WINDOWING_FREEFORM);   // coming back from full screen, the first order only changes the mode
-            later(500, () -> {
+            later(1200, () -> {
                 if (!a.topResumed || visible()) return;
-                remember(-1);                          // closed since: that number no longer exists
+                forget();                              // closed since: that number no longer exists
                 open(intent, r);
             });
         });
@@ -76,13 +80,19 @@ final class NavWindow {
     private void open(Intent intent, Rect r) {
         last = "ouvrir " + r.toShortString();
         int before = task < 0 ? mark() : -1;
-        a.startNav(intent, Apps.options(Apps.WINDOWING_FREEFORM, r));
+        a.startNav(intent, Apps.still(a, Apps.WINDOWING_FREEFORM, r));
         if (task >= 0) { later(250, () -> move(task, r, Apps.WINDOWING_FREEFORM)); return; }
         int id = between(before, mark());
         if (id >= 0) { remember(id); return; }
         later(1500, () -> {   // slow start: look again
             int late = between(before, mark());
-            if (late >= 0) remember(late); else last = "déjà ouvert avant : numéro inconnu";
+            if (late >= 0) { remember(late); return; }
+            last = "déjà ouvert avant : numéro inconnu";
+            if (forgotten < 0) return;
+            remember(forgotten);        // no new task was born: the app was still running under its old number
+            forgotten = -1;
+            move(task, r, Apps.WINDOWING_FREEFORM);
+            later(250, () -> move(task, r, Apps.WINDOWING_FREEFORM));
         });
     }
 
@@ -120,29 +130,41 @@ final class NavWindow {
         if (sticky() && task >= 0) move(task, screen(), Apps.WINDOWING_FULLSCREEN);
     }
 
-    /** Same task, same route, whole screen. False when the number is unknown (the caller opens it the ordinary way). */
+    /**
+     * Same task, same route, whole screen. A window as large as the screen if the unit refuses the real full screen.
+     * False when the number is unknown and there is no window to enlarge (the caller opens it the ordinary way).
+     */
     boolean full(String p) {
         use(p);
-        if (task < 0) return false;
+        if (task < 0 && !(shown && HomeService.maximize(p))) return false;
         order++;
         shown = false;
+        a.holdNav();
         last = "plein écran";
+        if (task < 0) return true;
         move(task, screen(), Apps.WINDOWING_FULLSCREEN);
-        later(250, () -> {
-            if (!a.stopped) move(task, screen(), Apps.WINDOWING_FULLSCREEN);
-            later(600, () -> { if (!a.stopped && a.topResumed) { remember(-1); a.openNavPlain(); } });
+        // paused, not stopped: Android reports "stopped" up to 10 s late, and a second order would then shrink the map again
+        later(400, () -> {
+            if (a.paused) return;
+            move(task, screen(), Apps.WINDOWING_FULLSCREEN);
+            later(2000, () -> {
+                if (a.paused) return;
+                if (a.topResumed) { forget(); a.openNavPlain(); return; }   // that number no longer exists
+                last = "plein écran : fenêtre de la taille de l'écran";
+                move(task, screen(), Apps.WINDOWING_FREEFORM);
+            });
         });
         return true;
     }
 
     /** Is the nav window still in front? The accessibility service sees the real windows; else trust the activity order. */
     private boolean visible() {
-        Boolean seen = BackService.sees(pkg);
+        Boolean seen = HomeService.sees(pkg);
         return seen != null ? seen : !a.topResumed;
     }
 
     private void move(int id, Rect r, int mode) {
-        try { am.moveTaskToFront(id, 0, Apps.options(mode, r)); } catch (Exception e) { last += " / " + e.getClass().getSimpleName(); }
+        try { am.moveTaskToFront(id, 0, Apps.still(a, mode, r)); } catch (Exception e) { last += " / " + e.getClass().getSimpleName(); }
     }
 
     private Rect screen() {
@@ -167,6 +189,6 @@ final class NavWindow {
     String report() {
         return "Appli : " + pkg + "  numéro : " + task + "  affichée : " + shown
                 + "\nDernier ordre : " + last
-                + "\nReste devant tout : " + sticky() + "  vue par l'accessibilité : " + (pkg == null ? null : BackService.sees(pkg));
+                + "\nReste devant tout : " + sticky() + "  vue par l'accessibilité : " + (pkg == null ? null : HomeService.sees(pkg));
     }
 }
