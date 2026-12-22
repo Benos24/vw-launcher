@@ -331,10 +331,12 @@ public class MainActivity extends Activity {
 
     private void applyImmersive() {
         View d = getWindow().getDecorView();
+        getWindow().setNavigationBarColor(0);   // a forced bottom bar lies over our icons: no black strip behind it
+        if (android.os.Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(false);
         // Asking to hide a bar that Android forces makes it shrink the whole home screen each time: with our own bar on top, do not ask.
-        int hideBar = barSheet != null ? 0 : View.SYSTEM_UI_FLAG_FULLSCREEN;
+        int hideBar = barSheet != null ? 0 : View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION;
         d.setSystemUiVisibility(prefs.getBoolean("immersive", false)
-                ? View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | hideBar | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                ? View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | hideBar
                 | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                 : 0);
     }
@@ -482,21 +484,28 @@ public class MainActivity extends Activity {
         gpsIcon = icon(this, R.drawable.ms_location_on, DIM, 24);
         gpsIcon.setContentDescription("Position GPS");
         r.addView(gpsIcon);
+        View infoSep = separator(this);
+        ((LinearLayout.LayoutParams) infoSep.getLayoutParams()).setMargins(px(16), 0, 0, 0);
+        r.addView(infoSep);
         LinearLayout c = col(this);
         c.setGravity(Gravity.CENTER_HORIZONTAL);
         LinearLayout td = row(this);                       // "12°C | Jeudi 17 Décembre", same divider as the app buttons
-        topTemp = text(this, "", 21, WHITE, true);
+        topTemp = text(this, "", 28, WHITE, true);   // same font as the clock, a little smaller
+        topTemp.setTypeface(montserrat(700));
         td.addView(topTemp, new LinearLayout.LayoutParams(-2, -2));
         topSep = separator(this);
         LinearLayout.LayoutParams sl = (LinearLayout.LayoutParams) topSep.getLayoutParams();
         sl.setMargins(px(16), 0, px(16), 0);   // same breathing room as between the clock and its icons
         td.addView(topSep, sl);
-        date = text(this, "", 21, WHITE, true);
+        date = text(this, "", 28, WHITE, true);
+        date.setTypeface(montserrat(700));
+        date.setSingleLine(true);
         td.addView(date, new LinearLayout.LayoutParams(-2, -2));   // wrap: re-measured every time the text changes
         c.addView(td, new LinearLayout.LayoutParams(-2, -2));
         FrameLayout centre = new FrameLayout(this);
         centre.addView(c, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         r.addView(centre, new LinearLayout.LayoutParams(0, -1, 1));   // takes all the free space: content centred in it
+        centre.addOnLayoutChangeListener((v, l, t, rt, b, ol, ot, or, ob) -> { if (rt - l != or - ol) v.post(this::updateClock); });   // the date is shortened to fit
         topInfo = r;
         FrameLayout left = new FrameLayout(this);
         left.addView(r, new FrameLayout.LayoutParams(-1, -1));
@@ -737,11 +746,11 @@ public class MainActivity extends Activity {
             carBox.addView(tt, new LinearLayout.LayoutParams(-1, px(66)));
         }
         LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(-1, -2);
-        ip.topMargin = withTitle ? px(46) : 0;
+        ip.topMargin = withTitle ? px(76) : 0;
         carBox.addView(car, ip);
-        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(px(660), -2, Gravity.END | Gravity.CENTER_VERTICAL);
-        cp.topMargin = withTitle ? px(10) : px(110);
-        cp.rightMargin = px(56);
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(px(745), -2, Gravity.END | Gravity.CENTER_VERTICAL);
+        cp.topMargin = withTitle ? px(-5) : px(110);
+        cp.rightMargin = px(22);
         f.addView(carBox, cp);
         LinearLayout c = col(this);
         c.setGravity(Gravity.CENTER_VERTICAL);
@@ -752,10 +761,9 @@ public class MainActivity extends Activity {
         bigClock.setIncludeFontPadding(false);
         c.addView(bigClock);
         bigDate = text(this, "", 26, 0xFFD8DADD, false);
-        bigDate.setMaxLines(1);
-        // long dates ("Mercredi 30 septembre") shrink instead of running into the car
-        bigDate.setAutoSizeTextTypeUniformWithConfiguration(px(18), px(26), 1, android.util.TypedValue.COMPLEX_UNIT_PX);
-        c.addView(bigDate, new LinearLayout.LayoutParams(px(440), px(36)));
+        bigDate.setTypeface(montserrat(600));
+        bigDate.setSingleLine(true);   // updateClock makes it as wide as the clock
+        c.addView(bigDate);
         View rule = new View(this);
         rule.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{accent, accent & 0x00FFFFFF}));
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(px(380), px(1.5f));
@@ -763,29 +771,36 @@ public class MainActivity extends Activity {
         c.addView(rule, rp);
         LinearLayout w = row(this);
         w.setGravity(Gravity.CENTER_VERTICAL);
-        p2Icon = icon(this, R.drawable.ms_sunny_f, 0xFFFFC23D, 50);
+        p2Icon = icon(this, R.drawable.ms_sunny_f, 0xFFFFC23D, 54);
         w.addView(p2Icon);
-        p2Temp = text(this, "–", 52, WHITE, true);
+        p2Temp = text(this, "–", 56, WHITE, true);
         p2Temp.setPadding(px(10), 0, px(14), 0);
         w.addView(p2Temp);
         LinearLayout wd = col(this);
-        p2Desc = text(this, "", 19, WHITE, false);
-        p2Desc.setAutoSizeTextTypeUniformWithConfiguration(px(14), px(19), 1, android.util.TypedValue.COMPLEX_UNIT_PX);
-        p2City = text(this, "", 16, GREY, false);
-        wd.addView(p2Desc, new LinearLayout.LayoutParams(-1, px(27)));
+        p2Desc = text(this, "", 22, WHITE, false);
+        p2Desc.setSingleLine(false);   // a single-line text is cut instead of shrinking
+        p2Desc.setMaxLines(1);
+        p2Desc.setEllipsize(null);
+        p2Desc.setAutoSizeTextTypeUniformWithConfiguration(px(14), px(22), 1, android.util.TypedValue.COMPLEX_UNIT_PX);
+        p2City = text(this, "", 18, GREY, false);
+        wd.addView(p2Desc, new LinearLayout.LayoutParams(-1, px(30)));
         wd.addView(p2City);
         w.addView(wd, new LinearLayout.LayoutParams(0, -2, 1));
         c.addView(w, new LinearLayout.LayoutParams(px(380), -2));   // as wide as the line above, never into the car
         LinearLayout st = row(this);
         st.setGravity(Gravity.CENTER_VERTICAL);
-        st.setPadding(0, px(6), 0, 0);
+        st.setPadding(0, px(14), 0, 0);
         p2Hi = stat(st, R.drawable.ms_arrow_upward_f, 0xFFFF8A1E);
+        st.addView(new View(this), weight(1));   // spread out to end under the clock and the date
         p2Lo = stat(st, R.drawable.ms_arrow_downward_f, 0xFF5BC8E8);
+        st.addView(new View(this), weight(1));
         statSep(st);
         p2Wind = stat(st, R.drawable.ms_air_f, 0xFF5BC8E8);
+        st.addView(new View(this), weight(1));
         statSep(st);
         p2Hum = stat(st, R.drawable.ms_humidity_percentage_f, 0xFF5BC8E8);
-        c.addView(st);
+        p2Hum.setPadding(px(4), 0, 0, 0);
+        c.addView(st, new LinearLayout.LayoutParams(px(380), -2));
         f.addView(c, new FrameLayout.LayoutParams(px(560), -1, Gravity.START));
         // only the weather lines open the weather app; the car, the clock and empty space do nothing
         View.OnClickListener openWeather = v -> { if (!open(Apps.slot(this, "weather"))) chooseFor("weather"); };
@@ -797,8 +812,8 @@ public class MainActivity extends Activity {
     }
 
     private TextView stat(LinearLayout parent, int icon, int color) {
-        parent.addView(icon(this, icon, color, 18));
-        TextView t = text(this, "–", 17, 0xFFD8DADD, false);
+        parent.addView(icon(this, icon, color, 21));
+        TextView t = text(this, "–", 20, 0xFFD8DADD, false);
         t.setPadding(px(4), 0, px(9), 0);
         parent.addView(t);
         return t;
@@ -983,7 +998,9 @@ public class MainActivity extends Activity {
         LinearLayout t = tileBox("speed");
         t.addView(tileHeader(text(this, "Boussole", 20, 0xFFD8DADD, false), "speed"));
         compass = new CompassView(this, accent);
-        t.addView(compass, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout.LayoutParams dial = new LinearLayout.LayoutParams(-1, 0, 1);
+        dial.setMargins(0, px(10), 0, px(8));   // the title and the heading must not touch the dial
+        t.addView(compass, dial);
         compassText = text(this, "– · –°", 22, WHITE, true);
         compassText.setGravity(Gravity.CENTER_HORIZONTAL);
         t.addView(compassText, new LinearLayout.LayoutParams(-1, -2));
@@ -1248,9 +1265,11 @@ public class MainActivity extends Activity {
             m.addView(miniIcon, lp(64, 64));
         }
         LinearLayout tx = col(this);
-        tx.setPadding(px(16), 0, px(8), 0);
+        tx.setPadding(px(29), 0, 0, 0);   // the buttons have empty room around their icon: centred for the eye
+        tx.setGravity(Gravity.CENTER_HORIZONTAL);
         miniTitle = text(this, "Aucune lecture", 32, WHITE, true);
         miniTitle.setEllipsize(android.text.TextUtils.TruncateAt.MARQUEE);
+        miniTitle.setGravity(Gravity.CENTER_HORIZONTAL);   // between the cover and the buttons
         miniTitle.setMarqueeRepeatLimit(-1);
         miniTitle.setSelected(true);   // Android only scrolls a selected or focused text
         tx.addView(miniTitle, new LinearLayout.LayoutParams(-1, -2));
@@ -1322,7 +1341,7 @@ public class MainActivity extends Activity {
     private void updateMiniProgress() {
         if (miniFill == null) return;
         boolean known = cur != null && cur.dur > 0;
-        miniBar.setVisibility(known ? View.VISIBLE : View.INVISIBLE);
+        miniBar.setVisibility(known ? View.VISIBLE : View.GONE);
         if (!known) return;
         ViewGroup.LayoutParams lp = miniFill.getLayoutParams();
         lp.width = (int) (miniBar.getWidth() * (cur.position() / (double) cur.dur));
@@ -1541,23 +1560,37 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------------- clock, volume
 
+    /** "Jeudi 17 Décembre": capital on each word. */
+    private static String capitals(String format, Date now) {
+        StringBuilder d = new StringBuilder();
+        for (String w : new SimpleDateFormat(format, Locale.FRANCE).format(now).split(" "))
+            d.append(d.length() == 0 ? "" : " ").append(Character.toUpperCase(w.charAt(0))).append(w.substring(1));
+        return d.toString();
+    }
+
     private void updateClock() {
         if (clock == null) return;
         boolean h24 = prefs.getBoolean("h24", true);
         Date now = new Date();
         clock.setText(new SimpleDateFormat(h24 ? "HH:mm" : "h:mm a", Locale.FRANCE).format(now));
-        StringBuilder d = new StringBuilder();   // "Jeudi 17 Décembre": capital on each word
-        for (String w : new SimpleDateFormat("EEEE d MMMM", Locale.FRANCE).format(now).split(" "))
-            d.append(d.length() == 0 ? "" : " ").append(Character.toUpperCase(w.charAt(0))).append(w.substring(1));
-        date.setText(d);
         boolean hasT = prefs.contains("w_temp");
         topTemp.setText(hasT ? Math.round(prefs.getFloat("w_temp", 0)) + "°C" : "");
         topTemp.setVisibility(hasT ? View.VISIBLE : View.GONE);
         topSep.setVisibility(hasT ? View.VISIBLE : View.GONE);
+        // "Mercredi 23 Septembre" is too long at this size: short month, then short day too
+        float room = ((View) date.getParent().getParent().getParent()).getWidth() - px(24) - (hasT ? topTemp.getPaint().measureText(topTemp.getText().toString()) + px(33) : 0);
+        String s = capitals("EEEE d MMMM", now);
+        if (room > 0 && date.getPaint().measureText(s) > room) s = capitals("EEEE d MMM", now);
+        if (room > 0 && date.getPaint().measureText(s) > room) s = capitals("EEE d MMM", now);
+        date.setText(s);
         if (bigClock != null) {
             bigClock.setText(new SimpleDateFormat(h24 ? "HH:mm" : "h:mm", Locale.FRANCE).format(now));
             String full = new SimpleDateFormat("EEEE d MMMM", Locale.FRANCE).format(now);
-            bigDate.setText(Character.toUpperCase(full.charAt(0)) + full.substring(1));
+            full = Character.toUpperCase(full.charAt(0)) + full.substring(1);
+            // As wide as the clock (a typical time: the width must not change every minute); short dates ("Lundi 4 mai") stop at 44
+            float size = bigDate.getTextSize() * bigClock.getPaint().measureText("20:33") / bigDate.getPaint().measureText(full);
+            bigDate.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Math.min(px(44), size));
+            bigDate.setText(full);
         }
     }
 
@@ -1982,7 +2015,7 @@ public class MainActivity extends Activity {
         float lo = prefs.getFloat("w_min", Float.NaN), hi = prefs.getFloat("w_max", Float.NaN);
         weatherDesc.setText(d);
         String at = prefs.contains("w_at") ? new SimpleDateFormat("HH:mm", Locale.FRANCE).format(new Date(prefs.getLong("w_at", 0))) : "";
-        weatherCity.setText(at.isEmpty() ? "Météo" : "Météo · " + at);   // time of the last update
+        weatherCity.setText("Météo");
         weatherRange.setText(Float.isNaN(lo) ? "" : "↓ " + Math.round(lo) + "°    ↑ " + Math.round(hi) + "°");
         if (p2Temp != null) {
             p2Icon.setImageResource(ic);
