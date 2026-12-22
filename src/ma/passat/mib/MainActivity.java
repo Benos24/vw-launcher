@@ -101,6 +101,7 @@ public class MainActivity extends Activity {
     private HomePager carPager;
     private boolean touching;             // a finger is on the pages: nothing may bring the map over them
     boolean topResumed, paused;   // read by NavWindow
+    private boolean wasStopped;
     private TextView weatherRange;
     private TextView bigClock, bigDate, p2Temp, p2Desc, p2City, p2Hi, p2Lo, p2Wind, p2Hum;
     private ImageView p2Icon;
@@ -147,6 +148,8 @@ public class MainActivity extends Activity {
         pf.addDataScheme("package");
         registerReceiver(packages, pf);
         Updater.watchNetwork(getApplicationContext());
+        // Service or boot start, then Home: Android makes a second copy of this screen. Two copies fight over the map: keep the newest.
+        if (home != null && home != this) home.finishAndRemoveTask();
         home = this;
         HomeService.changed = () -> ui.post(this::rebuild);
         netCb = new ConnectivityManager.NetworkCallback() {
@@ -173,7 +176,7 @@ public class MainActivity extends Activity {
 
     private final android.graphics.Rect navPlaced = new android.graphics.Rect();
 
-    void navReady() { if (waitText != null) waitText.setText(""); }
+    void navReady() { if (waitText != null) waitText.setText(""); if (nav.shown) prefs.edit().remove("nav_fails").apply(); }
 
     /**
      * While the map is in its tile, taps on the home screen must not take the focus from it: the unit would bring its own bar
@@ -193,6 +196,9 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         paused = false;
+        // While guiding, Maps shrinks itself into a floating picture as soon as something covers it. Moving it before that has settled leaves it small for good (seen at 1.5 s).
+        if (wasStopped && navShrinks()) navHeldUntil = SystemClock.elapsedRealtime() + 3500;
+        wasStopped = false;
         ui.removeCallbacks(hideSheets);
         if (barSheet != null) barSheet.show(true);
         if (carSheet != null) { if (homePage == 1) { homePages[1].setTranslationX(0); carSheet.show(true); } else carSheet.standBy(); }
@@ -209,7 +215,7 @@ public class MainActivity extends Activity {
         ui.post(mediaTicker);
         showUpdateNotes();
         askPermissionsOnce();
-        if (prefs.getBoolean("nav_fail_pending", false)) navFailed();
+        if (prefs.getInt("nav_fails", 0) >= 2) navFailed();   // twice in a row: once can be anything that opened at the same moment
         ui.removeCallbacks(showNavRunnable);
         ui.postDelayed(showNavRunnable, homePager.getWidth() > 0 ? 60 : 350);   // after the first layout: the window goes exactly over the tile
     }
@@ -234,16 +240,35 @@ public class MainActivity extends Activity {
 
     @Override protected void onStop() {
         super.onStop();
+        wasStopped = true;
         navHeldUntil = 0;
         hideSheets();
         Ui.closeDialogs();   // they may be drawn above everything: never leave one over another app
         // Home hidden less than 2 s after the nav was sent to its tile: the unit opened it full screen instead.
-        // Not when a second copy of this screen (service + Home at power-on) is what covered us: the map is fine.
-        if (home == this && nav.shown && navLaunchAt > 0 && SystemClock.elapsedRealtime() - navLaunchAt < 2000)
-            prefs.edit().putBoolean("nav_fail_pending", true).apply();
+        // Not when a second copy of this screen or another app (radio, reversing camera, call) is what covered us: the map is fine.
+        if (home == this && !otherAppCame() && nav.shown && navLaunchAt > 0 && SystemClock.elapsedRealtime() - navLaunchAt < 2000)
+            prefs.edit().putInt("nav_fails", prefs.getInt("nav_fails", 0) + 1).apply();
         nav.shown = false;
         navLaunchAt = 0;
         try { host.stopListening(); } catch (Exception ignored) { }
+    }
+
+    /** Can the nav app turn itself into a floating picture? Not when the driver switched "picture in picture" off for it. */
+    private boolean navShrinks() {
+        Apps.AppInfo a = Apps.slot(this, "nav");
+        if (a == null) return false;
+        try {
+            android.content.pm.ActivityInfo i = getPackageManager().getActivityInfo(a.cn, 0);
+            return (i.flags & 0x400000) != 0   // ActivityInfo.FLAG_SUPPORTS_PICTURE_IN_PICTURE, hidden
+                    && getSystemService(android.app.AppOpsManager.class).checkOpNoThrow(android.app.AppOpsManager.OPSTR_PICTURE_IN_PICTURE,
+                            i.applicationInfo.uid, i.packageName) != android.app.AppOpsManager.MODE_IGNORED;
+        } catch (Exception e) { return false; }
+    }
+
+    /** The last app opened is not the nav app. Without the accessibility service we cannot know: false. */
+    private boolean otherAppCame() {
+        Apps.AppInfo a = Apps.slot(this, "nav");
+        return HomeService.running && HomeService.lastApp != null && a != null && !HomeService.lastApp.equals(a.cn.getPackageName());
     }
 
     @Override protected void onPause() {
@@ -2092,7 +2117,7 @@ public class MainActivity extends Activity {
 
     /** The nav app covered the whole screen instead of the tile. */
     private void navFailed() {
-        prefs.edit().remove("nav_fail_pending").apply();
+        prefs.edit().remove("nav_fails").apply();
         navPaused = true;
         if (!freeformSupported()) { prefs.edit().putBoolean("nav_window_failed", true).apply(); rebuild(); explainFreeform(); return; }
         Apps.AppInfo a = Apps.slot(this, "nav");
