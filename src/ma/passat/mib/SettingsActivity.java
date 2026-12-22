@@ -188,6 +188,26 @@ public class SettingsActivity extends Activity {
         item("7. Mises à jour par Internet", canInstall ? "Autorisé : les mises à jour s'installent seules"
                         : "Appuyez puis activez « Autoriser cette source »",
                 v -> open(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:" + getPackageName()))));
+        String line = sleepLine();
+        if (line != null) item("8. Rester ouvert contact coupé", (back ? "Appuyez puis cochez « VW Launcher » dans la liste" : "Appuyez, ouvrez « " + line + " », puis cochez « VW Launcher »")
+                        + " : l'écran ne le fermera plus pendant sa veille",
+                v -> sleepList(line));
+    }
+
+    private static final String UNIT_SETTINGS = "com.dofun.carsetting";
+
+    /** The unit's own page listing the apps it must not close in its sleep: it opens one page above, the service presses the line. */
+    private void sleepList(String line) {
+        if (open(new Intent("com.tw.xtsetting").setClassName(UNIT_SETTINGS, UNIT_SETTINGS + ".ui.MainActivity").putExtra("carsetting.fragment", "originalFragment")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK))) HomeService.press(UNIT_SETTINGS, line);
+    }
+
+    /** Name of that line in the language of the unit; null when this unit has no such setting. */
+    private String sleepLine() {
+        try {
+            android.content.res.Resources r = getPackageManager().getResourcesForApplication(UNIT_SETTINGS);
+            return r.getString(r.getIdentifier("sleep_white_list_title", "string", UNIT_SETTINGS));
+        } catch (Exception e) { return null; }
     }
 
     private void makeDefault() {

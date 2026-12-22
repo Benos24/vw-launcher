@@ -1,9 +1,9 @@
 # Essais sur simulateur
 
 - Simulateur : image Android 13 (API 33), 1280×720, densité 160, fenêtres libres activées (`settings put global enable_freeform_support 1`, puis redémarrage).
-- Fausses applis (un dossier chacune, manifeste + `src`) : `waze` (affiche son temps de marche : s'il repart de 0, la carte a redémarré), `radio`, `music`, `xt` (service de commandes de l'écran), `car` (service voiture), `dofun` (launcher d'origine). À compiler comme l'appli (aapt2, javac, d8, apksigner avec une clé d'essai).
+- Fausses applis (un dossier chacune, manifeste + `src`) : `waze` (affiche son temps de marche : s'il repart de 0, la carte a redémarré), `radio`, `music`, `xt` (service de commandes de l'écran), `car` (service voiture), `dofun` (launcher d'origine), `carsetting` (réglages de l'écran, avec un dossier `res`). À compiler comme l'appli (aapt2, javac, d8, apksigner avec une clé d'essai).
 - Autoriser : `appops set ma.passat.mib SYSTEM_ALERT_WINDOW allow` et le service d'accessibilité `ma.passat.mib/ma.passat.mib.HomeService`. `am force-stop` coupe ce service : le désactiver puis le réactiver.
-- Changer la source : `am broadcast -a fake --ei src 1` (1 radio, 3 musique, 8 Bluetooth).
+- Changer la source : `am broadcast -a fake --ei src 1` (1 radio, 3 musique, 8 Bluetooth). Marche arrière : `--ei reverse 1` puis `0`. Contact : `am broadcast -a com.unisound.intent.action.ACC_ON` (ou `ACC_OFF`).
 - Titre : `am broadcast -a com.tw.music.info --es musicTitle … --es musicaArtist … --es musicPath …` puis `am broadcast -a com.tw.launcher.music_progress_duration --ei msg_music_progress 65000 --ei msg_music_duration 215000` (lecture).
 - `fausse_meteo.py` : station qui change de température à chaque demande. `balayage_lent.sh` : photos d'un balayage doigt posé.
 

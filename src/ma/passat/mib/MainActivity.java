@@ -143,6 +143,8 @@ public class MainActivity extends Activity {
         tw = new Tw(this, new Tw.Listener() {
             @Override public void onCar() { showCar(); }
             @Override public void onMedia() { showMedia(); }
+            @Override public void onReverse(boolean on) { MainActivity.this.onReverse(on); }
+            @Override public void onIgnition(boolean on) { MainActivity.this.onIgnition(on); }
         });
         tw.open();
         deleteFile("map.jpg");   // picture of the tile kept by 2.8 to 3.1
@@ -368,6 +370,27 @@ public class MainActivity extends Activity {
         return true;
     }
 
+    /** Our bar and pages lie above the camera's picture: they step aside at once and come back with the same state. */
+    private void onReverse(boolean on) {
+        if (on) { closeDrawer(); Ui.closeDialogs(); }
+        if (barSheet != null) barSheet.cover(on);
+        if (carSheet != null) carSheet.cover(on);   // the menu is closed, and only a finger on this screen opens it
+    }
+
+    /** Key off: what is not saved is lost, the unit may close every app in its sleep. Key on: the map may be gone, everything is checked. */
+    private void onIgnition(boolean on) {
+        if (!on) { savePlace(); saveReport(); return; }
+        HomeService.wake();
+        updateClock();
+        nextWeather = 0;
+        refreshWeather();
+        if (paused) return;   // coming back to this screen does the rest
+        nav.shown = false;
+        navHeldUntil = 0;
+        ui.removeCallbacks(showNavRunnable);
+        ui.postDelayed(showNavRunnable, 1500);
+    }
+
     void hideSheets() {
         ui.removeCallbacks(hideSheets);
         if (barSheet != null) barSheet.show(false);
@@ -429,6 +452,7 @@ public class MainActivity extends Activity {
         if (over) {
             barSheet = new Sheet(this, top, true);
             barSheet.place(new android.graphics.Rect(0, 0, getResources().getDisplayMetrics().widthPixels, px(88)));
+            barSheet.cover(tw.reversing);
             barSheet.show(!paused);
         }
         FrameLayout middle = new FrameLayout(this);
@@ -447,6 +471,7 @@ public class MainActivity extends Activity {
             carPager = new HomePager(this);
             carPager.addView(homePages[1], new FrameLayout.LayoutParams(-1, -1));
             Sheet car = carSheet = new Sheet(this, carPager, !allowed), apps = drawerSheet = new Sheet(this, menu, !allowed);
+            car.cover(tw.reversing);
             pager.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
                 if (car != carSheet || pager.getWidth() == 0) return;   // an older screen
                 int[] at = new int[2];
@@ -735,6 +760,7 @@ public class MainActivity extends Activity {
                     downX = e.getX(); downY = e.getY(); swiped = false;
                     touching = true;
                     if (barSheet != null) { ui.removeCallbacks(panelWatch); barSheet.show(true); }   // the pages get the finger: no panel is in front
+                    if (tw.reversing) { tw.reversing = false; onReverse(false); }   // nor the camera: its end was missed
                     if (vt != null) vt.recycle();
                     vt = android.view.VelocityTracker.obtain();
                     break;
@@ -2567,7 +2593,7 @@ public class MainActivity extends Activity {
     /** Shown by the settings screen; kept in preferences because it lives in another activity. */
     private void saveReport() {
         prefs.edit().putString("report", tw.report() + "\n\nMétéo : " + weatherState + "\n\nNAVIGATION\n" + nav.report() + "\nFenêtres libres : " + freeformSupported() + "  pages au-dessus de la carte : " + (carSheet != null)
-                + "\n\nÉcran : Android " + android.os.Build.VERSION.RELEASE + "  " + android.os.Build.DISPLAY).apply();
+                + "\n\nÉcran : Android " + android.os.Build.VERSION.RELEASE + " (niveau " + android.os.Build.VERSION.SDK_INT + ")  " + android.os.Build.DISPLAY).apply();
     }
 
     private void openSettings() { startActivity(new Intent(this, SettingsActivity.class)); }

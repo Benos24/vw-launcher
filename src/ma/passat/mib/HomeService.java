@@ -78,13 +78,19 @@ public class HomeService extends AccessibilityService {
     private String lastClass;
     /** After sleep the stock screen may already be there without any new event: look a few times. */
     private final android.content.BroadcastReceiver screenOn = new android.content.BroadcastReceiver() {
-        @Override public void onReceive(android.content.Context c, android.content.Intent i) {
-            for (int ms : new int[]{500, 2000, 5000}) new android.os.Handler(getMainLooper()).postDelayed(() -> {
-                AccessibilityNodeInfo r = getRootInActiveWindow();
-                if (r != null && stockHome(String.valueOf(r.getPackageName()), lastClass)) replaceStock();
-            }, ms);
-        }
+        @Override public void onReceive(android.content.Context c, android.content.Intent i) { watchStock(); }
     };
+
+    private void watchStock() {
+        for (int ms : new int[]{500, 2000, 5000}) new android.os.Handler(getMainLooper()).postDelayed(() -> {
+            if (me != this) return;
+            AccessibilityNodeInfo r = getRootInActiveWindow();
+            if (r != null && stockHome(String.valueOf(r.getPackageName()), lastClass)) replaceStock();
+        }, ms);
+    }
+
+    /** Key turned on: some units never switched their screen off. */
+    static void wake() { HomeService s = me; if (s != null) s.watchStock(); }
 
     /** Presses the "enlarge" button Android draws on the title strip of a free window. False when there is none. */
     static boolean maximize(String pkg) {
@@ -97,6 +103,27 @@ public class HomeService extends AccessibilityService {
                 if (b.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
         }
         return false;
+    }
+
+    /** Presses a line of another app's page, once, as soon as it is there (6 s at most). Without it the driver presses it. */
+    static void press(String pkg, String line) {
+        HomeService s = me;
+        if (s == null) return;
+        android.os.Handler h = new android.os.Handler(s.getMainLooper());
+        h.postDelayed(new Runnable() {
+            int left = 15;
+            @Override public void run() {
+                if (me != s || left-- == 0) return;
+                AccessibilityNodeInfo r = s.getRootInActiveWindow();
+                if (r != null && pkg.contentEquals(String.valueOf(r.getPackageName())))
+                    for (AccessibilityNodeInfo n : r.findAccessibilityNodeInfosByText(line)) {
+                        if (!line.contentEquals(String.valueOf(n.getText()))) continue;
+                        while (n != null && !n.isClickable()) n = n.getParent();
+                        if (n != null && n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return;
+                    }
+                h.postDelayed(this, 400);
+            }
+        }, 400);
     }
 
     static String swcSlot(int keyCode) { return "swc_" + keyCode; }

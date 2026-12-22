@@ -28,7 +28,7 @@ import java.util.concurrent.Executors;
  *    asked for current values (code, 255), and once told to give the sound back to the radio (keepPlaying).
  */
 final class Tw implements ServiceConnection {
-    interface Listener { void onCar(); void onMedia(); }
+    interface Listener { void onCar(); void onMedia(); void onReverse(boolean on); void onIgnition(boolean on); }
 
     /** What is playing, whatever the source. */
     static final class Now {
@@ -52,7 +52,7 @@ final class Tw implements ServiceConnection {
             CB = "com.tw.service.xt.aidl.ITWCommandCallbackAidl";
     // ITWCommandAidl transactions
     private static final int REGISTER = 1, UNREGISTER = 2, BAND = 18, BT_PLAY = 23, BT_PREV = 24, BT_NEXT = 25, MUSIC_PLAY = 33, MUSIC_PAUSE = 34,
-            VOL_MUTE = 42, GET_VOLUME = 46, MEDIA_NEXT = 55, MEDIA_PREV = 56, EXTENDED = 67;
+            VOL_MUTE = 42, GET_VOLUME = 46, GET_REVERSE = 52, MEDIA_NEXT = 55, MEDIA_PREV = 56, EXTENDED = 67;
     // TWUtil messages
     private static final int U_MUTE = 515, U_LIGHTS = 516, U_SOURCE = 769, U_RADIO = 1025, U_RDS = 1028;
 
@@ -86,8 +86,19 @@ final class Tw implements ServiceConnection {
         f.addAction("com.unisound.intent.action.SEND_ID3_INFO");
         f.addAction("com.zjinnova.zlink.action.OUT_DARK_START");
         f.addAction("com.zjinnova.zlink.action.OUT_DARK_STOP");
+        f.addAction(ACC_ON);
+        f.addAction(ACC_OFF);
         if (android.os.Build.VERSION.SDK_INT >= 33) c.registerReceiver(info, f, Context.RECEIVER_EXPORTED); else c.registerReceiver(info, f);
         openUtil();
+    }
+
+    private static final String ACC_ON = "com.unisound.intent.action.ACC_ON", ACC_OFF = "com.unisound.intent.action.ACC_OFF";
+    boolean reversing;
+
+    private void setReverse(boolean on) {
+        if (on == reversing) return;
+        reversing = on;
+        l.onReverse(on);
     }
 
     private long wait = 5000;
@@ -109,6 +120,7 @@ final class Tw implements ServiceConnection {
     private void lost(IBinder dead) {
         if (closed || dead != null && dead != xt) return;
         xt = null;
+        setReverse(false);   // nobody left to say that it ended
         wait = 5000;
         ui.removeCallbacks(link);
         ui.postDelayed(link, 1000);
@@ -157,6 +169,7 @@ final class Tw implements ServiceConnection {
         ask.putString("action", "source_request");
         call(EXTENDED, p -> { p.writeInt(1); ask.writeToParcel(p, 0); });
         call(GET_VOLUME);
+        call(GET_REVERSE);
     }
 
     @Override public void onServiceDisconnected(ComponentName n) { lost(null); }
@@ -168,6 +181,7 @@ final class Tw implements ServiceConnection {
             if (code < 1 || code > 8) return super.onTransact(code, d, reply, flags);
             d.enforceInterface(CB);
             if (code == 1) { int v = d.readInt(); ui.post(() -> { volume = v; l.onCar(); }); }
+            else if (code == 6) { int v = d.readInt(); ui.post(() -> setReverse(v == 1)); }   // 1 = reversing, as the camera app reads it
             else if (code == 8 && d.readInt() != 0) { Bundle b = Bundle.CREATOR.createFromParcel(d); ui.post(() -> onBundle(b)); }
             if (reply != null) reply.writeNoException();
             return true;
@@ -260,6 +274,12 @@ final class Tw implements ServiceConnection {
                 break;
             case "com.zjinnova.zlink.action.OUT_DARK_START": lights = 1; l.onCar(); break;
             case "com.zjinnova.zlink.action.OUT_DARK_STOP": lights = 0; l.onCar(); break;
+            case ACC_OFF: l.onIgnition(false); break;
+            case ACC_ON:   // the unit closes apps while it sleeps: ask everything again
+                if (xt == null) lost(null); else { call(GET_VOLUME); call(GET_REVERSE); }
+                for (int q : new int[]{U_MUTE, U_LIGHTS, U_SOURCE, U_RADIO, U_RDS}) ask(q);
+                l.onIgnition(true);
+                break;
         }
     }
 
@@ -401,6 +421,6 @@ final class Tw implements ServiceConnection {
                 + "\nRadio : " + frequency(band, freq) + "  " + station
                 + "\nMusique : " + title + "  " + musicPos / 1000 + "/" + musicDur / 1000 + " s"
                 + "\nBluetooth : " + btTitle + "  lecture : " + btPlaying
-                + "\nSon gardé au retour : " + kept + "\nPhares : " + lights;
+                + "\nSon gardé au retour : " + kept + "\nPhares : " + lights + "  marche arrière : " + reversing;
     }
 }

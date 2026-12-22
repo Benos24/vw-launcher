@@ -15,7 +15,7 @@ final class Sheet {
     private final WindowManager wm;
     private final View view;
     private final WindowManager.LayoutParams lp;
-    private boolean added, parked;
+    private boolean added, parked, on, covered;
     private final Rect at = new Rect();
 
     /**
@@ -56,10 +56,15 @@ final class Sheet {
         if (added) apply();
     }
 
-    void show(boolean on) { park(false); view.setVisibility(on ? View.VISIBLE : View.GONE); }
+    private void visible(boolean on) { this.on = on; view.setVisibility(on && !covered ? View.VISIBLE : View.GONE); }
+
+    /** The reversing camera is on screen: no window of ours over it, whatever is asked meanwhile. */
+    void cover(boolean c) { covered = c; visible(on); }
+
+    void show(boolean on) { park(false); visible(on); }
 
     /** Drawn and ready, but beside the screen: showing it later only moves a window, instead of creating and drawing one in mid-swipe. */
-    void standBy() { park(true); view.setVisibility(View.VISIBLE); }
+    void standBy() { park(true); visible(true); }
 
     void remove() {
         if (!added) return;

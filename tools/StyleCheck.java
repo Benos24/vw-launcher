@@ -56,7 +56,7 @@ class TopwayCheck {
         m.setAccessible(true);
         return m.invoke(null, v);
     }
-    static void eq(Object got, Object want) { if (!want.equals(got)) throw new AssertionError(got + " au lieu de " + want); }
+    static void eq(Object got, Object want) { if (!java.util.Objects.equals(want, got)) throw new AssertionError(got + " au lieu de " + want); }
     public static void main(String[] a) throws Exception {
         Class<?>[] ii = {int.class, int.class};
         eq(call("NavWindow", "between", ii, 40, 42), 41);   // one task in between: the nav app
@@ -64,6 +64,11 @@ class TopwayCheck {
         eq(call("NavWindow", "between", ii, 40, 43), -1);   // two: cannot tell
         eq(call("NavWindow", "between", ii, -1, 1), -1);    // Android refused the mark
         Class<?>[] si = {String.class, int.class};
+        Class<?>[] rl = {String.class, String.class, java.util.List.class, java.util.List.class};
+        java.util.List<Integer> ids = java.util.Arrays.asList(7, 12, 15);
+        eq(call("NavWindow", "real", rl, "me", "waze", ids, java.util.Arrays.asList("me", "waze", "radio")), "12");
+        eq(call("NavWindow", "real", rl, "me", "waze", ids, java.util.Arrays.asList("me", "radio", "maps")), "");     // closed
+        eq(call("NavWindow", "real", rl, "me", "waze", ids, java.util.Arrays.asList("me", "me", "me")), null);         // Android hides the others
         eq(call("NavWindow", "add", si, "", 89), "89");
         eq(call("NavWindow", "add", si, "89", 117), "89,117");
         eq(call("NavWindow", "add", si, "89,117", 89), "89,117");

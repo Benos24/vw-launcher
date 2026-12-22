@@ -17,6 +17,8 @@ import android.util.Size;
  * so we create an empty task of ours just before and just after opening the app; its own is the one in between.
  * Android also burns a number when the app was already open, so that number may be wrong: every candidate since the last
  * reboot is kept and each order goes to all of them (an order for a number that does not exist does nothing).
+ * The TS10S firmware gives the real task list to every app (its own map window needs it): when that list is open, it
+ * replaces the guess, and also tells that the app is closed.
  */
 final class NavWindow {
     private final MainActivity a;
@@ -40,10 +42,47 @@ final class NavWindow {
 
     /** Candidates of the app, kept until the next reboot (numbers are dealt again afterwards). */
     private void use(String p) {
-        if (p.equals(pkg)) return;
+        if (look(p) || p.equals(pkg)) return;
         pkg = p;
         tasks = p.equals(prefs.getString("nav_task_pkg", "")) && prefs.getInt("nav_task_boot", -1) == boot() ? prefs.getString("nav_tasks", "") : "";
         if (tasks.isEmpty() && prefs.getInt("nav_task", -1) >= 0 && prefs.getInt("nav_task_boot", -1) == boot()) tasks = "" + prefs.getInt("nav_task", -1);   // up to 2.8
+    }
+
+    private boolean listOpen;     // this unit shows us the tasks of the other apps
+
+    /** Reads the app's real task numbers. False when this unit hides them: the guess stays in charge. */
+    private boolean look(String p) {
+        java.util.List<Integer> ids = new java.util.ArrayList<>();
+        java.util.List<String> owners = new java.util.ArrayList<>();
+        try {
+            for (ActivityManager.RunningTaskInfo t : am.getRunningTasks(100)) {
+                android.content.ComponentName n = t.baseActivity != null ? t.baseActivity : t.topActivity;
+                if (n == null) continue;
+                ids.add(t.id);
+                owners.add(n.getPackageName());
+            }
+        } catch (Exception e) { return false; }
+        String found = real(a.getPackageName(), p, ids, owners);
+        if (found != null) listOpen = true;
+        else if (listOpen) found = "";   // open before, and nothing but us now: every other app is closed
+        else return false;
+        pkg = p;
+        if (!found.equals(tasks)) {
+            tasks = found;
+            prefs.edit().putString("nav_task_pkg", pkg).putInt("nav_task_boot", boot()).putString("nav_tasks", tasks).apply();
+        }
+        return true;
+    }
+
+    /** Task numbers of p, "" when it is closed, null when the list only holds our own tasks (Android's normal rule). */
+    static String real(String own, String p, java.util.List<Integer> ids, java.util.List<String> owners) {
+        String found = null;
+        for (int i = 0; i < ids.size(); i++) {
+            if (owners.get(i).equals(own)) continue;
+            if (found == null) found = "";
+            if (owners.get(i).equals(p)) found = add(found, ids.get(i));
+        }
+        return found;
     }
 
     /** Newest last, at most 20. */
@@ -84,6 +123,11 @@ final class NavWindow {
 
     private void open(Intent intent, Rect r) {
         last = "ouvrir " + r.toShortString();
+        if (listOpen) {
+            a.startNav(intent, Apps.still(a, Apps.WINDOWING_FREEFORM, r));
+            for (int ms : new int[]{250, 1500}) later(ms, () -> { look(pkg); if (!tasks.isEmpty()) move(r, Apps.WINDOWING_FREEFORM); });   // twice: slow start
+            return;
+        }
         int before = mark();
         a.startNav(intent, Apps.still(a, Apps.WINDOWING_FREEFORM, r));
         int id = between(before, mark());
@@ -165,7 +209,7 @@ final class NavWindow {
     }
 
     String report() {
-        return "Fonctions de l'accueil : " + (HomeService.running ? "activées" : "DÉSACTIVÉES") + "\nAppli : " + pkg + "  numéros : " + tasks + "  affichée : " + shown
+        return "Fonctions de l'accueil : " + (HomeService.running ? "activées" : "DÉSACTIVÉES") + "\nAppli : " + pkg + "  numéros : " + tasks + (listOpen ? " (réels)" : " (devinés)") + "  affichée : " + shown
                 + "\nDernier ordre : " + last
                 + "\nVue par l'accessibilité : " + (pkg == null ? null : HomeService.sees(pkg));
     }
