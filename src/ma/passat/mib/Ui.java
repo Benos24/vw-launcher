@@ -23,7 +23,142 @@ import java.util.List;
 /** View factory. Every size is given in "design pixels" of the 1280x720 mockup and scaled to the real screen. */
 final class Ui {
     static float scale = 1f;
-    static final int WHITE = Color.WHITE, GREY = 0xFFB8BBC0, DIM = 0xFF5A5D63, TILE = 0xFF050607;
+    static final int WHITE = Color.WHITE, GREY = 0xFFB8BBC0, TILE = 0xFF050607;
+
+    /**
+     * Colours that change between night (black) and day (pale blue): numbers of a line of NIGHT and DAY, not colours. text(), icon(), box(),
+     * tint() and ink() accept them, and recolour() then changes everything in place: rebuilding the screen took a second and showed the page under it.
+     * WHITE stays white: it is only for what always lies on a dark colour.
+     */
+    static final int INK = 1, SOFT = 2, DIM = 3, SEP = 4, HI = 5, LO = 6, SUN = 7, ORANGE = 8, NORTH = 9, GRIP = 10,
+            OVER = 11, OVER2 = 12, OVER3 = 13, ROUND = 14, TRACK = 15, CARD = 16,   // on the colour of the cover or of the station: text, small text, times, buttons, track, empty card
+            ACCENT = 17, CAR_HI = 18, CAR_LO = 19, FOG = 20, RAIN = 21, SNOW = 22, WAIT = 23, PANEL = 24, DOT = 25, HAIR = 26, RIPPLE = 27, MAP_BOX = 28,
+            STAT = 29, GLASS = 30, GLASS_EDGE = 31, RING = 32, RING_LOW = 33, TICK = 34, TICK_SMALL = 35;
+    private static final int[] NIGHT = {0, WHITE, 0xFFD8DADD, 0xFF5A5D63, 0xFF5A5D63, 0xFFFF9A3C, 0xFF4FC3F0, 0xFFFFC23D, 0xFFFF8A1E, 0xFFFF3048, GREY,
+            WHITE, 0xE6FFFFFF, 0xD0FFFFFF, 0x33FFFFFF, 0x38FFFFFF, 0xFF1A1C20,
+            0xFF2ED0EE, 0xFFFF8A1E, 0xFF5BC8E8, GREY, 0xFF5BC8E8, WHITE, GREY, 0xFF1B1B1D, 0xFF6A6D72, 0x009DB6C4, 0x33FFFFFF, 0xFF23262B,
+            0xFF2A2D33, 0xFF0F3547, 0xFF050C11, 0xFF3C9DC6, 0xFF0A3244, 0xFFC9D6DC, 0xFF5F8494};
+    static final int DARK = 0xFF0C1A23;
+    private static final int[] DAY = {0, DARK, DARK, 0xFF5B7482, 0xFF1F3542, 0xFF972F00, 0xFF004A80, 0xFFFFB000, 0xFFF26A00, 0xFFC80F28, 0xFF6D8593,
+            DARK, DARK, DARK, 0x8CFFFFFF, 0x400C1A23, 0xFFEAF1F5,
+            0xFF00577A, 0xFF972F00, 0xFF004A80, 0xFF4A5A64, 0xFF00699E, 0xFF2F6F96, DARK, 0xFFD3DFE6, 0xFF8FA9B8, 0xFF9DB6C4, 0x2600364D, 0xFFB4C6D1,
+            0xFF1F3542, 0xFFF6FAFC, 0xFFC9DCE7, 0xFF8FB4C6, 0xFF1F5F7C, 0xFF486371, 0xFF93A9B5};
+
+    static boolean day;     // mode chosen
+    static float light;     // where the colours are now: 0 night, 1 day
+
+    interface Live { void at(Object o); }
+    private static final java.util.Map<Object, Live> LIVE = new java.util.WeakHashMap<>();
+    private static final java.util.Set<Drawable> DUOS = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+
+    /** Start of a new screen. */
+    static void theme(boolean on, int accent) {
+        day = on;
+        light = on ? 1 : 0;
+        NIGHT[ACCENT] = accent;
+        DAY[ACCENT] = accent == 0xFF2ED0EE ? 0xFF00577A : darker(accent, .5f);   // deep enough to be read on the pale bars
+        LIVE.clear();
+        DUOS.clear();
+    }
+
+    /** What follows the mode. The lambda must use its argument, never the object itself: the list must not keep old views alive. */
+    static void live(Object o, Live l) { l.at(o); LIVE.put(o, l); }
+    static void still(Object o) { LIVE.remove(o); }
+
+    /** Everything takes the colours of that moment, 0 night to 1 day. No view is created, moved or measured. aside: window not on screen, left as it is. */
+    static void recolour(float at, View aside) {
+        light = at;
+        for (Object o : LIVE.keySet().toArray()) { Live l = o == null || in(o, aside) ? null : LIVE.get(o); if (l != null) l.at(o); }
+        for (Object d : DUOS.toArray()) if (d != null && !in(d, aside)) ((Drawable) d).invalidateSelf();
+    }
+
+    private static boolean in(Object o, View window) {
+        if (window == null) return false;
+        Object v = o instanceof Drawable ? ((Drawable) o).getCallback() : o;
+        return v instanceof View && ((View) v).getRootView() == window.getRootView();
+    }
+
+    static int dayAccent() { return DAY[ACCENT]; }
+
+    static int blend(int night, int byDay) {
+        int c = 0;
+        for (int s = 0; s < 32; s += 8) { int a = night >>> s & 255, b = byDay >>> s & 255; c |= Math.round(a + (b - a) * light) << s; }
+        return c;
+    }
+
+    private static boolean live(int c) { return c > 0 && c < NIGHT.length; }
+    static int col(int c) { return live(c) ? blend(NIGHT[c], DAY[c]) : c; }
+
+    static void ink(TextView t, int c) { if (live(c)) live(t, o -> ((TextView) o).setTextColor(col(c))); else { still(t); t.setTextColor(c); } }
+    /** Same, and bolder by day, because dark on pale looks thinner than white on black. The letters are only drawn thicker: another font would move everything. */
+    static void inkBold(TextView t, int c, float more) {
+        t.getPaint().setStyle(android.graphics.Paint.Style.FILL_AND_STROKE);
+        live(t, o -> {
+            TextView v = (TextView) o;
+            v.getPaint().setStrokeWidth(v.getTextSize() * more * light);
+            v.setTextColor(col(c));
+            v.invalidate();
+        });
+    }
+
+    static void tint(ImageView v, int c) { if (live(c)) live(v, o -> ((ImageView) o).setColorFilter(col(c))); else { still(v); v.setColorFilter(c); } }
+
+    /** Two pictures of the same place, one for each mode. seeThrough: the day one is not opaque, so the night one has to leave. */
+    static final class Duo extends Drawable {
+        private final Drawable night, byDay;
+        private final boolean seeThrough;
+        Duo(Drawable night, Drawable byDay, boolean seeThrough) { this.night = night; this.byDay = byDay; this.seeThrough = seeThrough; DUOS.add(this); }
+        @Override protected void onBoundsChange(android.graphics.Rect b) { night.setBounds(b); byDay.setBounds(b); }
+        @Override public void draw(android.graphics.Canvas c) {
+            if (light < 1) { night.setAlpha(seeThrough ? Math.round(255 * (1 - light)) : 255); night.draw(c); }
+            if (light > 0) { byDay.setAlpha(Math.round(255 * light)); byDay.draw(c); }
+        }
+        @Override public void getOutline(android.graphics.Outline o) { night.getOutline(o); }
+        @Override public int getIntrinsicWidth() { return night.getIntrinsicWidth(); }
+        @Override public int getIntrinsicHeight() { return night.getIntrinsicHeight(); }
+        @Override public void setAlpha(int a) { }
+        @Override public void setColorFilter(android.graphics.ColorFilter f) { }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
+    private static int darker(int c, float k) {
+        float[] hsv = new float[3];
+        Color.colorToHSV(c, hsv);
+        hsv[2] *= k;
+        return Color.HSVToColor(hsv);
+    }
+
+    /** Day colour of a shortcut of the bars: they were chosen for a black bar. */
+    private static int onBar(int c) {
+        switch (c) {
+            case 0xFFFF7A1A: case 0xFFFF8A1E: return 0xFFF26A00;
+            case 0xFFFF3048: return 0xFFF01F3C;
+            case 0xFF4CD964: case 0xFF3DDC84: return 0xFF12A03F;
+            case 0xFFB8BBC0: case 0xFFE8E8EA: return 0xFF4A5A64;
+            case 0xFFFFC23D: return 0xFFC07A00;
+            default: return darker(c, .62f);
+        }
+    }
+
+    /** Pale bar of the day mode. */
+    static GradientDrawable dayBar() { return new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xFFC0D3DF, 0xFFCCDBE4, 0xFFD9E3E9, 0xFFC8D7E0}); }
+
+    /** Day background. It is laid out on the whole screen, so the car page, a window of its own, continues it without a seam. */
+    static final class Sky extends Drawable {
+        private final android.graphics.Paint p = new android.graphics.Paint();
+        private final float w, h, x, y;   // screen size, place of the view on it
+        Sky(Context c, float x, float y) {
+            android.util.DisplayMetrics m = c.getResources().getDisplayMetrics();
+            w = m.widthPixels; h = m.heightPixels; this.x = x; this.y = y;
+            p.setDither(true);
+            p.setShader(new android.graphics.LinearGradient(-x, -y, w - x, h - y, new int[]{0xFFB3C8D6, 0xFFC6D6E0, 0xFFD0DCE3, 0xFFBCCDD8},
+                    new float[]{0, .42f, .68f, 1}, android.graphics.Shader.TileMode.CLAMP));
+        }
+        @Override public void draw(android.graphics.Canvas c) { c.drawRect(getBounds(), p); }
+        @Override public void setAlpha(int a) { p.setAlpha(a); }
+        @Override public void setColorFilter(android.graphics.ColorFilter f) { }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
 
     static void init(Activity a) {
         android.util.DisplayMetrics m = a.getResources().getDisplayMetrics();
@@ -36,7 +171,7 @@ final class Ui {
     static TextView text(Context c, String s, float size, int color, boolean bold) {
         TextView t = new TextView(c);
         t.setText(s);
-        t.setTextColor(color);
+        ink(t, color);
         t.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(size));
         t.setTypeface(Typeface.create("sans-serif", bold ? Typeface.BOLD : Typeface.NORMAL));
         t.setIncludeFontPadding(false);
@@ -48,16 +183,26 @@ final class Ui {
     static ImageView icon(Context c, int res, int color, float size) {
         ImageView v = new ImageView(c);
         v.setImageResource(res);
-        v.setColorFilter(color);
+        tint(v, color);
         v.setLayoutParams(new LinearLayout.LayoutParams(px(size), px(size)));
         return v;
     }
 
     static GradientDrawable box(int fill, float radius, int stroke, float strokeW) {
         GradientDrawable g = new GradientDrawable();
-        g.setColor(fill);
         g.setCornerRadius(px(radius));
-        if (strokeW > 0) g.setStroke(Math.max(1, px(strokeW)), stroke);
+        Live paint = o -> {
+            ((GradientDrawable) o).setColor(col(fill));
+            if (strokeW > 0) ((GradientDrawable) o).setStroke(Math.max(1, px(strokeW)), col(stroke));
+        };
+        if (live(fill) || live(stroke)) live(g, paint); else paint.at(g);
+        return g;
+    }
+
+    /** Plain shape with a colour for each mode. */
+    static GradientDrawable box(int night, int byDay, float radius) {
+        GradientDrawable g = box(0, radius, 0, 0);
+        live(g, o -> ((GradientDrawable) o).setColor(blend(night, byDay)));
         return g;
     }
 
@@ -110,18 +255,27 @@ final class Ui {
 
     static View separator(Context c) {
         View v = new View(c);
-        v.setBackgroundColor(DIM);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(Math.max(1, px(1.5f)), px(26));
+        v.setBackground(box(SEP, 0, 0, 0));
+        live(v, o -> ((View) o).setScaleX(.6f + .4f * light));   // bolder by day
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(Math.max(1, px(2.5f)), px(26));
         p.setMargins(px(6), 0, px(6), 0);
         v.setLayoutParams(p);
         return v;
     }
 
-    /** Tile: near-black, with a very dark blue bevel, lighter at the top and on the left; no blur around it. */
-    static void tile(View v) { v.setBackground(new Bevel()); }
+    /** Tile: near-black with a very dark blue bevel, pale blue by day; lighter at the top and on the left; no blur around it. */
+    static void tile(View v) { v.setBackground(new Duo(new Bevel(false), new Bevel(true), false)); }
 
     private static final class Bevel extends android.graphics.drawable.Drawable {
-        private static final int[] SIDES = {0xFF1F6F94, 0xFF0A3244, 0xFF06212E, 0xFF14546F};   // top, right, bottom, left
+        private final boolean light;
+        private final int[] sides;
+        private int alpha = 255;
+
+        Bevel(boolean light) {
+            this.light = light;
+            sides = light ? new int[]{0xFFE8F2F8, 0xFF7FB0CB, 0xFF5A93B3, 0xFFC3E0EF}   // top, right, bottom, left
+                    : new int[]{0xFF1F6F94, 0xFF0A3244, 0xFF06212E, 0xFF14546F};
+        }
         private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
 
         @Override public void draw(android.graphics.Canvas c) {
@@ -129,7 +283,11 @@ final class Ui {
             float l = b.left, t = b.top, r = b.right, d = b.bottom, m = Math.min(b.width(), b.height()) / 2f, w = px(3), k = px(14);
             p.setStyle(android.graphics.Paint.Style.FILL);
             p.setColor(TILE);
+            p.setAlpha(alpha);
+            if (light) p.setShader(new android.graphics.LinearGradient(l + b.width() * .27f, t, r - b.width() * .27f, d,
+                    new int[]{0xFFD6EAF6, 0xFFBDDBEC, 0xFFA6CCE2}, null, android.graphics.Shader.TileMode.CLAMP));
             c.drawRoundRect(l + 1, t + 1, r - 1, d - 1, k, k, p);
+            p.setShader(null);
             p.setStyle(android.graphics.Paint.Style.STROKE);
             p.setStrokeWidth(w);
             float[][] parts = {{l, t, r, t, r - m, t + m, l + m, t + m}, {r, t, r, d, r - m, d - m, r - m, t + m},
@@ -141,14 +299,15 @@ final class Ui {
                 side.close();
                 c.save();
                 c.clipPath(side);
-                p.setColor(SIDES[i]);
+                p.setColor(sides[i]);
+                p.setAlpha(alpha);
                 c.drawRoundRect(l + w / 2, t + w / 2, r - w / 2, d - w / 2, k - w / 2, k - w / 2, p);
                 c.restore();
             }
         }
 
         @Override public void getOutline(android.graphics.Outline o) { o.setRoundRect(getBounds(), px(14)); }
-        @Override public void setAlpha(int a) { }
+        @Override public void setAlpha(int a) { alpha = a; }
         @Override public void setColorFilter(android.graphics.ColorFilter f) { }
         @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
     }
@@ -215,7 +374,7 @@ final class Ui {
     static FrameLayout appIcon(Context c, Apps.AppInfo a, float size, boolean vwStyle) {
         FrameLayout f = new FrameLayout(c);
         f.setBackground(box(0xFF08090A, size * 0.11f, 0xFF1E2024, 1));
-        f.setElevation(px(4));
+        live(f, o -> ((View) o).setElevation(px(4) * (1 - light)));   // on the pale menu a shadow is cut by the edge of its cell
         ImageView i = new ImageView(c);
         Apps.Style s = vwStyle ? Apps.styleFor(a.label) : null;
         float inner;
@@ -237,10 +396,11 @@ final class Ui {
         Apps.Style s = (a != null && vwStyle) ? Apps.styleFor(a.label) : null;
         if (a == null) {
             i.setImageResource(R.drawable.ms_add); // empty slot: "+" so it is not mistaken for the app menu
-            i.setColorFilter(DIM);
+            tint(i, DIM);
         } else if (s != null) {
             i.setImageResource(s.icon);
-            i.setColorFilter(s.color);
+            int night = s.color, byDay = onBar(night);
+            live(i, o -> ((ImageView) o).setColorFilter(blend(night, byDay)));
         } else {
             i.setImageDrawable(a.fresh());
         }
@@ -280,10 +440,12 @@ final class Ui {
                 .show();
     }
 
-    /** Soft white ripple drawn over the view, so presses show on black without changing its look. */
+    /** Soft ripple drawn over the view, white on black and dark by day, so presses show without changing its look. */
     static void press(View v, float radius) {
         GradientDrawable mask = box(WHITE, radius, 0, 0);
-        v.setForeground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33FFFFFF), null, mask));
+        android.graphics.drawable.RippleDrawable r = new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33FFFFFF), null, mask);
+        live(r, o -> ((android.graphics.drawable.RippleDrawable) o).setColor(android.content.res.ColorStateList.valueOf(col(RIPPLE))));
+        v.setForeground(r);
         v.setClickable(true);
     }
 

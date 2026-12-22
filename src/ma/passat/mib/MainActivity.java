@@ -68,7 +68,9 @@ import static ma.passat.mib.Ui.*;
 public class MainActivity extends Activity {
     static final int PAGE = 12;
     private SharedPreferences prefs;
-    private int accent;
+    private int accent;           // as chosen; ACCENT is the one that follows the mode
+    private Runnable sign;        // sun or moon on the button
+    private android.animation.ValueAnimator toDay;
     private boolean vw;
 
     private TextView clock, date, temp, mediaTime, weatherTemp, weatherDesc, weatherCity, mediaTitle, mediaArtist, mediaEnd;
@@ -378,12 +380,34 @@ public class MainActivity extends Activity {
         carSheet = drawerSheet = barSheet = null;
     }
 
+    /** Day or night, in one go: every colour slides to its other value, on the spot. */
+    private void setDay(boolean on) {
+        prefs.edit().putBoolean("day", on).apply();
+        day = on;
+        if (toDay != null) toDay.cancel();
+        toDay = android.animation.ValueAnimator.ofFloat(light, on ? 1 : 0);
+        toDay.setDuration(200);
+        View aside = carSheet != null && homePage == 0 ? carPager : null;   // ready beside the screen: coloured once, at the end
+        toDay.addUpdateListener(a -> {
+            float at = (float) a.getAnimatedValue();
+            recolour(at, at == (on ? 1 : 0) ? null : aside);
+        });
+        toDay.start();
+        sign.run();
+    }
+
+    private int nightColour() { return new int[]{0xFF000000, 0xFF050B14, 0xFF111214}[Math.min(2, prefs.getInt("bg", 0))]; }
+
+    /** Background of the screen and of the car page, whose top is y. */
+    private android.graphics.drawable.Drawable ground(int y) { return new Duo(new android.graphics.drawable.ColorDrawable(nightColour()), new Sky(this, 0, y), false); }
+
     private void rebuild() {
         removeSheets();
         Ui.init(this);
         accent = prefs.getInt("accent", 0xFF2ED0EE);
+        if (toDay != null) toDay.cancel();
+        theme(prefs.getBoolean("day", false), accent);
         vw = prefs.getBoolean("vw_icons", true);
-        int[] bgs = {0xFF000000, 0xFF050B14, 0xFF111214};
         FrameLayout root = new FrameLayout(this);
         // Full screen: nothing is reserved. Only while Android really keeps its bar on, the home screen makes room for it.
         root.setOnApplyWindowInsetsListener((v, in) -> {
@@ -395,28 +419,29 @@ public class MainActivity extends Activity {
             v.postDelayed(barRoom, top == 0 ? 0 : 1500);   // a bar that only passes by moves nothing
             return in;
         });
-        root.setBackgroundColor(bgs[Math.min(2, prefs.getInt("bg", 0))]);
+        root.setBackground(ground(0));
         LinearLayout content = col(this);
         View top = topBar();
         boolean over = prefs.getBoolean("immersive", false) && HomeService.running && navWindowOn() && Apps.slot(this, "nav") != null;
         content.addView(over ? new View(this) : top, new LinearLayout.LayoutParams(-1, px(88)));   // taller: easier to hit while driving
         if (over) {
-            top.setBackgroundColor(bgs[Math.min(2, prefs.getInt("bg", 0))]);
             barSheet = new Sheet(this, top, true);
             barSheet.place(new android.graphics.Rect(0, 0, getResources().getDisplayMetrics().widthPixels, px(88)));
             barSheet.show(!paused);
         }
         FrameLayout middle = new FrameLayout(this);
-        middle.setPadding(px(28), px(6), px(24), px(10));
         boolean allowed = Settings.canDrawOverlays(this);
         // shortcut: without "over other apps" the service's windows do the job, but they also cover dialogs; the permission is the better way
         boolean sheets = navWindowOn() && Apps.slot(this, "nav") != null && (allowed || HomeService.running);
         View pager = home(sheets);
         middle.addView(pager, new FrameLayout.LayoutParams(-1, -1));
         View menu = drawer();
+        // Margins inside the pages, not around them: the car page then covers the shadow Android draws around the map window, visible by day.
+        for (View v : new View[]{homePages[0], homePages[1], menu}) v.setPadding(px(28), px(6), px(24), px(10));
         if (!sheets) middle.addView(menu, new FrameLayout.LayoutParams(-1, -1));
         else {
-            homePages[1].setBackgroundColor(bgs[Math.min(2, prefs.getInt("bg", 0))]);   // the map must not show through
+            // the map must not show through
+            homePages[1].setBackground(ground(px(88)));
             carPager = new HomePager(this);
             carPager.addView(homePages[1], new FrameLayout.LayoutParams(-1, -1));
             Sheet car = carSheet = new Sheet(this, carPager, !allowed), apps = drawerSheet = new Sheet(this, menu, !allowed);
@@ -438,6 +463,7 @@ public class MainActivity extends Activity {
         updateClock();
         showCachedWeather();
         bindMedia();
+        updateIndicators();
         showCar();
     }
 
@@ -476,9 +502,11 @@ public class MainActivity extends Activity {
 
     private View topBar() {
         FrameLayout bar = new PullBar(this);
+        bar.setBackground(new Duo(new android.graphics.drawable.ColorDrawable(nightColour()), dayBar(), false));
+        hairline(bar, Gravity.BOTTOM);
         LinearLayout all = row(this), r = row(this);   // r: clock, icons, date; the player lies over it and they swap during the swipe
         all.setPadding(px(28), 0, px(24), 0);
-        clock = text(this, "", 34, WHITE, true);
+        clock = text(this, "", 34, INK, true);
         clock.setTypeface(montserrat(700));
         clock.setOnLongClickListener(v -> { openSettings(); return true; });
         r.addView(clock);
@@ -494,14 +522,14 @@ public class MainActivity extends Activity {
         ((LinearLayout.LayoutParams) infoSep.getLayoutParams()).setMargins(px(16), 0, 0, 0);
         r.addView(infoSep);
         // | 12°C |   Jeudi 17 Décembre   |  the temperature centred between its two lines, the date in the space left
-        topTemp = text(this, "", 28, WHITE, true);   // same font as the clock, a little smaller
+        topTemp = text(this, "", 28, INK, true);   // same font as the clock, a little smaller
         topTemp.setTypeface(montserrat(700));
         topTemp.setPadding(px(18), 0, px(18), 0);
         r.addView(topTemp, new LinearLayout.LayoutParams(-2, -2));
         topSep = separator(this);
         ((LinearLayout.LayoutParams) topSep.getLayoutParams()).setMargins(0, 0, 0, 0);
         r.addView(topSep);
-        date = text(this, "", 28, WHITE, true);
+        date = text(this, "", 28, INK, true);
         date.setTypeface(montserrat(700));
         FrameLayout dateBox = new FrameLayout(this);
         dateBox.addView(date, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));   // wrap: re-measured every time the text changes
@@ -527,7 +555,7 @@ public class MainActivity extends Activity {
         all.addView(gridButton());
         bar.addView(all, new FrameLayout.LayoutParams(-1, -1));
         View handle = new View(this);   // decorative MIB4 handle, at the exact centre of the screen
-        handle.setBackground(box(GREY, 2, 0, 0));
+        handle.setBackground(box(GRIP, 2, 0, 0));
         FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(px(64), px(3), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         hp.topMargin = px(8);
         bar.addView(handle, hp);
@@ -535,7 +563,15 @@ public class MainActivity extends Activity {
         return bar;
     }
 
+    private static final java.util.Map<Integer, android.graphics.Typeface> FACES = new java.util.HashMap<>();
+
     private android.graphics.Typeface montserrat(int weight) {
+        android.graphics.Typeface f = FACES.get(weight);   // read from the file once: the screen is rebuilt faster
+        if (f == null) FACES.put(weight, f = loadMontserrat(weight));
+        return f;
+    }
+
+    private android.graphics.Typeface loadMontserrat(int weight) {
         try { return new android.graphics.Typeface.Builder(getAssets(), "Montserrat.ttf").setFontVariationSettings("'wght' " + weight).build(); }
         catch (Exception e) { return android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL); }
     }
@@ -545,7 +581,7 @@ public class MainActivity extends Activity {
         g.setColumnCount(4);
         for (int i = 0; i < 8; i++) {
             View d = new View(this);
-            d.setBackground(box(accent, 1.5f, 0, 0));
+            d.setBackground(box(ACCENT, 1.5f, 0, 0));
             GridLayout.LayoutParams p = new GridLayout.LayoutParams();
             p.width = px(11); p.height = px(11);
             p.setMargins(px(1.5f), px(1.5f), px(1.5f), px(1.5f));
@@ -561,18 +597,33 @@ public class MainActivity extends Activity {
         return f;
     }
 
+    private void hairline(FrameLayout bar, int side) {
+        View v = new View(this);
+        v.setBackground(box(HAIR, 0, 0, 0));
+        bar.addView(v, new FrameLayout.LayoutParams(-1, Math.max(1, px(1)), side));
+    }
+
     private View bottomBar() {
         FrameLayout bar = new FrameLayout(this);
-        bar.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFF071C24, 0xFF000000, 0xFF000000}));
+        bar.setBackground(new Duo(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFF071C24, 0xFF000000, 0xFF000000}), dayBar(), false));
+        hairline(bar, Gravity.TOP);
         View glow = new View(this);
-        glow.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0x00000000, (accent & 0x00FFFFFF) | 0x8C000000, 0x00000000}));
+        int deep = veil(dayAccent(), 0);
+        glow.setBackground(new Duo(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0x00000000, veil(accent, 0x8C), 0x00000000}),
+                new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{deep, veil(deep, 0x66), deep}), true));
         bar.addView(glow, new FrameLayout.LayoutParams(-1, px(2), Gravity.TOP));
 
         // Every button takes the full height of the bar: easy to hit while driving.
         LinearLayout r = row(this);
         r.setPadding(px(16), 0, px(20), 0);
-        r.addView(barIcon(R.drawable.ms_view_carousel_f, "Changer d'affichage d'accueil", v -> { closeDrawer(); showHomePage((homePage + 1) % homePages.length, true); }));
+        r.addView(barIcon(R.drawable.ms_view_carousel_f, 64, "Changer d'affichage d'accueil", v -> { closeDrawer(); showHomePage((homePage + 1) % homePages.length, true); }));
+        ViewGroup mode = (ViewGroup) barIcon(R.drawable.ms_sunny_f, 52, "", v -> setDay(!day));
+        sign = () -> {
+            ((ImageView) mode.getChildAt(0)).setImageResource(day ? R.drawable.ms_dark_mode_f : R.drawable.ms_sunny_f);
+            mode.setContentDescription(day ? "Passer en mode nuit" : "Passer en mode jour");
+        };
+        sign.run();
+        r.addView(mode);
         r.addView(separator(this));
         r.addView(slot("bot0", 48, 92));
         r.addView(slot("bot1", 48, 92));
@@ -580,8 +631,8 @@ public class MainActivity extends Activity {
         r.addView(slot("bot2", 48, 92));
         r.addView(slot("bot3", 48, 92));
         r.addView(separator(this));
-        r.addView(icon(this, R.drawable.ms_thermometer, 0xFFFF8A1E, 34));
-        temp = text(this, "--°", 42, WHITE, true);
+        r.addView(icon(this, R.drawable.ms_thermometer, ORANGE, 34));
+        temp = text(this, "--°", 42, INK, true);
         temp.setTypeface(montserrat(700));
         temp.setPadding(px(6), 0, 0, 0);
         r.addView(temp);
@@ -589,7 +640,7 @@ public class MainActivity extends Activity {
 
         FrameLayout home = new FrameLayout(this);   // on its own, at the exact centre of the screen
         View sq = new View(this);
-        sq.setBackground(box(0, 10, accent, 4));
+        sq.setBackground(box(0, 10, ACCENT, 4));
         home.addView(sq, new FrameLayout.LayoutParams(px(52), px(52), Gravity.CENTER));
         home.setContentDescription("Accueil / menu des applis");
         home.setOnClickListener(v -> { if (drawer.getVisibility() == View.VISIBLE) closeDrawer(); else openDrawer(); });
@@ -599,9 +650,9 @@ public class MainActivity extends Activity {
         return bar;
     }
 
-    private View barIcon(int res, String desc, View.OnClickListener l) {
+    private View barIcon(int res, float size, String desc, View.OnClickListener l) {
         FrameLayout f = new FrameLayout(this);
-        f.addView(icon(this, res, accent, 64), new FrameLayout.LayoutParams(px(64), px(64), Gravity.CENTER));
+        f.addView(icon(this, res, ACCENT, size), new FrameLayout.LayoutParams(px(size), px(size), Gravity.CENTER));
         f.setContentDescription(desc);
         f.setOnClickListener(l);
         f.setLayoutParams(new LinearLayout.LayoutParams(px(92), -1));
@@ -720,7 +771,7 @@ public class MainActivity extends Activity {
     /** Page 2: big clock, date, weather and the car, like the MIB4 vehicle screen. */
     private View homeCar() {
         FrameLayout f = new FrameLayout(this);
-        // Warm brown glow behind the car, as in the mockup (rgba(176,122,78,.18) fading to black).
+        // Night only: warm brown glow behind the car, as in the mockup (rgba(176,122,78,.18) fading to black).
         View glow = new View(this) {
             @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
                 GradientDrawable g = new GradientDrawable();
@@ -731,7 +782,11 @@ public class MainActivity extends Activity {
                 setBackground(g);
             }
         };
-        f.addView(glow, new FrameLayout.LayoutParams(-1, -1));
+        FrameLayout.LayoutParams gp = new FrameLayout.LayoutParams(-1, -1);
+        gp.setMargins(px(-28), px(-6), px(-24), px(-10));   // over the margins of the page too: no edge
+        f.setClipToPadding(false);
+        f.addView(glow, gp);
+        live(glow, o -> ((View) o).setAlpha(1 - light));
         ImageView car = new ImageView(this);
         car.setImageResource(R.drawable.cc_car);
         car.setAdjustViewBounds(true);
@@ -744,7 +799,7 @@ public class MainActivity extends Activity {
         if (withTitle) {
             TextView tt = new TextView(this);
             tt.setText(title);
-            tt.setTextColor(WHITE);
+            ink(tt, INK);
             tt.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL));   // same face as the date
             tt.setLetterSpacing(0.02f);
             tt.setMaxLines(1);
@@ -757,14 +812,14 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(-1, -2);
         ip.topMargin = withTitle ? px(76) : 0;
         carBox.addView(car, ip);
-        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(px(745), -2, Gravity.END | Gravity.CENTER_VERTICAL);
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(px(732), -2, Gravity.END | Gravity.CENTER_VERTICAL);
         cp.topMargin = withTitle ? px(-5) : px(110);
-        cp.rightMargin = px(22);
+        cp.rightMargin = px(28);
         f.addView(carBox, cp);
         LinearLayout c = col(this);
         c.setGravity(Gravity.CENTER_VERTICAL);
         c.setPadding(px(20), 0, 0, 0);
-        bigClock = text(this, "", 150, WHITE, false);
+        bigClock = text(this, "", 150, INK, false);
         bigClock.setTypeface(montserrat(600));
         bigClock.setLetterSpacing(-0.02f);
         bigClock.setIncludeFontPadding(false);
@@ -774,33 +829,38 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(px(440), -2);   // "00:00" is wider than the date: room on both sides
         bp.setMargins(px(-20), 0, px(-20), 0);
         c.addView(bigClock, bp);
-        bigDate = text(this, "", 26, 0xFFD8DADD, false);
+        bigDate = text(this, "", 26, SOFT, false);
         bigDate.setTypeface(montserrat(600));
+        inkBold(bigDate, SOFT, .02f);
         bigDate.setSingleLine(true);   // updateClock makes it as wide as the clock
         bigDate.setGravity(Gravity.CENTER_HORIZONTAL);
         c.addView(bigDate, new LinearLayout.LayoutParams(px(400), -2));
         View rule = new View(this);
-        rule.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{accent, accent & 0x00FFFFFF}));
-        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(px(400), px(1.5f));
+        rule.setBackground(new Duo(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{accent, veil(accent, 0)}),
+                new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xFF1F3542, 0x001F3542}), true));
+        live(rule, o -> ((View) o).setScaleY(.6f + .4f * light));
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(px(400), px(2.5f));
         rp.setMargins(0, px(10), 0, px(10));
         c.addView(rule, rp);
         LinearLayout w = row(this);
         w.setGravity(Gravity.CENTER_VERTICAL);
-        p2Icon = icon(this, R.drawable.ms_sunny_f, 0xFFFFC23D, 54);
+        p2Icon = icon(this, R.drawable.ms_sunny_f, SUN, 54);
         w.addView(p2Icon);
-        p2Temp = text(this, "–", 54, WHITE, false);   // everything here in the font of the clock and the date
+        p2Temp = text(this, "–", 54, INK, false);   // everything here in the font of the clock and the date
         p2Temp.setTypeface(montserrat(700));
         p2Temp.setPadding(px(10), 0, px(16), 0);
         w.addView(p2Temp);
         LinearLayout wd = col(this);
-        p2Desc = text(this, "", 21, WHITE, false);
+        p2Desc = text(this, "", 21, INK, false);
         p2Desc.setTypeface(montserrat(600));
+        inkBold(p2Desc, INK, .02f);
         p2Desc.setSingleLine(false);   // a single-line text is cut instead of shrinking
         p2Desc.setMaxLines(1);
         p2Desc.setEllipsize(null);
         p2Desc.setAutoSizeTextTypeUniformWithConfiguration(px(14), px(21), 1, android.util.TypedValue.COMPLEX_UNIT_PX);
-        p2City = text(this, "", 17, 0xFFD8DADD, false);
+        p2City = text(this, "", 17, SOFT, false);
         p2City.setTypeface(montserrat(500));
+        inkBold(p2City, SOFT, .035f);
         wd.addView(p2Desc, new LinearLayout.LayoutParams(-1, px(30)));
         wd.addView(p2City);
         w.addView(wd, new LinearLayout.LayoutParams(0, -2, 1));
@@ -808,17 +868,17 @@ public class MainActivity extends Activity {
         LinearLayout st = row(this);
         st.setGravity(Gravity.CENTER_VERTICAL);
         st.setPadding(0, px(14), 0, 0);
-        p2Hi = stat(st, R.drawable.arrow_up_bold, 0xFFFF8A1E);
+        p2Hi = stat(st, R.drawable.arrow_up_bold, CAR_HI);
         st.addView(new View(this), weight(1));   // spread out to end under the clock and the date
-        p2Lo = stat(st, R.drawable.arrow_down_bold, 0xFF5BC8E8);
+        p2Lo = stat(st, R.drawable.arrow_down_bold, CAR_LO);
         st.addView(new View(this), weight(1));
         statSep(st);
         st.addView(new View(this), weight(1));   // same room on both sides of each line
-        p2Wind = stat(st, R.drawable.ms_air_f, 0xFF5BC8E8);
+        p2Wind = stat(st, R.drawable.ms_air_f, CAR_LO);
         st.addView(new View(this), weight(1));
         statSep(st);
         st.addView(new View(this), weight(1));
-        p2Hum = stat(st, R.drawable.ms_humidity_percentage_f, 0xFF5BC8E8);
+        p2Hum = stat(st, R.drawable.ms_humidity_percentage_f, CAR_LO);
         c.addView(st, new LinearLayout.LayoutParams(px(400), -2));
         f.addView(c, new FrameLayout.LayoutParams(px(560), -1, Gravity.START));
         // only the weather lines open the weather app; the car, the clock and empty space do nothing
@@ -832,8 +892,9 @@ public class MainActivity extends Activity {
 
     private TextView stat(LinearLayout parent, int icon, int color) {
         parent.addView(icon(this, icon, color, 21));
-        TextView t = text(this, "–", 21, WHITE, false);
+        TextView t = text(this, "–", 21, INK, false);
         t.setTypeface(montserrat(600));
+        inkBold(t, INK, .02f);
         t.setPadding(px(4), 0, 0, 0);
         parent.addView(t);
         return t;
@@ -841,8 +902,9 @@ public class MainActivity extends Activity {
 
     private void statSep(LinearLayout parent) {
         View v = new View(this);
-        v.setBackgroundColor(0xFF2A2D33);
-        parent.addView(v, new LinearLayout.LayoutParams(px(1), px(22)));
+        v.setBackground(box(STAT, 0, 0, 0));
+        live(v, o -> ((View) o).setScaleX(.4f + .6f * light));
+        parent.addView(v, new LinearLayout.LayoutParams(px(2.5f), px(22)));
     }
 
     private View homeTiles() {
@@ -865,7 +927,7 @@ public class MainActivity extends Activity {
     private View mapTile() {
         FrameLayout f = new FrameLayout(this);
         boolean night = tw.lights == 1 && prefs.getBoolean("night_dim", true);
-        f.setBackground(box(navWindowOn() || night ? 0xFF23262B : 0xFFE3E3E6, 10, 0, 0));
+        f.setBackground(box(navWindowOn() ? MAP_BOX : night ? 0xFF23262B : 0xFFE3E3E6, 10, 0, 0));
         f.setClipToOutline(true);
         mapTileView = f;
         Apps.AppInfo nav = Apps.slot(this, "nav");
@@ -873,7 +935,7 @@ public class MainActivity extends Activity {
         if (navWindowOn()) {
             // Window mode: the nav app itself (live map) covers the whole tile. Full screen: its icon in the apps menu.
             FrameLayout area = new FrameLayout(this);
-            TextView wait = text(this, nav == null ? "Appui long : choisir l'appli GPS" : "Ouverture de " + name + "…", 22, GREY, false);
+            TextView wait = text(this, nav == null ? "Appui long : choisir l'appli GPS" : "Ouverture de " + name + "…", 22, WAIT, false);
             LinearLayout loading = col(this);   // seen only while the live map is not there: never a picture of the screen
             loading.setGravity(Gravity.CENTER);
             if (nav != null) {
@@ -1017,19 +1079,20 @@ public class MainActivity extends Activity {
         t.addView(tileHeader(text(this, "Boussole", 20, 0xFFD8DADD, false), "speed"));
         LinearLayout alt = row(this);   // a mountain stands for the word "Altitude"
         alt.setGravity(Gravity.CENTER);
-        alt.addView(icon(this, R.drawable.altitude, accent, 22));
-        altText = text(this, "–", 16, accent, false);
+        alt.addView(icon(this, R.drawable.altitude, ACCENT, 22));
+        altText = text(this, altText == null ? "–" : altText.getText().toString(), 16, ACCENT, false);   // kept when the screen is rebuilt
         altText.setTypeface(montserrat(600));
         altText.setPadding(px(6), 0, 0, 0);
         alt.addView(altText);
         LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-1, -2);
         ap.topMargin = px(3);
         t.addView(alt, ap);
-        compass = new CompassView(this, accent, montserrat(800));
+        compass = new CompassView(this, montserrat(800));
+        live(compass, o -> ((View) o).invalidate());
         LinearLayout.LayoutParams dial = new LinearLayout.LayoutParams(-1, 0, 1);
         dial.setMargins(0, px(10), 0, px(9));   // the altitude and the heading must not touch the dial
         t.addView(compass, dial);
-        compassText = text(this, "– · –°", 23, WHITE, true);
+        compassText = text(this, "– · –°", 23, INK, true);
         compassText.setTypeface(montserrat(700));
         compassText.setGravity(Gravity.CENTER_HORIZONTAL);
         t.addView(compassText, new LinearLayout.LayoutParams(-1, -2));
@@ -1050,11 +1113,10 @@ public class MainActivity extends Activity {
     /** Dial drawn in code: ring, ticks every 10°, N/E/S/O letters turning with the heading, fixed marker on top. */
     static class CompassView extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final int accent;
         private float heading, shown;
         private android.animation.ValueAnimator anim;
         private final android.graphics.Typeface face;
-        CompassView(Context c, int accent, android.graphics.Typeface face) { super(c); this.accent = accent; this.face = face; }
+        CompassView(Context c, android.graphics.Typeface face) { super(c); this.face = face; }
         void setHeading(float deg, boolean animate) {
             heading = deg;
             if (anim != null) anim.cancel();
@@ -1069,19 +1131,19 @@ public class MainActivity extends Activity {
         @Override protected void onDraw(Canvas c) {
             float cx = getWidth() / 2f, cy = getHeight() / 2f, r = Math.min(cx, cy) - 4;
             if (r <= 10) return;
-            p.setStyle(Paint.Style.FILL);   // deep blue glass, darker at the edge
-            p.setShader(new android.graphics.RadialGradient(cx, cy, r, 0xFF0F3547, 0xFF050C11, android.graphics.Shader.TileMode.CLAMP));
+            p.setStyle(Paint.Style.FILL);   // deep blue glass, darker at the edge; frosted white by day
+            p.setShader(new android.graphics.RadialGradient(cx, cy, r, col(GLASS), col(GLASS_EDGE), android.graphics.Shader.TileMode.CLAMP));
             c.drawCircle(cx, cy, r, p);
             p.setStyle(Paint.Style.STROKE);   // metal ring lit from above, like the edge of the tile
             p.setStrokeWidth(r * 0.045f);
-            p.setShader(new android.graphics.LinearGradient(cx, cy - r, cx, cy + r, 0xFF3C9DC6, 0xFF0A3244, android.graphics.Shader.TileMode.CLAMP));
+            p.setShader(new android.graphics.LinearGradient(cx, cy - r, cx, cy + r, col(RING), col(RING_LOW), android.graphics.Shader.TileMode.CLAMP));
             c.drawCircle(cx, cy, r, p);
             p.setShader(null);
             c.save();
             c.rotate(-shown, cx, cy);   // the rose turns, the marker stays: heading always reads at the top
             for (int a = 0; a < 360; a += 10) {
                 boolean major = a % 90 == 0, mid = a % 30 == 0;
-                p.setColor(major ? WHITE : mid ? 0xFFC9D6DC : 0xFF5F8494);
+                p.setColor(col(major ? INK : mid ? TICK : TICK_SMALL));
                 p.setStrokeWidth(major ? r * 0.05f : r * 0.025f);
                 float in = r * (major ? 0.78f : mid ? 0.84f : 0.88f);
                 double rad = Math.toRadians(a);
@@ -1096,7 +1158,7 @@ public class MainActivity extends Activity {
             for (int i = 0; i < 4; i++) {
                 double rad = Math.toRadians(i * 90);
                 float x = cx + (float) Math.sin(rad) * r * 0.55f, y = cy - (float) Math.cos(rad) * r * 0.55f + r * 0.105f;
-                p.setColor(i == 0 ? 0xFFFF3048 : WHITE);
+                p.setColor(col(i == 0 ? NORTH : INK));
                 c.save();
                 c.rotate(i * 90, x, y - r * 0.105f);   // letters face outward, like a real rose
                 c.drawText(l[i], x, y, p);
@@ -1109,7 +1171,7 @@ public class MainActivity extends Activity {
             m.lineTo(cx - r * 0.09f, cy - r * 0.80f);
             m.lineTo(cx + r * 0.09f, cy - r * 0.80f);
             m.close();
-            p.setColor(accent);
+            p.setColor(col(ACCENT));
             c.drawPath(m, p);
             c.drawCircle(cx, cy, r * 0.05f, p);
         }
@@ -1136,23 +1198,23 @@ public class MainActivity extends Activity {
         mid.setGravity(Gravity.CENTER);
         LinearLayout r = row(this);
         r.setGravity(Gravity.CENTER);
-        weatherIcon = icon(this, R.drawable.ms_partly_cloudy_day_f, 0xFFFFC23D, 64);
+        weatherIcon = icon(this, R.drawable.ms_partly_cloudy_day_f, SUN, 64);
         r.addView(weatherIcon);
-        weatherTemp = text(this, "--°", 60, WHITE, true);
+        weatherTemp = text(this, "--°", 60, INK, true);
         weatherTemp.setTypeface(montserrat(700));
         weatherTemp.setPadding(px(10), 0, 0, 0);
         r.addView(weatherTemp, new LinearLayout.LayoutParams(-2, -2));
         mid.addView(r, new LinearLayout.LayoutParams(-2, -2));
         LinearLayout range = row(this);
-        weatherHi = extreme(range, R.drawable.arrow_up_bold, 0xFFFF9A3C);
+        weatherHi = extreme(range, R.drawable.arrow_up_bold, HI);
         range.addView(gap(this, 22));
-        weatherLo = extreme(range, R.drawable.arrow_down_bold, 0xFF4FC3F0);
+        weatherLo = extreme(range, R.drawable.arrow_down_bold, LO);
         range.setVisibility(View.GONE);
         weatherRange = range;
         LinearLayout.LayoutParams wr = new LinearLayout.LayoutParams(-2, -2);
         wr.setMargins(0, px(11), 0, px(10));
         mid.addView(range, wr);
-        weatherDesc = text(this, "En attente de position", 18, WHITE, false);
+        weatherDesc = text(this, "En attente de position", 18, INK, false);
         weatherDesc.setTypeface(montserrat(600));
         weatherDesc.setSingleLine(false);   // a single-line text is cut instead of shrinking
         weatherDesc.setMaxLines(1);
@@ -1188,7 +1250,7 @@ public class MainActivity extends Activity {
         r.setClipToPadding(false);
         mediaArt = new ImageView(this);
         mediaArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        mediaArt.setBackground(box(0xFF1A1C20, 18, 0, 0));
+        mediaArt.setBackground(box(CARD, 18, 0, 0));
         mediaArt.setClipToOutline(true);
         mediaArt.setElevation(px(16));
         r.addView(mediaArt, lp(216, 216));
@@ -1196,10 +1258,11 @@ public class MainActivity extends Activity {
         tx.setGravity(Gravity.CENTER_HORIZONTAL);
         LinearLayout words = col(this);
         words.setGravity(Gravity.CENTER);
-        mediaTitle = text(this, "Aucune lecture", 30, WHITE, true);
+        mediaTitle = text(this, "Aucune lecture", 30, OVER, true);
         mediaTitle.setTypeface(montserrat(800));
-        mediaArtist = text(this, "", 20, 0xE6FFFFFF, false);
+        mediaArtist = text(this, "", 20, OVER2, false);
         mediaArtist.setTypeface(montserrat(500));
+        inkBold(mediaArtist, OVER2, .02f);
         for (TextView v : new TextView[]{mediaTitle, mediaArtist}) { v.setSingleLine(false); v.setGravity(Gravity.CENTER); }
         mediaTitle.setMaxLines(3);
         mediaArtist.setMaxLines(2);
@@ -1210,7 +1273,7 @@ public class MainActivity extends Activity {
         LinearLayout prog = col(this);
         FrameLayout bar = new FrameLayout(this);
         View track = new View(this);
-        track.setBackground(box(0x38FFFFFF, 3, 0, 0));
+        track.setBackground(box(TRACK, 3, 0, 0));
         bar.addView(track, new FrameLayout.LayoutParams(-1, px(6), Gravity.CENTER_VERTICAL));
         mediaFill = new View(this);
         mediaFill.setBackground(box(WHITE, 3, 0, 0));
@@ -1221,10 +1284,12 @@ public class MainActivity extends Activity {
         mediaBar = bar;
         prog.addView(mediaBar, new LinearLayout.LayoutParams(-1, px(14)));
         LinearLayout times = row(this);
-        mediaTime = text(this, "", 15, 0xD0FFFFFF, false);
-        mediaEnd = text(this, "", 15, 0xD0FFFFFF, false);
+        mediaTime = text(this, "", 15, OVER3, false);
+        mediaEnd = text(this, "", 15, OVER3, false);
         mediaTime.setTypeface(montserrat(500));
+        inkBold(mediaTime, OVER3, .02f);
         mediaEnd.setTypeface(montserrat(500));
+        inkBold(mediaEnd, OVER3, .02f);
         times.addView(mediaTime);
         times.addView(new View(this), weight(1));
         times.addView(mediaEnd);
@@ -1235,12 +1300,12 @@ public class MainActivity extends Activity {
         tx.addView(prog, gp);
         LinearLayout ctl = row(this);
         ctl.setGravity(Gravity.CENTER);
-        View prev = roundButton(this, R.drawable.ms_skip_previous_f, WHITE, 0x33FFFFFF, 0, 58, "Précédent");
+        View prev = roundButton(this, R.drawable.ms_skip_previous_f, OVER, ROUND, 0, 58, "Précédent");
         prev.setOnClickListener(v -> media(KeyEvent.KEYCODE_MEDIA_PREVIOUS));
         FrameLayout play = roundButton(this, R.drawable.ms_play_arrow_f, 0xFF06242D, WHITE, 0, 70, "Lecture / pause");
         playIcon = (ImageView) play.getChildAt(0);
         play.setOnClickListener(v -> media(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
-        View next = roundButton(this, R.drawable.ms_skip_next_f, WHITE, 0x33FFFFFF, 0, 58, "Suivant");
+        View next = roundButton(this, R.drawable.ms_skip_next_f, OVER, ROUND, 0, 58, "Suivant");
         next.setOnClickListener(v -> media(KeyEvent.KEYCODE_MEDIA_NEXT));
         ctl.addView(prev); ctl.addView(gap(this, 14)); ctl.addView(play); ctl.addView(gap(this, 14)); ctl.addView(next);
         tx.addView(ctl);
@@ -1262,12 +1327,13 @@ public class MainActivity extends Activity {
         r.addView(radioLogo, lp(216, 216));
         LinearLayout tx = col(this);
         tx.setGravity(Gravity.CENTER_HORIZONTAL);
-        radioName = text(this, "", 34, WHITE, true);
+        radioName = text(this, "", 34, OVER, true);
         radioName.setTypeface(montserrat(800));
         radioName.setSingleLine(false);
         radioName.setGravity(Gravity.CENTER);
-        radioFreq = text(this, "", 24, 0xE6FFFFFF, false);
+        radioFreq = text(this, "", 24, OVER2, false);
         radioFreq.setTypeface(montserrat(500));
+        inkBold(radioFreq, OVER2, .02f);
         radioFreq.setGravity(Gravity.CENTER);
         LinearLayout words = col(this);
         words.setGravity(Gravity.CENTER);
@@ -1278,9 +1344,9 @@ public class MainActivity extends Activity {
         tx.addView(words, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout ctl = row(this);
         ctl.setGravity(Gravity.CENTER);
-        View prev = roundButton(this, R.drawable.ms_skip_previous_f, WHITE, 0x33FFFFFF, 0, 66, "Station précédente");
+        View prev = roundButton(this, R.drawable.ms_skip_previous_f, OVER, ROUND, 0, 66, "Station précédente");
         prev.setOnClickListener(v -> media(KeyEvent.KEYCODE_MEDIA_PREVIOUS));
-        View next = roundButton(this, R.drawable.ms_skip_next_f, WHITE, 0x33FFFFFF, 0, 66, "Station suivante");
+        View next = roundButton(this, R.drawable.ms_skip_next_f, OVER, ROUND, 0, 66, "Station suivante");
         next.setOnClickListener(v -> media(KeyEvent.KEYCODE_MEDIA_NEXT));
         ctl.addView(prev); ctl.addView(gap(this, 34)); ctl.addView(next);
         tx.addView(ctl);
@@ -1322,22 +1388,92 @@ public class MainActivity extends Activity {
         if (color == tileTint) return;
         tileTint = color;
         playIcon.setColorFilter(shade(color, .34f));
-        GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{shade(color, .62f), shade(color, .30f), shade(color, .12f)});
+        mediaFill.setBackground(box(WHITE, deep(color), 3));
+        GradientDrawable knob = box(WHITE, deep(color), 0);
+        knob.setShape(GradientDrawable.OVAL);
+        mediaKnob.setBackground(knob);
+        // by day the same colour, but see-through: the pale background of the screen shows behind it
+        mediaTileView.setBackground(new Duo(
+                tilePaint(new int[]{shade(color, .62f), shade(color, .30f), shade(color, .12f)}, veil(color, 0xB0)),
+                tilePaint(new int[]{veil(color, 0x80), veil(color, 0x59), veil(color, 0x40)}, veil(color, 0x4D)), true));
+    }
+
+    private static android.graphics.drawable.Drawable tilePaint(int[] run, int halo) {
+        GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TL_BR, run);
         base.setCornerRadius(px(14));
         GradientDrawable glow = new GradientDrawable();   // light behind the logo, which makes it stand out
         glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
         glow.setGradientCenter(.27f, .5f);
         glow.setGradientRadius(px(250));
-        glow.setColors(new int[]{(shade(color, 1f) & 0x00FFFFFF) | 0xB0000000, color & 0x00FFFFFF});
+        glow.setColors(new int[]{halo, veil(halo, 0)});
         glow.setCornerRadius(px(14));
-        mediaTileView.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{base, glow}));
+        return new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{base, glow});
     }
 
     /** Station logo, cut out with its own shadow; or the radio glyph on a card when the station is not known. */
     private void logoCard(ImageView v, Bitmap logo, float radius, float pad) {
-        v.setBackground(logo != null ? null : box(0xFF1A1C20, radius, 0, 0));
-        if (logo != null) { v.clearColorFilter(); v.setPadding(0, 0, 0, 0); v.setImageBitmap(logo); }
-        else { v.setImageResource(R.drawable.ms_radio_f); v.setColorFilter(0xFFFF8A1E); v.setPadding(px(pad), px(pad), px(pad), px(pad)); }
+        v.setBackground(logo != null ? null : box(CARD, radius, 0, 0));
+        if (logo != null) {
+            if (v.getTag() == logo) return;   // called every second
+            v.setTag(logo);
+            v.clearColorFilter();
+            v.setPadding(0, 0, 0, 0);
+            v.setImageDrawable(new Duo(new android.graphics.drawable.BitmapDrawable(getResources(), logo),
+                    new android.graphics.drawable.BitmapDrawable(getResources(), dayLogo(logo, deep(stationColor(cur.art), .24f))), true));
+        } else { v.setTag(null); v.setImageResource(R.drawable.ms_radio_f); tint(v, 0xFFFF8A1E); v.setPadding(px(pad), px(pad), px(pad), px(pad)); }
+    }
+
+    private static int veil(int c, int alpha) { return c & 0x00FFFFFF | alpha << 24; }
+
+    /** The colour, dark enough to be read on its own veil. */
+    private static int deep(int c) { return deep(c, .42f); }
+
+    private static int deep(int c, float most) {
+        float[] hsv = new float[3];
+        Color.colorToHSV(c, hsv);
+        hsv[2] = Math.min(hsv[2], most);
+        return Color.HSVToColor(hsv);
+    }
+
+    private final java.util.Map<Bitmap, Bitmap> dayLogos = new java.util.WeakHashMap<>();
+
+    /**
+     * The logo for the pale background of the day mode: without the soft shadow drawn in the picture, whose square edge would show,
+     * and with its free white letters in a dark colour. White surrounded by a colour of the logo stays white: the two cases are far
+     * apart (over 90 % of the outline on empty space, or under 50 %, measured on all our logos).
+     */
+    private Bitmap dayLogo(Bitmap logo, int ink) {
+        Bitmap done = dayLogos.get(logo);
+        if (done != null) return done;
+        int w = logo.getWidth(), h = logo.getHeight(), n = w * h;
+        int[] p = new int[n], heap = new int[n];
+        logo.getPixels(p, 0, w, 0, 0, w, h);
+        byte[] kind = new byte[n];   // 0 empty or shadow, 1 colour, 2 white, 3 white already seen
+        for (int k = 0; k < n; k++) {
+            int c = p[k], a = c >>> 24, r = Color.red(c), g = Color.green(c), b = Color.blue(c);
+            int lo = Math.min(r, Math.min(g, b)), hi = Math.max(r, Math.max(g, b));
+            kind[k] = (byte) (a < 153 ? 0 : lo > 165 && hi - lo < 50 ? 2 : 1);
+            p[k] = c & 0x00FFFFFF | Math.max(0, Math.min(255, Math.round(2.5f * a - 382))) << 24;
+        }
+        for (int s = 0; s < n; s++) {
+            if (kind[s] != 2) continue;
+            int size = 1, empty = 0, colour = 0;
+            heap[0] = s;
+            kind[s] = 3;
+            for (int at = 0; at < size; at++) {   // the whole white patch
+                int k = heap[at], x = k % w;
+                for (int side = 0; side < 4; side++) {
+                    int j = side == 0 ? (x > 0 ? k - 1 : -1) : side == 1 ? (x < w - 1 ? k + 1 : -1) : side == 2 ? k - w : k + w;
+                    if (j < 0 || j >= n || kind[j] == 0) empty++;
+                    else if (kind[j] == 1) colour++;
+                    else if (kind[j] == 2) { kind[j] = 3; heap[size++] = j; }
+                }
+            }
+            if (empty > .8f * (empty + colour)) for (int at = 0; at < size; at++) p[heap[at]] = p[heap[at]] & 0xFF000000 | ink & 0x00FFFFFF;
+        }
+        done = Bitmap.createBitmap(p, w, h, Bitmap.Config.ARGB_8888);
+        dayLogos.put(logo, done);
+        return done;
     }
 
     private static int shade(int c, float k) {
@@ -1378,8 +1514,9 @@ public class MainActivity extends Activity {
         drawer.setVisibility(View.GONE);
         drawer.setOnClickListener(v -> closeDrawer());
         SwipePanel panel = new SwipePanel(this);
-        panel.setBackground(box(0xFF1B1B1D, 6, 0, 0));
-        panel.setElevation(px(20));
+        panel.setBackground(box(PANEL, 6, 0, 0));
+        live(panel, o -> ((View) o).setElevation(px(20) - px(12) * light));
+        drawer.setClipToPadding(false);   // its shadow must not be cut
         panel.setClickable(true);
         LinearLayout c = col(this);
         c.setPadding(px(50), px(24), px(30), px(14));   // no header: closes by tapping outside an app or the bottom button
@@ -1462,7 +1599,7 @@ public class MainActivity extends Activity {
             m.setClipChildren(false);
             miniArt = new ImageView(this);
             miniArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            miniArt.setBackground(box(0xFF1A1C20, 13, 0, 0));
+            miniArt.setBackground(box(CARD, 13, 0, 0));
             miniArt.setClipToOutline(true);
             miniArt.setElevation(px(10));
             m.addView(miniArt, lp(72, 72));
@@ -1470,7 +1607,9 @@ public class MainActivity extends Activity {
         LinearLayout tx = col(this);
         tx.setPadding(px(style == 0 ? MINI_GAP : 29), 0, px(style == 0 ? 6 : 0), 0);
         tx.setGravity(Gravity.CENTER_HORIZONTAL);
-        miniTitle = new Ui.Ticker(this, 30, WHITE, montserrat(800));
+        int fg = style == 1 ? WHITE : OVER;   // the card stays dark by day
+        miniTitle = new Ui.Ticker(this, 30, col(fg), montserrat(800));
+        live(miniTitle, o -> ((Ui.Ticker) o).setColor(col(fg)));
         tx.addView(miniTitle, new LinearLayout.LayoutParams(-1, -2));
         if (style == 1) {
             miniSrc = text(this, "", 16, WHITE, true);
@@ -1483,7 +1622,7 @@ public class MainActivity extends Activity {
             miniArtist = new Ui.Ticker(this, 19, WHITE, montserrat(600));
             tx.addView(miniArtist, new LinearLayout.LayoutParams(-1, -2));
             FrameLayout bar = new FrameLayout(this);
-            bar.setBackground(box(0x38FFFFFF, 2, 0, 0));
+            bar.setBackground(box(TRACK, 2, 0, 0));
             miniFill = new View(this);
             miniFill.setBackground(box(WHITE, 2, 0, 0));
             bar.addView(miniFill, new FrameLayout.LayoutParams(0, -1));
@@ -1503,10 +1642,10 @@ public class MainActivity extends Activity {
             m.addView(miniPlay);
             m.addView(miniRound(R.drawable.ms_skip_next_f, KeyEvent.KEYCODE_MEDIA_NEXT, "Suivant"));
         } else {
-            m.addView(miniButton(R.drawable.ms_skip_previous_f, 56, WHITE, KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Précédent"));
-            miniPlay = (ViewGroup) miniButton(R.drawable.ms_play_arrow_f, 72, accent, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, "Lecture / pause");
+            m.addView(miniButton(R.drawable.ms_skip_previous_f, 56, fg, KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Précédent"));
+            miniPlay = (ViewGroup) miniButton(R.drawable.ms_play_arrow_f, 72, style == 2 ? ACCENT : accent, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, "Lecture / pause");
             m.addView(miniPlay);
-            m.addView(miniButton(R.drawable.ms_skip_next_f, 56, WHITE, KeyEvent.KEYCODE_MEDIA_NEXT, "Suivant"));
+            m.addView(miniButton(R.drawable.ms_skip_next_f, 56, fg, KeyEvent.KEYCODE_MEDIA_NEXT, "Suivant"));
         }
         m.setOnClickListener(v -> { if (!open(playingApp())) chooseFor("media"); });   // tap: open the app that is playing
         miniPlain = m;
@@ -1535,12 +1674,12 @@ public class MainActivity extends Activity {
         LinearLayout tx = col(this);
         tx.setGravity(Gravity.CENTER);
         tx.setPadding(px(MINI_GAP), 0, 0, 0);
-        miniName = text(this, "", 34, WHITE, true);
+        miniName = text(this, "", 34, OVER, true);
         miniName.setTypeface(montserrat(800));
         miniName.setGravity(Gravity.CENTER);
         miniName.setIncludeFontPadding(false);
         tx.addView(miniName, new LinearLayout.LayoutParams(-1, -2));
-        miniFreq = text(this, "", 22, WHITE, false);
+        miniFreq = text(this, "", 22, OVER, false);
         miniFreq.setTypeface(montserrat(600));
         miniFreq.setGravity(Gravity.CENTER);
         miniFreq.setIncludeFontPadding(false);
@@ -1559,10 +1698,10 @@ public class MainActivity extends Activity {
 
     /** Round button in an 80 px area as high as the bar. */
     private View miniRound(int icon, int key, String desc) {
-        ViewGroup f = (ViewGroup) miniButton(icon, 52, WHITE, key, desc);
+        ViewGroup f = (ViewGroup) miniButton(icon, 52, OVER, key, desc);
         View glyph = f.getChildAt(0);
         glyph.setPadding(px(11), px(11), px(11), px(11));
-        glyph.setBackground(circle(0x33FFFFFF, 0, 0));
+        glyph.setBackground(circle(ROUND, 0, 0));
         f.setLayoutParams(new LinearLayout.LayoutParams(px(80), -1));
         return f;
     }
@@ -1598,16 +1737,24 @@ public class MainActivity extends Activity {
         if (color == miniTint || miniGlow == null) return;
         miniTint = color;
         int soft = 0xFF000000 | mix(color >> 16) << 16 | mix(color >> 8) << 8 | mix(color);
-        miniFreq.setTextColor(soft);
-        if (miniArtist != null) { miniArtist.setColor(soft); ((ImageView) miniPlay.getChildAt(0)).setColorFilter(shade(color, .34f)); }
-        GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{shade(color, .72f), shade(color, .36f), color & 0x00FFFFFF});
-        GradientDrawable light = new GradientDrawable();   // behind the logo
-        light.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-        light.setGradientCenter(.09f, .5f);
-        light.setGradientRadius(px(190));
-        light.setColors(new int[]{(color & 0x00FFFFFF) | 0xC0000000, color & 0x00FFFFFF});
-        miniGlow.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{base, light}));
+        live(miniFreq, o -> ((TextView) o).setTextColor(blend(soft, DARK)));
+        if (miniArtist != null) {
+            live(miniArtist, o -> ((Ui.Ticker) o).setColor(blend(soft, DARK)));
+            miniFill.setBackground(box(WHITE, deep(color), 2));
+            ((ImageView) miniPlay.getChildAt(0)).setColorFilter(shade(color, .34f));
+        }
+        miniGlow.setBackground(new Duo(miniPaint(new int[]{shade(color, .72f), shade(color, .36f), veil(color, 0)}, veil(color, 0xC0)),
+                miniPaint(new int[]{veil(color, 0x8C), veil(color, 0x59), veil(color, 0)}, veil(color, 0x40)), true));
         ((ViewGroup) miniGlow).getChildAt(0).setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{color, color, color & 0x00FFFFFF}));
+    }
+
+    private static android.graphics.drawable.Drawable miniPaint(int[] run, int halo) {
+        GradientDrawable glow = new GradientDrawable();   // behind the logo
+        glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        glow.setGradientCenter(.09f, .5f);
+        glow.setGradientRadius(px(190));
+        glow.setColors(new int[]{halo, veil(halo, 0)});
+        return new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, run), glow});
     }
 
     /** Colour of the cover, else of the source; a black and white cover gives a blue rather than a grey. */
@@ -1765,7 +1912,7 @@ public class MainActivity extends Activity {
             LinearLayout cell = col(this);
             cell.setGravity(Gravity.CENTER);
             cell.addView(appIcon(this, a, 112, vw), lp(112, 112));
-            TextView l = text(this, a.label, 22, WHITE, false);
+            TextView l = text(this, a.label, 22, INK, false);
             l.setGravity(Gravity.CENTER);
             l.setPadding(px(4), px(12), px(4), 0);
             l.setMaxWidth(cellW - px(8));
@@ -1779,7 +1926,7 @@ public class MainActivity extends Activity {
         drawerDots.removeAllViews();
         for (int i = 0; i < pages; i++) {
             View d = new View(this);
-            d.setBackground(circle(i == page ? WHITE : 0xFF6A6D72, 0, 0));
+            d.setBackground(circle(i == page ? INK : DOT, 0, 0));
             LinearLayout.LayoutParams p = lp(9, 9);
             p.setMargins(px(6), 0, px(6), 0);
             final int target = i;
@@ -1820,10 +1967,10 @@ public class MainActivity extends Activity {
         cell.setGravity(Gravity.CENTER);
         FrameLayout ic = new FrameLayout(this);
         ic.setBackground(box(0xFF08090A, 12, 0xFF1E2024, 1));
-        ic.setElevation(px(4));
+        live(ic, o -> ((View) o).setElevation(px(4) * (1 - light)));
         ic.addView(icon(this, R.drawable.ms_settings_f, accent, 58), new FrameLayout.LayoutParams(px(58), px(58), Gravity.CENTER));
         cell.addView(ic, lp(112, 112));
-        TextView l = text(this, "Launcher settings", 22, WHITE, false);
+        TextView l = text(this, "Launcher settings", 22, INK, false);
         l.setGravity(Gravity.CENTER);
         l.setPadding(px(4), px(12), px(4), 0);
         l.setMaxWidth(cellW - px(8));
@@ -1943,9 +2090,9 @@ public class MainActivity extends Activity {
             mobile = nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR);
         } catch (Exception ignored) { }
         netIcon.setImageResource(!online ? R.drawable.ms_wifi_off : mobile ? R.drawable.ms_signal_cellular_alt : R.drawable.ms_wifi);
-        netIcon.setColorFilter(online ? accent : DIM);
+        tint(netIcon, online ? ACCENT : DIM);
         netIcon.setContentDescription(online ? "Internet connecté" : "Pas d'Internet");
-        gpsIcon.setColorFilter(SystemClock.elapsedRealtime() - lastFix < 10_000 ? WHITE : DIM);
+        tint(gpsIcon, SystemClock.elapsedRealtime() - lastFix < 10_000 ? INK : DIM);
     }
 
     private final Runnable mediaTicker = new Runnable() {
@@ -1986,7 +2133,7 @@ public class MainActivity extends Activity {
         android.view.WindowManager.LayoutParams w = getWindow().getAttributes();
         w.screenBrightness = tw.lights == 1 && prefs.getBoolean("night_dim", true) ? prefs.getInt("night_level", 35) / 100f : -1f;
         getWindow().setAttributes(w);
-        rebuild(); // night map colours
+        if (!navWindowOn()) rebuild();   // night colours of the drawn map; with the real map there is nothing to redraw
     }
 
     /** Cover embedded in the file the stock Music app plays, read once per file off the UI thread. */
@@ -2330,14 +2477,14 @@ public class MainActivity extends Activity {
         weatherTemp.setText(t + "°");
         temp.setText(t + "°");
         int ic; int color; String d;
-        if (code == 0) { ic = R.drawable.ms_sunny_f; color = 0xFFFFC23D; d = "Ensoleillé"; }
-        else if (code <= 3) { ic = R.drawable.ms_partly_cloudy_day_f; color = 0xFFFFC23D; d = "Partiellement nuageux"; }
-        else if (code <= 48) { ic = R.drawable.ms_foggy; color = GREY; d = "Brouillard"; }
-        else if (code <= 67 || (code >= 80 && code <= 82)) { ic = R.drawable.ms_rainy_f; color = 0xFF5BC8E8; d = "Pluie"; }
-        else if (code <= 86) { ic = R.drawable.ms_weather_snowy_f; color = WHITE; d = "Neige"; }
-        else { ic = R.drawable.ms_thunderstorm_f; color = 0xFFFFC23D; d = "Orage"; }
+        if (code == 0) { ic = R.drawable.ms_sunny_f; color = SUN; d = "Ensoleillé"; }
+        else if (code <= 3) { ic = R.drawable.ms_partly_cloudy_day_f; color = SUN; d = "Partiellement nuageux"; }
+        else if (code <= 48) { ic = R.drawable.ms_foggy; color = FOG; d = "Brouillard"; }
+        else if (code <= 67 || (code >= 80 && code <= 82)) { ic = R.drawable.ms_rainy_f; color = RAIN; d = "Pluie"; }
+        else if (code <= 86) { ic = R.drawable.ms_weather_snowy_f; color = SNOW; d = "Neige"; }
+        else { ic = R.drawable.ms_thunderstorm_f; color = SUN; d = "Orage"; }
         weatherIcon.setImageResource(ic);
-        weatherIcon.setColorFilter(color);
+        tint(weatherIcon, color);
         float lo = prefs.getFloat("w_min", Float.NaN), hi = prefs.getFloat("w_max", Float.NaN);
         weatherDesc.setText(d);
         weatherCity.setText("Météo");
@@ -2346,7 +2493,7 @@ public class MainActivity extends Activity {
         weatherLo.setText(Math.round(lo) + "°");
         if (p2Temp != null) {
             p2Icon.setImageResource(ic);
-            p2Icon.setColorFilter(color);
+            tint(p2Icon, color);
             p2Temp.setText(t + "°");
             p2Desc.setText(d);
             String city = prefs.getString("w_city", "");
@@ -2393,7 +2540,7 @@ public class MainActivity extends Activity {
         }
         t.setTypeface(titleFace);
         t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px(22));
-        t.setTextColor(WHITE);
+        ink(t, INK);
         t.setLetterSpacing(0.03f);
     }
 
