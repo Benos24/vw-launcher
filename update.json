@@ -1,5 +1,5 @@
 {
-  "version": "2.8",
-  "apk": "releases/VW-Launcher-2.8.apk",
-  "notes": "• Plein écran rétabli : plus de bande fixe en haut\n• Tuile GPS : plus d'écran noir, Waze continue de tourner quand tu changes de page\n• À refaire une fois : Réglages → Autorisations → 6. Fonctions de l'accueil, activer « VW Launcher » et laisser « Raccourci » désactivé (enlève le petit bouton au bord de l'écran)\n• Bouton Retour : la radio et la musique continuent\n• Tuile GPS : plus de fausse carte ni de zoom quand on change de page ou ferme le menu, ta vraie carte reste affichée\n• Waze ou Maps s'ouvre bien en plein écran depuis le menu ou un raccourci, et revient dans la tuile à l'accueil\n• Lecture / pause : le bouton change tout de suite\n• Barres du haut et du bas à la même hauteur, boutons du haut plus grands\n• Tension de la batterie retirée\n• Internet : icône Wi-Fi ou réseau en couleur quand c'est connecté, barrée sinon"
+  "version": "2.9",
+  "apk": "releases/VW-Launcher-2.9.apk",
+  "notes": "• Barre du système : elle ne s'affiche plus par-dessus l'accueil et ne décale plus rien\n• Tuile GPS : Waze ne s'arrête plus et ne redémarre plus quand tu changes de page ou ouvres le menu\n• Waze s'ouvre en plein écran à chaque fois et revient dans sa tuile\n• Un balayage très rapide n'ouvre plus une appli par erreur\n• Retour ferme le menu\n• Mises à jour trouvées tout de suite\n• Important : « VW Launcher » doit être activé dans Réglages → Autorisations → 6. Fonctions de l'accueil"
 }

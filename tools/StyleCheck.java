@@ -63,6 +63,11 @@ class TopwayCheck {
         eq(call("NavWindow", "between", ii, 40, 41), -1);   // already running
         eq(call("NavWindow", "between", ii, 40, 43), -1);   // two: cannot tell
         eq(call("NavWindow", "between", ii, -1, 1), -1);    // Android refused the mark
+        Class<?>[] si = {String.class, int.class};
+        eq(call("NavWindow", "add", si, "", 89), "89");
+        eq(call("NavWindow", "add", si, "89", 117), "89,117");
+        eq(call("NavWindow", "add", si, "89,117", 89), "89,117");
+        eq(call("NavWindow", "add", si, "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20", 21), "2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21");
         eq(call("Tw", "frequency", ii, 0, 9110), "91,1 MHz");
         eq(call("Tw", "frequency", ii, 0, 10375), "103,75 MHz");
         eq(call("Tw", "frequency", ii, 2, 1530), "1530 kHz");

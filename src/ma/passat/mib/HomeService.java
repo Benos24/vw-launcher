@@ -16,6 +16,10 @@ public class HomeService extends AccessibilityService {
     /** Package of the last app window opened (the music tile follows the media app just opened). */
     static volatile String lastApp;
     private static HomeService me;
+    /** The home screen redraws itself when the service comes or goes (its top bar lives in one of our windows). */
+    static Runnable changed;
+
+    static android.view.WindowManager windows() { return me.getSystemService(android.view.WindowManager.class); }
     private int swallowUp = -1;
 
     /** Is a window of this app on screen right now? null when the service is off. */
@@ -116,6 +120,7 @@ public class HomeService extends AccessibilityService {
             return true;
         }
         if (code != KeyEvent.KEYCODE_BACK) return false;
+        if (MainActivity.backTaken(e.getAction() == KeyEvent.ACTION_UP)) return true;   // else Back would go to the map under the menu
         AccessibilityNodeInfo root = getRootInActiveWindow();
         String pkg = root == null || root.getPackageName() == null ? lastApp : root.getPackageName().toString();
         Apps.AppInfo media = Apps.slot(this, "media");
@@ -127,12 +132,13 @@ public class HomeService extends AccessibilityService {
     @Override protected void onServiceConnected() {
         running = true;
         me = this;
+        if (changed != null) changed.run();
         registerReceiver(screenOn, new android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_ON));
         // Right after power-on: Android lets this service bring the launcher forward, unlike the boot receiver alone.
         if (android.os.SystemClock.elapsedRealtime() < 180_000 && Apps.prefs(this).getBoolean("boot_start", true))
             startActivity(new android.content.Intent(this, MainActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
     }
-    @Override public boolean onUnbind(android.content.Intent i) { try { unregisterReceiver(screenOn); } catch (Exception ignored) { } running = false; me = null; learn = null; return super.onUnbind(i); }
+    @Override public boolean onUnbind(android.content.Intent i) { try { unregisterReceiver(screenOn); } catch (Exception ignored) { } running = false; me = null; if (changed != null) changed.run(); learn = null; return super.onUnbind(i); }
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
         CharSequence p = e.getPackageName();
         if (p != null && e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {

@@ -372,7 +372,7 @@ public class SettingsActivity extends Activity {
         item("Rapport de diagnostic", "État de la radio, de la musique et de la fenêtre GPS : à prendre en photo si quelque chose ne marche pas", v ->
                 new Ui.Dlg(this).setTitle("Diagnostic " + Updater.currentVersion(this)).setMessage(prefs.getString("report", "Revenez à l'accueil puis réessayez"))
                         .setPositiveButton("Fermer", null).setNeutralButton("Effacer la mémoire GPS", (d, w) ->
-                        prefs.edit().remove("nav_sticky").remove("nav_task").remove("nav_window_failed").remove("tw_opening").apply()).show());
+                        prefs.edit().remove("nav_task").remove("nav_tasks").remove("nav_window_failed").remove("tw_opening").apply()).show());
         item("Version", "VW Launcher " + ver + " – style MIB4 pour Passat CC", null);
     }
 }

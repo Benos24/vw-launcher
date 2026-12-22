@@ -97,13 +97,15 @@ public class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private Tw tw;
     private NavWindow nav;
-    private NavCover cover;
+    private Sheet carSheet, drawerSheet, barSheet;  // null: pages and menu are drawn in this window, and the nav window has to be hidden
+    private HomePager carPager;
     private boolean touching;             // a finger is on the pages: nothing may bring the map over them
     boolean topResumed, paused;   // read by NavWindow
     private TextView volText, weatherRange;
     private TextView bigClock, bigDate, p2Temp, p2Desc, p2City, p2Hi, p2Lo, p2Wind, p2Hum;
     private ImageView p2Icon;
     private View[] homePages;
+    private View homePager;
     private int homePage;
     private View mapTileView;
     private LinearLayout mediaTileView;
@@ -129,7 +131,6 @@ public class MainActivity extends Activity {
         awm = AppWidgetManager.getInstance(this);
         host = new AppWidgetHost(this, 1024);
         nav = new NavWindow(this);
-        cover = new NavCover(this);
         tw = new Tw(this, new Tw.Listener() {
             @Override public void onCar() { showVolume(); showCar(); }
             @Override public void onMedia() { showMedia(); }
@@ -145,6 +146,8 @@ public class MainActivity extends Activity {
         pf.addDataScheme("package");
         registerReceiver(packages, pf);
         Updater.watchNetwork(getApplicationContext());
+        home = this;
+        HomeService.changed = () -> ui.post(this::rebuild);
         netCb = new ConnectivityManager.NetworkCallback() {
             @Override public void onAvailable(Network n) { ui.post(MainActivity.this::updateIndicators); }
             @Override public void onCapabilitiesChanged(Network n, NetworkCapabilities c) { ui.post(MainActivity.this::updateIndicators); }
@@ -161,6 +164,7 @@ public class MainActivity extends Activity {
     /** API 29+: false while the nav window (or anything else) is in front of the home screen. */
     @Override public void onTopResumedActivityChanged(boolean top) {
         topResumed = top;
+        navFocus();
         // A tap on the home screen brings it over the window on stock Android: put the map back.
         ui.removeCallbacks(replaceNav);
         if (top && nav != null && nav.shown) ui.postDelayed(replaceNav, 700);
@@ -170,8 +174,17 @@ public class MainActivity extends Activity {
 
     void navReady() { if (waitText != null) waitText.setText(""); }
 
+    /**
+     * While the map is in its tile, taps on the home screen must not take the focus from it: the unit would bring its own bar
+     * back at each tap. Given back as soon as the map is gone, else the keys would go nowhere.
+     */
+    void navFocus() {
+        int f = android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+        if (nav != null && nav.shown && !topResumed) getWindow().addFlags(f); else getWindow().clearFlags(f);
+    }
+
     private final Runnable replaceNav = () -> {
-        if (navHeld() || touching || cover.on() || !topResumed || !nav.shown || !hasWindowFocus() || Boolean.TRUE.equals(HomeService.sees(navPackage()))) return;
+        if (navHeld() || touching || paused || !topResumed || !nav.shown) return;
         nav.shown = false;
         showNav(false);
     };
@@ -179,6 +192,9 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         paused = false;
+        ui.removeCallbacks(hideSheets);
+        if (barSheet != null) barSheet.show(true);
+        if (carSheet != null && homePage == 1) { homePages[1].setTranslationX(0); carSheet.show(true); }
         tw.home();
         if (prefs.getBoolean("dirty", false)) { prefs.edit().putBoolean("dirty", false).apply(); Apps.invalidate(); rebuild(); }
         applyImmersive();
@@ -218,7 +234,7 @@ public class MainActivity extends Activity {
     @Override protected void onStop() {
         super.onStop();
         navHeldUntil = 0;
-        cover.remove();
+        hideSheets();
         Ui.closeDialogs();   // they may be drawn above everything: never leave one over another app
         // Home hidden less than 2 s after the nav was sent to its tile: the unit opened it full screen instead.
         if (nav.shown && navLaunchAt > 0 && SystemClock.elapsedRealtime() - navLaunchAt < 2000)
@@ -231,6 +247,8 @@ public class MainActivity extends Activity {
     @Override protected void onPause() {
         super.onPause();
         paused = true;
+        // another app is opening (but on some units showing the map itself pauses this screen)
+        if (!(nav.shown && SystemClock.elapsedRealtime() - navLaunchAt < 2000)) ui.postDelayed(hideSheets, 300);
         try { loc.removeUpdates(locListener); } catch (Exception ignored) { }
         ui.removeCallbacks(mediaTicker);
         saveReport();
@@ -239,7 +257,8 @@ public class MainActivity extends Activity {
     @Override protected void onDestroy() {
         unregisterReceiver(tick);
         unregisterReceiver(packages);
-        cover.remove();
+        removeSheets();
+        if (home == this) { home = null; HomeService.changed = null; }
         tw.close();
         try { getSystemService(ConnectivityManager.class).unregisterNetworkCallback(netCb); } catch (Exception ignored) { }
         super.onDestroy();
@@ -251,20 +270,21 @@ public class MainActivity extends Activity {
         closeDrawer(); // Home pressed: menu closed, the map goes back in its tile (onResume)
         nav.shown = false;
         navHeldUntil = 0;
+        ui.removeCallbacks(showNavRunnable);
+        ui.postDelayed(showNavRunnable, 350);
     }
 
     @Override public void onBackPressed() { closeDrawer(); }
 
     /** Every launch from the home screen covers the nav window, except the nav window itself. */
     @Override public void startActivityForResult(Intent intent, int code, Bundle options) {
-        if (!launchingNav) { nav.leaving(); navLaunchAt = 0; holdNav(); }
+        if (!launchingNav) { nav.shown = false; navLaunchAt = 0; navFocus(); holdNav(); ui.postDelayed(leftHome, 400); }
         super.startActivityForResult(intent, code, options);
     }
 
     @Override public void onWindowFocusChanged(boolean f) {
         super.onWindowFocusChanged(f);
         if (f) applyImmersive();
-        if (f && nav.shown && topResumed) { ui.removeCallbacks(replaceNav); ui.postDelayed(replaceNav, 300); }   // dialog closed after a tap that covered the map
         if (f && !nav.shown) { ui.removeCallbacks(showNavRunnable); ui.postDelayed(showNavRunnable, 150); }   // dialog closed, back home…
     }
 
@@ -283,8 +303,10 @@ public class MainActivity extends Activity {
 
     private void applyImmersive() {
         View d = getWindow().getDecorView();
+        // Asking to hide a bar that Android forces makes it shrink the whole home screen each time: with our own bar on top, do not ask.
+        int hideBar = barSheet != null ? 0 : View.SYSTEM_UI_FLAG_FULLSCREEN;
         d.setSystemUiVisibility(prefs.getBoolean("immersive", false)
-                ? View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                ? View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | hideBar | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                 : 0);
     }
@@ -293,7 +315,35 @@ public class MainActivity extends Activity {
 
     private Runnable barRoom = () -> { };
 
+    private final Runnable hideSheets = this::hideSheets;
+    /** Units that pause the home screen as soon as the map is in its tile: no second pause when an app opens. */
+    private final Runnable leftHome = () -> { if (paused) hideSheets(); };
+
+    private static MainActivity home;
+
+    /** Back with the menu open closes the menu. */
+    static boolean backTaken(boolean up) {
+        MainActivity a = home;
+        if (a == null || a.paused || a.drawerSheet == null || a.drawer == null || a.drawer.getVisibility() != View.VISIBLE) return false;
+        if (up) a.closeDrawer();
+        return true;
+    }
+
+    void hideSheets() {
+        ui.removeCallbacks(hideSheets);
+        if (barSheet != null) barSheet.show(false);
+        if (carSheet != null) { carSheet.show(false); drawerSheet.show(false); }
+    }
+
+    private void removeSheets() {
+        ui.removeCallbacks(hideSheets);
+        if (barSheet != null) barSheet.remove();
+        if (carSheet != null) { carSheet.remove(); drawerSheet.remove(); }
+        carSheet = drawerSheet = barSheet = null;
+    }
+
     private void rebuild() {
+        removeSheets();
         Ui.init(this);
         accent = prefs.getInt("accent", 0xFF2ED0EE);
         vw = prefs.getBoolean("vw_icons", true);
@@ -301,7 +351,7 @@ public class MainActivity extends Activity {
         FrameLayout root = new FrameLayout(this);
         // Full screen: nothing is reserved. Only while Android really keeps its bar on, the home screen makes room for it.
         root.setOnApplyWindowInsetsListener((v, in) -> {
-            if (android.os.Build.VERSION.SDK_INT < 30 || !prefs.getBoolean("immersive", false)) return in;
+            if (android.os.Build.VERSION.SDK_INT < 30 || !prefs.getBoolean("immersive", false) || barSheet != null) return in;
             int type = android.view.WindowInsets.Type.statusBars();
             int top = in.isVisible(type) ? in.getInsets(type).top : 0;
             v.removeCallbacks(barRoom);
@@ -311,15 +361,42 @@ public class MainActivity extends Activity {
         });
         root.setBackgroundColor(bgs[Math.min(2, prefs.getInt("bg", 0))]);
         LinearLayout content = col(this);
-        content.addView(topBar(), new LinearLayout.LayoutParams(-1, px(88)));   // taller: easier to hit while driving
+        View top = topBar();
+        boolean over = prefs.getBoolean("immersive", false) && HomeService.running && navWindowOn() && Apps.slot(this, "nav") != null;
+        content.addView(over ? new View(this) : top, new LinearLayout.LayoutParams(-1, px(88)));   // taller: easier to hit while driving
+        if (over) {
+            top.setBackgroundColor(bgs[Math.min(2, prefs.getInt("bg", 0))]);
+            barSheet = new Sheet(this, top, true);
+            barSheet.place(new android.graphics.Rect(0, 0, getResources().getDisplayMetrics().widthPixels, px(88)));
+            barSheet.show(!paused);
+        }
         FrameLayout middle = new FrameLayout(this);
         middle.setPadding(px(28), px(6), px(24), px(10));
-        middle.addView(home(), new FrameLayout.LayoutParams(-1, -1));
-        middle.addView(drawer(), new FrameLayout.LayoutParams(-1, -1));
+        boolean sheets = navWindowOn() && Apps.slot(this, "nav") != null && Settings.canDrawOverlays(this);
+        View pager = home(sheets);
+        middle.addView(pager, new FrameLayout.LayoutParams(-1, -1));
+        View menu = drawer();
+        if (!sheets) middle.addView(menu, new FrameLayout.LayoutParams(-1, -1));
+        else {
+            homePages[1].setBackgroundColor(bgs[Math.min(2, prefs.getInt("bg", 0))]);   // the map must not show through
+            carPager = new HomePager(this);
+            carPager.addView(homePages[1], new FrameLayout.LayoutParams(-1, -1));
+            Sheet car = carSheet = new Sheet(this, carPager, false), apps = drawerSheet = new Sheet(this, menu, false);
+            pager.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+                if (car != carSheet || pager.getWidth() == 0) return;   // an older screen
+                int[] at = new int[2];
+                pager.getLocationOnScreen(at);
+                android.graphics.Rect area = new android.graphics.Rect(at[0], at[1], at[0] + pager.getWidth(), at[1] + pager.getHeight());
+                car.place(area);
+                apps.place(area);
+            });
+        }
         content.addView(middle, new LinearLayout.LayoutParams(-1, 0, 1));
         content.addView(bottomBar(), new LinearLayout.LayoutParams(-1, px(88)));
         root.addView(content);
         setContentView(root);
+        applyImmersive();
+        Ui.dialogTop = barSheet != null ? px(88) : 0;
         updateClock();
         showCachedWeather();
         bindMedia();
@@ -493,41 +570,41 @@ public class MainActivity extends Activity {
     // ---------------------------------------------------------------- home tiles
 
     /** Two home pages side by side: swipe left for the clock / weather / car page. */
-    private View home() {
+    private View home(boolean sheets) {
         HomePager pager = new HomePager(this);
         homePages = new View[]{homeTiles(), homeCar()};
-        for (View v : homePages) pager.addView(v, new FrameLayout.LayoutParams(-1, -1));
+        pager.addView(homePages[0], new FrameLayout.LayoutParams(-1, -1));
+        if (!sheets) pager.addView(homePages[1], new FrameLayout.LayoutParams(-1, -1));
+        homePager = pager;
         pager.post(() -> showHomePage(homePage, false));
         return pager;
     }
 
     private void showHomePage(int target, boolean animate) {
-        boolean leavesMap = homePage == 0 && target != 0;
-        View pager = (View) homePages[0].getParent();
-        if (animate && leavesMap && nav.shown) cover.show(pager.getRootView(), pager, homePages);
         ui.removeCallbacks(showNavRunnable);
         homePage = target;
         // The car page shows its own big clock and date: hide the small ones in the top bar there.
         showTopInfo(target != 1);
-        // the picture is taken again once the bar is laid out
-        if (cover.on()) pager.post(cover::refresh);
-        float w = pager.getWidth();
+        if (carSheet != null && !paused && (animate || target == 1)) carSheet.show(true);
         for (int i = 0; i < homePages.length; i++) {
-            float x = (i - target) * w;
+            float x = pageAt(i, -target * homePager.getWidth());
             android.view.ViewPropertyAnimator an = homePages[i].animate();
             an.cancel();
-            if (!animate) { homePages[i].setTranslationX(x); continue; }
-            an.translationX(x).setDuration(260).setInterpolator(new android.view.animation.DecelerateInterpolator())
-                    .setUpdateListener(v -> cover.moved());
+            if (animate) an.translationX(x).setDuration(220).setInterpolator(new android.view.animation.DecelerateInterpolator());
+            else homePages[i].setTranslationX(x);
         }
-        // The map window only moves once the pages are still.
         ui.removeCallbacks(pagesSettled);
-        ui.postDelayed(pagesSettled, animate ? 280 : 0);
+        ui.postDelayed(pagesSettled, animate ? 240 : 0);
     }
 
+    /** Place of a page when the pair is shifted by "at". With sheets, the map page stays put and the car page slides over it. */
+    private float pageAt(int i, float at) { return i == 0 && carSheet != null ? 0 : at + i * homePager.getWidth(); }
+
     private final Runnable pagesSettled = () -> {
-        if (homePage != 0) hideNav();
-        else if (nav.shown) { cover.remove(); ui.postDelayed(replaceNav, 50); }   // swipe given up: the map never left
+        if (carSheet != null) {
+            if (homePage == 0) carSheet.show(false);
+            if (!nav.shown) showNav(false);
+        } else if (homePage != 0) hideNav();
         else showNav(false);
     };
 
@@ -541,6 +618,18 @@ public class MainActivity extends Activity {
         private android.view.VelocityTracker vt;
         private final int slop = ViewConfiguration.get(MainActivity.this).getScaledTouchSlop() * 2;
         HomePager(Context c) { super(c); }
+        private void claim(MotionEvent e) {
+            float dx = e.getX() - downX, dy = e.getY() - downY;
+            if (Math.abs(dx) <= slop || Math.abs(dx) <= 1.5f * Math.abs(dy)) return;
+            swiped = true;
+            ui.removeCallbacks(pagesSettled);
+            for (View v : homePages) v.animate().cancel();   // a new swipe takes over the one still sliding
+            if (carSheet != null) { homePages[1].setTranslationX(pageAt(1, -homePage * homePager.getWidth())); carSheet.show(true); }
+            MotionEvent cancel = MotionEvent.obtain(e);
+            cancel.setAction(MotionEvent.ACTION_CANCEL);
+            super.dispatchTouchEvent(cancel);
+            cancel.recycle();
+        }
         // As soon as the finger clearly goes sideways the home screen owns the gesture: the tile under it
         // gets a cancel (no tap, no long-press menu), and the page is chosen on release, so slow swipes work too.
         @Override public boolean dispatchTouchEvent(MotionEvent e) {
@@ -552,28 +641,18 @@ public class MainActivity extends Activity {
                     vt = android.view.VelocityTracker.obtain();
                     break;
                 case MotionEvent.ACTION_MOVE:
-                    float dx = e.getX() - downX, dy = e.getY() - downY;
-                    if (!swiped && Math.abs(dx) > slop && Math.abs(dx) > 1.5f * Math.abs(dy)) {
-                        swiped = true;
-                        ui.removeCallbacks(pagesSettled);
-                        for (View v : homePages) v.animate().cancel();   // a new swipe takes over the one still sliding
-                        if (homePage == 0 && nav.shown) cover.show(getRootView(), this, homePages);
-                        MotionEvent cancel = MotionEvent.obtain(e);
-                        cancel.setAction(MotionEvent.ACTION_CANCEL);
-                        super.dispatchTouchEvent(cancel);
-                        cancel.recycle();
-                    }
+                    float dx = e.getX() - downX;
+                    if (!swiped) claim(e);
                     if (swiped) {
                         float at = -homePage * getWidth() + dx;   // page follows the finger, never past the first or last one
                         at = Math.max(-(homePages.length - 1) * getWidth(), Math.min(0, at));
-                        for (int i = 0; i < homePages.length; i++) homePages[i].setTranslationX(at + i * getWidth());
-                        cover.dropAfter(3000);
-                        cover.moved();
+                        for (int i = 0; i < homePages.length; i++) homePages[i].setTranslationX(pageAt(i, at));
                     }
                     break;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
                     touching = false;
+                    if (!swiped && e.getActionMasked() == MotionEvent.ACTION_UP) claim(e);   // flick too quick to send any move: not a tap
                     if (swiped) {
                         float d = e.getX() - downX, v = 0;
                         if (vt != null) { vt.addMovement(e); vt.computeCurrentVelocity(1000); v = vt.getXVelocity(); }
@@ -589,7 +668,7 @@ public class MainActivity extends Activity {
             // and Android would then stop sending the move events here (the swipe "sometimes" failed).
             return handled || e.getActionMasked() == MotionEvent.ACTION_DOWN;
         }
-        @Override protected void onSizeChanged(int w, int h, int ow, int oh) { super.onSizeChanged(w, h, ow, oh); post(() -> { if (!touching) showHomePage(homePage, false); }); }
+        @Override protected void onSizeChanged(int w, int h, int ow, int oh) { super.onSizeChanged(w, h, ow, oh); if (this == homePager) post(() -> { if (!touching) showHomePage(homePage, false); }); }
     }
 
     /** Page 2: big clock, date, weather and the car, like the MIB4 vehicle screen. */
@@ -1261,19 +1340,20 @@ public class MainActivity extends Activity {
     }
 
     private void openDrawer() {
-        cover.remove();
-        hideNav();
-        drawer.setVisibility(View.VISIBLE);
-        drawer.setAlpha(0f);
-        drawer.setScaleX(0.97f);
-        drawer.setScaleY(0.97f);
-        drawer.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(160).start();
+        if (drawerSheet == null) hideNav();
         fillDrawer();
+        drawer.setVisibility(View.VISIBLE);
+        View panel = drawer.getChildAt(0);
+        panel.setAlpha(0f);
+        panel.setScaleX(0.97f);
+        panel.setScaleY(0.97f);
+        panel.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(160).start();
     }
 
     private void closeDrawer() {
         if (drawer == null || drawer.getVisibility() != View.VISIBLE) return;
         drawer.setVisibility(View.GONE);
+        if (nav.shown) return;   // the map never left
         ui.removeCallbacks(showNavRunnable);
         ui.postDelayed(showNavRunnable, 50);
     }
@@ -1470,7 +1550,7 @@ public class MainActivity extends Activity {
             }
             updateProgress();
             android.graphics.Rect tile = nav.shown ? navRect() : null;
-            if (tile != null && !navHeld() && !touching && !cover.on() && !tile.equals(navPlaced)) { nav.shown = false; showNav(true); }
+            if (tile != null && !navHeld() && !touching && !tile.equals(navPlaced)) { nav.shown = false; showNav(true); }
             shootNav();
             ui.postDelayed(this, 1000);
         }
@@ -1884,8 +1964,8 @@ public class MainActivity extends Activity {
 
     /** Screen rectangle of the part of the map tile the nav app goes over, or null when it cannot be shown now. */
     private android.graphics.Rect navRect() {
-        if (navArea == null || !navArea.isAttachedToWindow() || navArea.getWidth() == 0 || homePage != 0
-                || (drawer != null && drawer.getVisibility() == View.VISIBLE)) return null;
+        if (navArea == null || !navArea.isAttachedToWindow() || navArea.getWidth() == 0
+                || carSheet == null && (homePage != 0 || drawer != null && drawer.getVisibility() == View.VISIBLE)) return null;
         int[] p = new int[2];
         navArea.getLocationOnScreen(p);
         return new android.graphics.Rect(p[0], p[1], p[0] + navArea.getWidth(), p[1] + navArea.getHeight());
@@ -1915,15 +1995,17 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    private boolean mapInSight() { return homePage == 0 && !touching && !Ui.dialogOpen() && drawer.getVisibility() != View.VISIBLE; }
+
     /** Keeps the picture under the nav window fresh, so that hiding and showing the window cannot be noticed. */
     private void shootNav() {
         long now = SystemClock.elapsedRealtime();
         android.graphics.Rect r = nav.shown ? navRect() : null;
-        if (r == null || !r.equals(navPlaced) || cover.on() || touching || Ui.dialogOpen() || now - navLaunchAt < 2500 || now - navShotAt < 2500) return;
+        if (r == null || !r.equals(navPlaced) || !mapInSight() || now - navLaunchAt < 2500 || now - navShotAt < 2500) return;
         navShotAt = now;
         HomeService.photo(r, b -> {
             // the screen may have changed while the picture was being taken
-            if (!nav.shown || cover.on() || touching || Ui.dialogOpen() || !r.equals(navRect())) return;
+            if (!nav.shown || !mapInSight() || !r.equals(navRect())) return;
             navPicture = b;
             savePicture(b);
             if (navShot != null) navShot.setImageBitmap(b);
@@ -1953,12 +2035,11 @@ public class MainActivity extends Activity {
             ui.postDelayed(showNavRunnable, navHeldUntil - SystemClock.elapsedRealtime() + 100);
             return;
         }
-        if (a == null || !navWindowOn() || nav.shown && !userAsked || !userAsked && (navPaused || !hasWindowFocus())) return;
+        if (a == null || !navWindowOn() || nav.shown && !userAsked || !userAsked && (navPaused || paused)) return;
         if (!freeformSupported()) { if (userAsked) explainFreeform(); return; }   // never reopen it full screen by itself
         android.graphics.Rect r = navRect();
         if (r == null) return;
         if (userAsked) navPaused = false;
-        cover.dropAfter(300);
         navPlaced.set(r);
         navLaunchAt = SystemClock.elapsedRealtime();
         nav.show(a.cn.getPackageName(), new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(a.cn)
@@ -1969,7 +2050,7 @@ public class MainActivity extends Activity {
     void hideNav() {
         ui.removeCallbacks(showNavRunnable);
         navLaunchAt = 0;
-        nav.hide(() -> cover.dropAfter(30));
+        nav.hide();
     }
 
     void comeToFront() {

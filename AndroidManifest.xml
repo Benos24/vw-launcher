@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="ma.passat.mib"
-    android:versionCode="39"
-    android:versionName="2.8">
+    android:versionCode="40"
+    android:versionName="2.9">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.BIND_APPWIDGET" />
@@ -48,7 +48,6 @@
 
         <activity
             android:name=".SettingsActivity"
-            android:theme="@style/Settings"
             android:exported="false"
             android:label="Réglages du launcher"
             android:screenOrientation="landscape"

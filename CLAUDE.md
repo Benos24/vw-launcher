@@ -9,10 +9,11 @@
 - Publication : bump `versionCode`/`versionName`, build, `releases/VW-Launcher-X.Y.apk`, `update.json`, push sur `main`.
 - Auto-tests : `tools/StyleCheck.java` (icônes par nom d'appli, comparaison de versions).
 - Écran = plateforme **Topway** (`com.tw.*`), pas FYT. `Tw.java` : service `com.tw.service.xt` (volume, source, touches radio/BT), diffusions `com.tw.music` / `com.tw.bt`, `TWUtil` (fréquence, muet, phares ; seule écriture : rendre le son à la radio, `keepPlaying`).
-- `NavWindow.java` : fenêtre libre + `moveTaskToFront(numéro, dimensions)` ; le numéro de tâche est déduit en encadrant l'ouverture de deux tâches vides (`NavMark`). Android 13 ignore « plein écran » sur une fenêtre déjà ouverte : ne pas revenir à `startActivity`. `holdNav()` : à appeler dès qu'une appli s'ouvre, sinon la fermeture du menu remet la carte dans la tuile.
+- `NavWindow.java` : fenêtre libre + `moveTaskToFront(numéro, dimensions)`. Le numéro est déduit en encadrant l'ouverture de deux tâches vides (`NavMark`), mais il est FAUX si l'appli était déjà ouverte : tous les candidats sont gardés et chaque ordre part à tous. Ne jamais « oublier » un numéro. Android 13 ignore « plein écran » sur une fenêtre déjà ouverte : ne pas revenir à `startActivity`. `holdNav()` : à appeler dès qu'une appli s'ouvre.
 - Le launcher d'origine (`com.dofun.variety`) est chiffré (360 Jiagu) : seuls manifeste et ressources se lisent.
 - `HomeService` = service d'accessibilité « VW Launcher ». Son raccourci Android affiche un bouton flottant : dire à l'utilisateur de laisser « Raccourci » désactivé.
-- Ne pas utiliser l'émulateur (trop lent, demande de l'utilisateur) : auto-tests + essai dans la voiture.
-- `windowIsTranslucent` du thème est voulu : sinon Android arrête Waze dès que l'accueil passe devant, puis le relance avec un zoom.
+- Tests : émulateur gardé ouvert pendant toute la session (demande de l'utilisateur), un seul démarrage ; essais groupés.
 - L'utilisateur est en plein écran : ne jamais réserver de place fixe à la barre système, ne jamais mettre de fond noir ou de fausse carte à la place du GPS.
 - `HomeService.sees()` peut répondre faux à tort sur cet écran : ne s'en servir que quand il répond vrai.
+- `Sheet.java` : la page voiture et le menu sont des fenêtres au-dessus de la carte ; la carte ne bouge jamais quand on change de page. Ne pas revenir à cacher / remontrer la carte.
+- Barre système : Android 13 la force dès qu'une fenêtre libre est visible (`DisplayPolicy.mForceShowSystemBars`). Seule parade : notre barre du haut dans une fenêtre `TYPE_ACCESSIBILITY_OVERLAY` (service « VW Launcher » requis). Dans ce cas ne pas demander `SYSTEM_UI_FLAG_FULLSCREEN`, sinon Android redimensionne l'accueil à chaque fois.

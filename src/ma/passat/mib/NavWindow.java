@@ -15,6 +15,8 @@ import android.util.Size;
  * Starting an app that already runs never changes its size, and Android 13 ignores "full screen" for a window. Only
  * moveTaskToFront(task, bounds) does, and it needs the task number, which Android hides: task numbers follow each other,
  * so we create an empty task of ours just before and just after opening the app; its own is the one in between.
+ * Android also burns a number when the app was already open, so that number may be wrong: every candidate since the last
+ * reboot is kept and each order goes to all of them (an order for a number that does not exist does nothing).
  */
 final class NavWindow {
     private final MainActivity a;
@@ -22,9 +24,10 @@ final class NavWindow {
     private final SharedPreferences prefs;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private String pkg;
-    private int task = -1;
+    private String tasks = "";     // candidate task numbers, "89,117"
     private int order;            // each new order cancels the pending steps of the previous one
     private String last = "–";
+    private boolean wasFull;
     boolean shown;
 
     NavWindow(MainActivity a) {
@@ -35,23 +38,27 @@ final class NavWindow {
 
     private int boot() { return Settings.Global.getInt(a.getContentResolver(), Settings.Global.BOOT_COUNT, 0); }
 
-    /** Task number of the app, kept until the next reboot (they are dealt again afterwards). */
+    /** Candidates of the app, kept until the next reboot (numbers are dealt again afterwards). */
     private void use(String p) {
         if (p.equals(pkg)) return;
         pkg = p;
-        task = p.equals(prefs.getString("nav_task_pkg", "")) && prefs.getInt("nav_task_boot", -1) == boot() ? prefs.getInt("nav_task", -1) : -1;
+        tasks = p.equals(prefs.getString("nav_task_pkg", "")) && prefs.getInt("nav_task_boot", -1) == boot() ? prefs.getString("nav_tasks", "") : "";
+        if (tasks.isEmpty() && prefs.getInt("nav_task", -1) >= 0 && prefs.getInt("nav_task_boot", -1) == boot()) tasks = "" + prefs.getInt("nav_task", -1);   // up to 2.8
+    }
+
+    /** Newest last, at most 20. */
+    static String add(String list, int id) {
+        if (("," + list + ",").contains("," + id + ",")) return list;
+        String all = list.isEmpty() ? "" + id : list + "," + id;
+        return all.split(",").length > 20 ? all.substring(all.indexOf(',') + 1) : all;
     }
 
     private void remember(int id) {
-        task = id;
-        prefs.edit().putString("nav_task_pkg", pkg).putInt("nav_task_boot", boot()).putInt("nav_task", id).apply();
+        tasks = add(tasks, id);
+        prefs.edit().putString("nav_task_pkg", pkg).putInt("nav_task_boot", boot()).putString("nav_tasks", tasks).apply();
     }
 
-    private int forgotten = -1;
-
-    private void forget() { forgotten = task; remember(-1); }
-
-    boolean known(String p) { use(p); return task >= 0; }
+    boolean known(String p) { use(p); return !tasks.isEmpty(); }
 
     private void later(long ms, Runnable r) {
         int o = order;
@@ -64,94 +71,64 @@ final class NavWindow {
         order++;
         shown = true;
         later(3000, a::navReady);
-        if (task < 0 || destination) { open(intent, r); return; }
+        if (tasks.isEmpty() || destination) { open(intent, r); return; }
         last = "placer " + r.toShortString();
-        move(task, r, Apps.WINDOWING_FREEFORM);
+        move(r, Apps.WINDOWING_FREEFORM);
+        boolean twice = wasFull;
+        wasFull = false;
         later(250, () -> {
-            move(task, r, Apps.WINDOWING_FREEFORM);   // coming back from full screen, the first order only changes the mode
-            later(1200, () -> {
-                if (!a.topResumed || visible()) return;
-                forget();                              // closed since: that number no longer exists
-                open(intent, r);
-            });
+            if (twice) move(r, Apps.WINDOWING_FREEFORM);   // coming back from full screen, the first order only changes the mode
+            later(2500, () -> { if (a.topResumed && !visible()) open(intent, r); });   // closed since
         });
     }
 
     private void open(Intent intent, Rect r) {
         last = "ouvrir " + r.toShortString();
-        int before = task < 0 ? mark() : -1;
+        int before = mark();
         a.startNav(intent, Apps.still(a, Apps.WINDOWING_FREEFORM, r));
-        if (task >= 0) { later(250, () -> move(task, r, Apps.WINDOWING_FREEFORM)); return; }
         int id = between(before, mark());
-        if (id >= 0) { remember(id); return; }
-        later(1500, () -> {   // slow start: look again
-            int late = between(before, mark());
-            if (late >= 0) { remember(late); return; }
-            last = "déjà ouvert avant : numéro inconnu";
-            if (forgotten < 0) return;
-            remember(forgotten);        // no new task was born: the app was still running under its old number
-            forgotten = -1;
-            move(task, r, Apps.WINDOWING_FREEFORM);
-            later(250, () -> move(task, r, Apps.WINDOWING_FREEFORM));
-        });
+        if (id >= 0) remember(id);
+        else later(1500, () -> { int late = between(before, mark()); if (late >= 0) remember(late); });   // slow start: look again
+        if (!tasks.isEmpty()) later(250, () -> move(r, Apps.WINDOWING_FREEFORM));
     }
 
     /** The task created between the two marks, or -1 when there is none (the app already ran) or more than one. */
     static int between(int before, int after) { return before >= 0 && after == before + 2 ? before + 1 : -1; }
 
-    /** Hides the window behind the home screen; guidance goes on. done: called once it is no longer in front. */
-    void hide(Runnable done) {
-        if (!shown) { done.run(); return; }
-        shown = false;
-        order++;
-        last = "cacher";
-        if (sticky() && task >= 0) move(task, screen(), Apps.WINDOWING_FULLSCREEN);
-        a.comeToFront();
-        later(700, () -> retryHide(3, done));
-    }
-
-    private void retryHide(int tries, Runnable done) {
-        if (tries == 0 || !visible()) { done.run(); return; }
-        if (task < 0) { done.run(); Ui.toast(a, "Ferme une fois le GPS depuis les applis récentes : le launcher pourra ensuite le cacher"); return; }
-        // Firmware that keeps windows above everything: a full-screen app does go behind.
-        prefs.edit().putBoolean("nav_sticky", true).apply();
-        move(task, screen(), Apps.WINDOWING_FULLSCREEN);
-        a.comeToFront();
-        later(400, () -> retryHide(tries - 1, done));
-    }
-
-    private boolean sticky() { return prefs.getBoolean("nav_sticky", false); }
-
-    /** Another app is about to open: do not let the window float over it. */
-    void leaving() {
+    /** Only without the "over other apps" permission: the home screen goes in front of the map. Guidance goes on. */
+    void hide() {
         if (!shown) return;
         shown = false;
         order++;
-        if (sticky() && task >= 0) move(task, screen(), Apps.WINDOWING_FULLSCREEN);
+        last = "cacher";
+        a.navFocus();
+        a.comeToFront();
     }
 
     /**
-     * Same task, same route, whole screen. A window as large as the screen if the unit refuses the real full screen.
+     * Same task, same route, whole screen.
      * False when the number is unknown and there is no window to enlarge (the caller opens it the ordinary way).
      */
     boolean full(String p) {
         use(p);
-        if (task < 0 && !(shown && HomeService.maximize(p))) return false;
+        if (tasks.isEmpty() && !(shown && HomeService.maximize(p))) return false;
         order++;
         shown = false;
         a.holdNav();
         last = "plein écran";
-        if (task < 0) return true;
-        move(task, screen(), Apps.WINDOWING_FULLSCREEN);
+        wasFull = true;
+        a.hideSheets();
+        a.navFocus();
+        if (tasks.isEmpty()) return true;
+        move(screen(), Apps.WINDOWING_FULLSCREEN);
         // paused, not stopped: Android reports "stopped" up to 10 s late, and a second order would then shrink the map again
         later(400, () -> {
             if (a.paused) return;
-            move(task, screen(), Apps.WINDOWING_FULLSCREEN);
-            later(2000, () -> {
+            move(screen(), Apps.WINDOWING_FULLSCREEN);
+            later(3000, () -> {
                 if (a.paused) return;
-                if (a.topResumed) { forget(); a.openNavPlain(); return; }   // that number no longer exists
-                last = "plein écran : fenêtre de la taille de l'écran";
-                move(task, screen(), Apps.WINDOWING_FREEFORM);
+                if (a.topResumed) a.openNavPlain();   // closed since
+                else if (!HomeService.maximize(p)) Ui.toast(a, "Ferme une fois le GPS dans les applis récentes : il s'ouvrira ensuite en plein écran");   // opened before us, number unknown
             });
         });
         return true;
@@ -163,8 +140,9 @@ final class NavWindow {
         return Boolean.TRUE.equals(seen) || !a.topResumed;   // some units leave free windows out of that list: "not seen" proves nothing
     }
 
-    private void move(int id, Rect r, int mode) {
-        try { am.moveTaskToFront(id, 0, Apps.still(a, mode, r)); } catch (Exception e) { last += " / " + e.getClass().getSimpleName(); }
+    private void move(Rect r, int mode) {
+        for (String id : tasks.split(","))
+        try { am.moveTaskToFront(Integer.parseInt(id), 0, Apps.still(a, mode, r)); } catch (Exception e) { last += " / " + e.getClass().getSimpleName(); }
     }
 
     private Rect screen() {
@@ -187,8 +165,8 @@ final class NavWindow {
     }
 
     String report() {
-        return "Fonctions de l'accueil : " + (HomeService.running ? "activées" : "DÉSACTIVÉES") + "  photo de la carte : " + HomeService.photoState + "\nAppli : " + pkg + "  numéro : " + task + "  affichée : " + shown
+        return "Fonctions de l'accueil : " + (HomeService.running ? "activées" : "DÉSACTIVÉES") + "  photo de la carte : " + HomeService.photoState + "\nAppli : " + pkg + "  numéros : " + tasks + "  affichée : " + shown
                 + "\nDernier ordre : " + last
-                + "\nReste devant tout : " + sticky() + "  vue par l'accessibilité : " + (pkg == null ? null : HomeService.sees(pkg));
+                + "\nVue par l'accessibilité : " + (pkg == null ? null : HomeService.sees(pkg));
     }
 }

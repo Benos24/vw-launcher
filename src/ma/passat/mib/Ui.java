@@ -218,6 +218,9 @@ final class Ui {
 
     private static final java.util.Set<android.app.Dialog> OPEN = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
 
+    /** Height of the top bar when it lies above everything: tall dialogs stay below it. */
+    static int dialogTop;
+
     static boolean dialogOpen() { for (android.app.Dialog d : OPEN) if (d.isShowing()) return true; return false; }
 
     static void closeDialogs() { for (android.app.Dialog d : new java.util.ArrayList<>(OPEN)) if (d.isShowing()) d.dismiss(); OPEN.clear(); }
@@ -230,6 +233,18 @@ final class Ui {
             if (getContext() instanceof android.view.ContextThemeWrapper && android.provider.Settings.canDrawOverlays(getContext())) {
                 d.getWindow().setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
                 OPEN.add(d);
+                android.view.View v = d.getWindow().getDecorView();
+                v.addOnLayoutChangeListener((w, l, t, r, b, ol, ot, or, ob) -> v.post(() -> {
+                    int room = getContext().getResources().getDisplayMetrics().heightPixels - dialogTop;
+                    int[] at = new int[2];
+                    v.getLocationOnScreen(at);
+                    if (dialogTop == 0 || !d.isShowing() || at[1] >= dialogTop) return;
+                    android.view.WindowManager.LayoutParams lp = d.getWindow().getAttributes();
+                    lp.gravity = android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL;
+                    lp.y = 0;
+                    lp.height = Math.min(v.getHeight(), room);
+                    d.getWindow().setAttributes(lp);
+                }));
             }
             return d;
         }

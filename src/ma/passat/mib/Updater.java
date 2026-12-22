@@ -91,7 +91,10 @@ final class Updater {
                 Apps.prefs(c).edit().putLong("update_last", System.currentTimeMillis()).apply();
                 // update.json at the repo root: {"version":"1.2","apk":"releases/VW-Launcher-1.2.apk","notes":"..."}
                 String base = "https://raw.githubusercontent.com/" + repo + "/main/";
-                HttpURLConnection h = open(base + "update.json?t=" + System.currentTimeMillis());
+                // The API answers at once; the raw file can stay 5 minutes behind after a release.
+                HttpURLConnection h = open("https://api.github.com/repos/" + repo + "/contents/update.json");
+                h.setRequestProperty("Accept", "application/vnd.github.raw+json");
+                if (h.getResponseCode() != 200) h = open(base + "update.json?t=" + System.currentTimeMillis());   // 60 requests an hour at most
                 if (h.getResponseCode() == 404) { post(status, "Aucune version publiée sur " + repo); return; }
                 JSONObject rel = new JSONObject(read(h.getInputStream()));
                 String tag = rel.getString("version");
