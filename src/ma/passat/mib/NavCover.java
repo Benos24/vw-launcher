@@ -31,7 +31,8 @@ final class NavCover {
     /** root: whole home screen; pages: the views sliding inside the pager. No-op without the "over other apps" permission. */
     void show(View root, View pager, View[] pages) {
         ui.removeCallbacks(drop);
-        if (view != null || root.getWidth() == 0 || !Settings.canDrawOverlays(a)) return;
+        if (view != null) { dropAfter(3000); return; }
+        if (root.getWidth() == 0 || !Settings.canDrawOverlays(a)) return;
         this.root = root;
         this.pages = pages;
         int[] r = new int[2], p = new int[2];

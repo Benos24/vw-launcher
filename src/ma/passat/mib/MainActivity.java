@@ -283,7 +283,8 @@ public class MainActivity extends Activity {
 
     private void applyImmersive() {
         View d = getWindow().getDecorView();
-        d.setSystemUiVisibility(prefs.getBoolean("immersive", false)
+        // Android forces its bar on as soon as an app window (the nav tile) is open: hiding it would only make it come and go over ours
+        d.setSystemUiVisibility(prefs.getBoolean("immersive", false) && !navWindowOn()
                 ? View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                 : 0);
@@ -291,21 +292,35 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------------- layout
 
+    private int systemBarHeight() {
+        int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        return id == 0 ? 0 : getResources().getDimensionPixelSize(id);
+    }
+
     private void rebuild() {
         Ui.init(this);
         accent = prefs.getInt("accent", 0xFF2ED0EE);
         vw = prefs.getBoolean("vw_icons", true);
         int[] bgs = {0xFF000000, 0xFF050B14, 0xFF111214};
         FrameLayout root = new FrameLayout(this);
+        int strip = navWindowOn() ? systemBarHeight() : 0, bar = strip > 0 ? 76 : 88;
+        root.setPadding(0, strip, 0, 0);
+        // The place of the system bar is always kept, whether Android has already moved us below it or not: no overlap, nothing jumps.
+        root.addOnLayoutChangeListener((v, l, t, rr, b, ol, ot, or, ob) -> {
+            int[] at = new int[2];
+            v.getLocationOnScreen(at);
+            int pad = Math.max(0, strip - at[1]);
+            if (pad != v.getPaddingTop()) v.post(() -> v.setPadding(0, pad, 0, 0));
+        });
         root.setBackgroundColor(bgs[Math.min(2, prefs.getInt("bg", 0))]);
         LinearLayout content = col(this);
-        content.addView(topBar(), new LinearLayout.LayoutParams(-1, px(88)));   // taller: easier to hit while driving
+        content.addView(topBar(), new LinearLayout.LayoutParams(-1, px(bar)));   // taller: easier to hit while driving
         FrameLayout middle = new FrameLayout(this);
         middle.setPadding(px(28), px(6), px(24), px(10));
         middle.addView(home(), new FrameLayout.LayoutParams(-1, -1));
         middle.addView(drawer(), new FrameLayout.LayoutParams(-1, -1));
         content.addView(middle, new LinearLayout.LayoutParams(-1, 0, 1));
-        content.addView(bottomBar(), new LinearLayout.LayoutParams(-1, px(88)));
+        content.addView(bottomBar(), new LinearLayout.LayoutParams(-1, px(bar)));
         root.addView(content);
         setContentView(root);
         updateClock();
@@ -706,7 +721,7 @@ public class MainActivity extends Activity {
         top.addView(widgetOr("speed", speedTile()), weight(1));
         right.addView(top, new LinearLayout.LayoutParams(-1, 0, 1));
         right.addView(gap(this, 14));
-        right.addView(widgetOr("media", mediaTile()), new LinearLayout.LayoutParams(-1, px(290)));
+        right.addView(widgetOr("media", mediaTile()), new LinearLayout.LayoutParams(-1, px(272)));
         r.addView(right, new LinearLayout.LayoutParams(0, -1, 1));
         return r;
     }
@@ -722,12 +737,12 @@ public class MainActivity extends Activity {
         if (navWindowOn()) {
             // Window mode: the nav app itself (live map) covers the whole tile. Full screen: its icon in the apps menu.
             FrameLayout area = new FrameLayout(this);
-            area.addView(new MapPreview(this, night), new FrameLayout.LayoutParams(-1, -1));
+            area.setBackgroundColor(0xFF1B2333);   // plain dark until the first picture of the real map
             navShot = new ImageView(this);
             navShot.setScaleType(ImageView.ScaleType.FIT_XY);
             navShot.setImageBitmap(navPicture);
             area.addView(navShot, new FrameLayout.LayoutParams(-1, -1));
-            TextView wait = text(this, navPicture != null ? "" : nav == null ? "Appui long : choisir l'appli GPS" : "Ouverture de " + name + "…", 22, night ? WHITE : 0xFF3A3D42, false);
+            TextView wait = text(this, navPicture != null ? "" : nav == null ? "Appui long : choisir l'appli GPS" : "Ouverture de " + name + "…", 22, GREY, false);
             area.addView(wait, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
             area.setOnClickListener(v -> { if (Apps.slot(this, "nav") == null) chooseFor("nav"); else showNav(true); });
             area.setOnLongClickListener(v -> { tileMenu("nav"); return true; });
@@ -988,7 +1003,7 @@ public class MainActivity extends Activity {
         mediaSource.setPadding(px(8), 0, 0, 0);
         head.addView(mediaSource, new LinearLayout.LayoutParams(-2, -2));
         t.addView(head);
-        t.addView(gap(this, 14));
+        t.addView(gap(this, 8));
         LinearLayout mid = row(this);
         mid.setGravity(Gravity.CENTER);   // cover + title block centred in the tile
         mediaArt = new ImageView(this);
@@ -1934,7 +1949,11 @@ public class MainActivity extends Activity {
         android.graphics.Rect r = navRect();
         if (r == null) return;
         if (userAsked) navPaused = false;
-        cover.dropAfter(700);
+        if (!Boolean.TRUE.equals(HomeService.sees(a.cn.getPackageName()))) {
+            View pager = (View) homePages[0].getParent();
+            cover.show(pager.getRootView(), pager, homePages);
+        }
+        cover.dropAfter(900);
         navPlaced.set(r);
         navLaunchAt = SystemClock.elapsedRealtime();
         nav.show(a.cn.getPackageName(), new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(a.cn)

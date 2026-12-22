@@ -13,3 +13,4 @@
 - Le launcher d'origine (`com.dofun.variety`) est chiffré (360 Jiagu) : seuls manifeste et ressources se lisent.
 - `HomeService` = service d'accessibilité « VW Launcher ». Son raccourci Android affiche un bouton flottant : dire à l'utilisateur de laisser « Raccourci » désactivé.
 - Ne pas utiliser l'émulateur (trop lent, demande de l'utilisateur) : auto-tests + essai dans la voiture.
+- Avec la tuile GPS, Android impose sa barre système : `rebuild()` réserve toujours sa hauteur. Le zoom d'ouverture de la fenêtre vient de l'écran : il est masqué par `NavCover`.

@@ -61,7 +61,8 @@ public class HomeService extends AccessibilityService {
     /** Picture of one part of the screen, or nothing (service off, Android 10 or older, asked too often). Given back on the main thread. */
     static void photo(android.graphics.Rect area, java.util.function.Consumer<android.graphics.Bitmap> done) {
         HomeService s = me;
-        if (s == null || android.os.Build.VERSION.SDK_INT < 30) return;
+        if (s == null || android.os.Build.VERSION.SDK_INT < 30) { photoState = "service désactivé"; return; }
+        photoState = "demandée";
         try {
             s.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, SHOTS, new TakeScreenshotCallback() {
                 @Override public void onSuccess(ScreenshotResult r) {
@@ -72,13 +73,15 @@ public class HomeService extends AccessibilityService {
                         android.graphics.Bitmap soft = all.copy(android.graphics.Bitmap.Config.ARGB_8888, false);
                         android.graphics.Bitmap part = android.graphics.Bitmap.createBitmap(soft, area.left, area.top, area.width(), area.height());
                         new android.os.Handler(s.getMainLooper()).post(() -> done.accept(part));
-                    } catch (Exception | OutOfMemoryError ignored) { }   // the previous picture stays
+                        photoState = "reçue";
+                    } catch (Exception | OutOfMemoryError e) { photoState = "illisible (" + e.getClass().getSimpleName() + ")"; }   // the previous picture stays
                 }
-                @Override public void onFailure(int code) { }
+                @Override public void onFailure(int code) { photoState = "refusée (" + code + ")"; }
             });
-        } catch (Exception ignored) { }   // right not granted yet: the service must be switched off and on once
+        } catch (Exception e) { photoState = "interdite (" + e.getClass().getSimpleName() + ")"; }   // right not granted yet: the service must be switched off and on once
     }
 
+    static volatile String photoState = "jamais demandée";
     private static final java.util.concurrent.Executor SHOTS = java.util.concurrent.Executors.newSingleThreadExecutor();
 
     /** Presses the "enlarge" button Android draws on the title strip of a free window. False when there is none. */
