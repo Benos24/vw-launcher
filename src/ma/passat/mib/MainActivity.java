@@ -1011,23 +1011,28 @@ public class MainActivity extends Activity {
         return Apps.slot(this, "media");
     }
 
-    /** Compass tile, VW style: rotating rose under a fixed marker, heading and altitude below. */
+    /** Compass tile, VW style: altitude under the title, rotating rose under a fixed marker, heading below. */
     private View speedTile() {
         LinearLayout t = tileBox("speed");
         t.addView(tileHeader(text(this, "Boussole", 20, 0xFFD8DADD, false), "speed"));
+        LinearLayout alt = row(this);   // a mountain stands for the word "Altitude"
+        alt.setGravity(Gravity.CENTER);
+        alt.addView(icon(this, R.drawable.altitude, accent, 22));
+        altText = text(this, "–", 16, accent, false);
+        altText.setTypeface(montserrat(600));
+        altText.setPadding(px(6), 0, 0, 0);
+        alt.addView(altText);
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-1, -2);
+        ap.topMargin = px(3);
+        t.addView(alt, ap);
         compass = new CompassView(this, accent, montserrat(800));
         LinearLayout.LayoutParams dial = new LinearLayout.LayoutParams(-1, 0, 1);
-        dial.setMargins(0, px(8), 0, px(7));   // the title and the heading must not touch the dial
+        dial.setMargins(0, px(10), 0, px(9));   // the altitude and the heading must not touch the dial
         t.addView(compass, dial);
         compassText = text(this, "– · –°", 23, WHITE, true);
         compassText.setTypeface(montserrat(700));
         compassText.setGravity(Gravity.CENTER_HORIZONTAL);
         t.addView(compassText, new LinearLayout.LayoutParams(-1, -2));
-        altText = text(this, "Altitude –", 16, accent, false);
-        altText.setTypeface(montserrat(600));
-        altText.setPadding(0, px(2), 0, 0);
-        altText.setGravity(Gravity.CENTER_HORIZONTAL);
-        t.addView(altText, new LinearLayout.LayoutParams(-1, -2));
         if (prefs.contains("heading")) showHeading(prefs.getFloat("heading", 0), false);
         return t;
     }
@@ -2252,7 +2257,7 @@ public class MainActivity extends Activity {
             prefs.edit().putFloat("heading", l.getBearing()).apply();
             showHeading(l.getBearing(), true);
         }
-        if (altText != null && l.hasAltitude()) altText.setText("Altitude " + Math.round(l.getAltitude()) + " m");
+        if (altText != null && l.hasAltitude()) { altText.setText(Math.round(l.getAltitude()) + " m"); altText.setContentDescription("Altitude " + altText.getText()); }
         prefs.edit().putFloat("w_lat", (float) l.getLatitude()).putFloat("w_lon", (float) l.getLongitude()).apply();
         refreshWeather();
     };
