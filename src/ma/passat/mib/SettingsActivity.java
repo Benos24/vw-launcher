@@ -3,195 +3,830 @@ package ma.passat.mib;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.view.KeyEvent;
 import android.app.role.RoleManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Switch;
 import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import static ma.passat.mib.Ui.*;
 
-/** Launcher settings, MIB4 style: cyan menu on the left, list of rows on the right. */
+/** Launcher settings: six pages on the left, everything on one screen, a small picture for each choice. Follows the day / night mode. */
 public class SettingsActivity extends Activity {
+    private static final String[] PAGES = {"Affichage", "Accueil", "Navigation", "Applis", "Autorisations", "Système"};
+    private static final int[] PAGE_ICONS = {R.drawable.ms_palette_f, R.drawable.ms_home_f, R.drawable.ms_navigation_f, R.drawable.ms_apps_f, R.drawable.ms_verified_user_f, R.drawable.ms_settings_f};
+    private static final int CYAN = 0xFF2ED0EE;
+    private static final int[] ACCENTS = {CYAN, 0xFF3E7BFF, 0xFF19C2B0, 0xFF3DDC84, 0xFFFF8A1E, 0xFFFF3048, 0xFFB07CFF, 0xFFE8E8EA};
+    private static final String[] ACCENT_NAMES = {"Cyan", "Bleu", "Turquoise", "Vert", "Orange", "Rouge", "Violet", "Blanc"};
+    private static final int[] GROUNDS = {0xFF000000, 0xFF050B14, 0xFF111214};
+    private static final Pattern MAPS = Pattern.compile("maps|waze|navi|gps|igo|sygic|here|tomtom|osmand", Pattern.CASE_INSENSITIVE);
+
     private SharedPreferences prefs;
-    private LinearLayout list;
-    private int section;
-    private static final String[] SECTIONS = {"Général", "Autorisations", "Applis par défaut", "Apparence", "Raccourcis", "Menu des applis", "Mises à jour", "Système"};
-    private static final int[] SECTION_ICONS = {R.drawable.ms_settings, R.drawable.ms_verified_user, R.drawable.ms_check, R.drawable.ms_palette, R.drawable.ms_apps, R.drawable.ms_edit, R.drawable.ms_download, R.drawable.ms_info};
+    private FrameLayout root;
+    private LinearLayout page;
+    private View chooser;           // list of apps lying over the page
+    private int section, look, apps;   // page shown, tab of Affichage, tab of Applis
+    private boolean light;
+    private int bg, rail, ink, soft, card, edge, track, ok, warn, acc, onAcc;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = Apps.prefs(this);
         Ui.init(this);
+        if (b != null) { section = b.getInt("section"); look = b.getInt("look"); apps = b.getInt("apps"); }
     }
 
-    @Override protected void onResume() {
-        super.onResume();
-        build();
+    @Override protected void onSaveInstanceState(Bundle b) {
+        super.onSaveInstanceState(b);
+        b.putInt("section", section);
+        b.putInt("look", look);
+        b.putInt("apps", apps);
     }
 
+    @Override protected void onResume() { super.onResume(); build(); }
+
+    @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) fullScreen(); }
+
+    @Override public void onBackPressed() { if (chooser != null) closeChooser(); else super.onBackPressed(); }
+
+    /** No closing animation: the picture of this screen once stayed over the home screen, under its bar, while the map was coming back. */
+    @Override public void finish() { super.finish(); overridePendingTransition(0, 0); }
+
+    private void fullScreen() {
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+    }
+
+    private void colours() {
+        int a = prefs.getInt("accent", CYAN);
+        light = prefs.getBoolean("day", false);
+        bg = light ? 0xFFD9E4EB : ground();
+        rail = light ? 0xFFC7D6DF : 0xFF060D12;
+        ink = light ? DARK : WHITE;
+        soft = light ? 0xFF2C4350 : 0xFFC9D6DC;
+        card = light ? 0xFFEEF5F9 : 0xFF0B151C;
+        edge = light ? 0xFF9DBCCD : 0xFF1C3A4A;
+        track = light ? 0xFFA9BFCB : 0xFF33444E;
+        ok = light ? 0xFF0B7A3C : 0xFF3DDC84;
+        warn = light ? 0xFFA84300 : 0xFFFF9A3C;
+        acc = light ? deep(a) : a;
+        onAcc = light ? WHITE : 0xFF04222B;
+    }
+
+    private int ground() { return GROUNDS[Math.min(2, prefs.getInt("bg", 0))]; }
+
+    /** The whole screen, after a change of colour or a return from another screen. */
     private void build() {
-        LinearLayout root = row(this);
-        root.setGravity(Gravity.TOP);
-        root.setBackgroundColor(0xFF000000);
-        root.setPadding(px(28), px(24), px(24), 0);
+        colours();
+        chooser = null;
+        root = new FrameLayout(this);
+        root.setBackgroundColor(bg);
+        LinearLayout r = row(this);
+        r.setGravity(Gravity.TOP);
         LinearLayout menu = col(this);
-        LinearLayout back = row(this);
-        back.addView(icon(this, R.drawable.ms_arrow_back, WHITE, 30));
-        TextView bt = text(this, "Retour", 20, WHITE, false);
-        bt.setPadding(px(14), 0, 0, 0);
-        back.addView(bt);
-        back.setPadding(px(20), 0, 0, px(14));
+        menu.setBackgroundColor(rail);
+        menu.setPadding(px(14), px(16), px(14), 0);
+        LinearLayout back = railRow(R.drawable.ms_arrow_back, "Retour", false);
         back.setOnClickListener(v -> finish());
-        back.setMinimumHeight(px(56));
-        menu.addView(back);
-        for (int i = 0; i < SECTIONS.length; i++) {
+        menu.addView(back, lp(-1, 64));
+        boolean todo = false;
+        for (Grant g : grants()) todo |= !g.ok;
+        for (int i = 0; i < PAGES.length; i++) {
             final int s = i;
-            LinearLayout item = row(this);
-            boolean sel = i == section;
-            item.setPadding(px(22), 0, px(12), 0);
-            if (sel) item.setBackground(box(prefs.getInt("accent", 0xFF2ED0EE), 3, 0, 0));
-            int fg = sel ? 0xFF06242D : WHITE;
-            item.addView(icon(this, SECTION_ICONS[i], fg, 30));
-            TextView t = text(this, SECTIONS[i], 20, fg, sel);
-            t.setPadding(px(16), 0, 0, 0);
-            item.addView(t);
-            item.setOnClickListener(v -> { section = s; build(); });
-            menu.addView(item, lp(250, 72));
+            FrameLayout f = new FrameLayout(this);
+            LinearLayout it = railRow(PAGE_ICONS[i], PAGES[i], i == section);
+            it.setOnClickListener(v -> { section = s; build(); arrive(); });
+            f.addView(it, new FrameLayout.LayoutParams(-1, -1));
+            if (i == 4 && todo) {
+                View dot = new View(this);
+                dot.setBackground(circle(warn, rail, 2));
+                FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(px(18), px(18));
+                p.leftMargin = px(42);
+                p.topMargin = px(17);
+                f.addView(dot, p);
+            }
+            LinearLayout.LayoutParams p = lp(-1, 84);
+            p.topMargin = px(7);
+            menu.addView(f, p);
         }
-        root.addView(menu, lp(260, -1));
-        ScrollView sv = new ScrollView(this);
-        list = col(this);
-        list.setPadding(px(44), 0, px(20), px(40));
-        sv.addView(list);
-        root.addView(sv, new LinearLayout.LayoutParams(0, -1, 1));
-        TextView h = text(this, "Réglages du launcher – " + SECTIONS[section], 28, WHITE, true);
-        h.setPadding(0, px(10), 0, px(18));
-        list.addView(h);
-        switch (section) {
-            case 0: general(); break;
-            case 1: permissions(); break;
-            case 2: defaults(); break;
-            case 3: appearance(); break;
-            case 4: shortcuts(); break;
-            case 5: drawer(); break;
-            case 6: updates(); break;
-            default: system(); break;
-        }
+        r.addView(menu, lp(252, -1));
+        View line = new View(this);
+        line.setBackgroundColor(edge);
+        r.addView(line, new LinearLayout.LayoutParams(Math.max(1, px(1)), -1));
+        page = col(this);
+        page.setPadding(px(25), px(20), px(24), 0);
+        r.addView(page, new LinearLayout.LayoutParams(0, -1, 1));
+        root.addView(r, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
+        fullScreen();
+        refresh();
     }
 
-    // ---------------------------------------------------------------- rows
-
-    private TextView rowSummary;
-
-    private LinearLayout item(String title, String summary, View.OnClickListener l) {
+    private LinearLayout railRow(int icon, String name, boolean on) {
         LinearLayout r = row(this);
-        r.setMinimumHeight(px(84));
-        r.setPadding(0, px(10), 0, px(10));
-        LinearLayout tx = col(this);
-        tx.addView(text(this, title, 26, WHITE, false));
-        rowSummary = text(this, summary == null ? "" : summary, 18, GREY, false);
-        rowSummary.setSingleLine(false);
-        if (summary != null && !summary.isEmpty()) tx.addView(rowSummary);
-        r.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
-        if (l != null) {
-            r.addView(icon(this, R.drawable.ms_chevron_right, WHITE, 34));
-            r.setOnClickListener(l);
-        }
-        list.addView(r);
-        View line = new View(this);
-        line.setBackgroundColor(0xFF26282C);
-        list.addView(line, new LinearLayout.LayoutParams(-1, Math.max(1, px(1.5f))));
+        r.setPadding(px(16), 0, px(6), 0);
+        if (on) r.setBackground(box(acc, 16, 0, 0));
+        r.addView(icon(this, icon, on ? onAcc : ink, 36));
+        TextView t = say(name, 20, on ? 800 : 600, on ? onAcc : ink);
+        t.setPadding(px(14), 0, 0, 0);
+        r.addView(t);
+        press(r, 16);
         return r;
     }
 
-    private void toggle(String title, String summary, String key, boolean def) {
-        LinearLayout r = item(title, summary, null);
-        Switch s = new Switch(this);
-        s.setChecked(prefs.getBoolean(key, def));
-        s.setOnCheckedChangeListener((b, on) -> { prefs.edit().putBoolean(key, on).putBoolean("dirty", true).apply(); });
-        r.addView(s);
-        r.setOnClickListener(v -> s.toggle());
+    private void arrive() {
+        page.setAlpha(0);
+        page.animate().alpha(1).setDuration(150);
     }
 
-    // ---------------------------------------------------------------- sections
+    /** The page alone, after a choice. */
+    private void refresh() {
+        page.removeAllViews();
+        switch (section) {
+            case 0: display(); break;
+            case 1: home(); break;
+            case 2: navigation(); break;
+            case 3: applications(); break;
+            case 4: permissions(); break;
+            default: system();
+        }
+    }
+
+    /** Saved, applied to the home screen when it comes back, shown here at once. */
+    private void set(SharedPreferences.Editor e) { e.putBoolean("dirty", true).apply(); refresh(); }
+
+    // ---------------------------------------------------------------- pieces
+
+    private TextView say(String s, float size, int weight, int colour) {
+        TextView t = text(this, s, size, colour, false);
+        t.setTypeface(Ui.montserrat(this, weight));
+        return t;
+    }
+
+    private TextView lines(TextView t) { t.setSingleLine(false); t.setLineSpacing(px(3), 1); return t; }
+
+    private static LinearLayout.LayoutParams at(float w, float h, float left, float top) {
+        LinearLayout.LayoutParams p = lp(w, h);
+        p.leftMargin = px(left);
+        p.topMargin = px(top);
+        return p;
+    }
+
+    private static LinearLayout.LayoutParams share(float h, float left) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, h < 0 ? (int) h : px(h), 1);
+        p.leftMargin = px(left);
+        return p;
+    }
+
+    private void head(String title, View right) {
+        LinearLayout h = row(this);
+        h.addView(say(title, 34, 800, ink), new LinearLayout.LayoutParams(0, -2, 1));
+        if (right != null) h.addView(right);
+        page.addView(h, lp(-1, 62));
+    }
+
+    private void sub(ViewGroup to, String s, float top) { to.addView(say(s, 22, 700, ink), at(-2, -2, 0, top)); }
+
+    private interface Index { void on(int i); }
+
+    private View tabs(int on, Index cb, String... names) {
+        LinearLayout r = row(this);
+        r.setBackground(box(card, 18, edge, 1));
+        r.setPadding(px(5), px(5), px(5), px(5));
+        for (int i = 0; i < names.length; i++) {
+            final int n = i;
+            TextView t = say(names[i], 20, 700, i == on ? onAcc : ink);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(px(24), 0, px(24), 0);
+            if (i == on) t.setBackground(box(acc, 14, 0, 0));
+            press(t, 14);
+            t.setOnClickListener(v -> { cb.on(n); refresh(); });
+            r.addView(t, lp(-2, 52));
+        }
+        return r;
+    }
+
+    private GradientDrawable frame(boolean on) { return box(card, 18, on ? acc : edge, on ? 4 : 2); }
+
+    private LinearLayout button(int icon, String name, boolean strong) {
+        LinearLayout b = row(this);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(px(22), 0, px(22), 0);
+        b.setBackground(strong ? box(acc, 16, 0, 0) : box(card, 16, edge, 2));
+        int fg = strong ? onAcc : ink;
+        if (icon != 0) { b.addView(icon(this, icon, fg, 28)); b.addView(gap(this, 10)); }
+        b.addView(say(name, 20, 700, fg));
+        press(b, 16);
+        return b;
+    }
+
+    /** A choice shown by its picture, its name under it. */
+    private View pick(View picture, float h, String name, int icon, boolean on, Runnable r) {
+        FrameLayout f = new FrameLayout(this);
+        f.setBackground(frame(on));
+        f.setClipToOutline(true);
+        f.setPadding(px(4), px(4), px(4), px(4));
+        LinearLayout l = col(this);
+        l.addView(picture, lp(-1, h));
+        LinearLayout n = row(this);
+        n.setPadding(px(16), 0, px(10), 0);
+        if (icon != 0) { n.addView(icon(this, icon, ink, 28)); n.addView(gap(this, 12)); }
+        n.addView(say(name, 21, 700, ink), new LinearLayout.LayoutParams(0, -2, 1));
+        if (on) n.addView(tick());
+        l.addView(n, lp(-1, 48));
+        f.addView(l, new FrameLayout.LayoutParams(-1, -2));
+        press(f, 18);
+        f.setOnClickListener(v -> r.run());
+        f.setContentDescription(name);
+        return f;
+    }
+
+    private View tick() {
+        FrameLayout f = new FrameLayout(this);
+        f.setBackground(circle(acc, 0, 0));
+        f.addView(icon(this, R.drawable.ms_check, onAcc, 26), new FrameLayout.LayoutParams(px(26), px(26), Gravity.CENTER));
+        f.setLayoutParams(lp(34, 34));
+        return f;
+    }
+
+    private Preview preview(int what, boolean day, int ground) {
+        Preview p = new Preview(this, what);
+        int a = prefs.getInt("accent", CYAN);
+        p.day = day;
+        p.ground = ground;
+        p.accent = day ? deep(a) : a;
+        p.h24 = prefs.getBoolean("h24", true);
+        p.vw = prefs.getBoolean("vw_icons", true);
+        p.player = Math.min(2, prefs.getInt("mini_style", 0));
+        p.tiles = prefs.getInt("tile_style", LIKE_BAR);
+        p.title = prefs.getBoolean("car_title_on", true) ? prefs.getString("car_title", "Welcome Amine").trim() : "";
+        return p;
+    }
+
+    /** One line: picture, title, one short sentence, and what is on the right. */
+    private LinearLayout line(int icon, String title, String help, View right, Runnable r) {
+        LinearLayout l = row(this);
+        l.setBackground(frame(false));
+        l.setPadding(px(20), 0, px(20), 0);
+        l.addView(icon(this, icon, acc, 42));
+        LinearLayout tx = col(this);
+        tx.setPadding(px(18), 0, px(14), 0);
+        tx.addView(say(title, 21, 700, ink));
+        if (help != null) {
+            TextView h = say(help, 18, 600, soft);
+            h.setPadding(0, px(6), 0, 0);
+            tx.addView(h);
+        }
+        l.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
+        if (right != null) l.addView(right);
+        if (r != null) { press(l, 18); l.setOnClickListener(v -> r.run()); }
+        return l;
+    }
+
+    private View more() { return icon(this, R.drawable.ms_chevron_right, ink, 36); }
+
+    private View knob(boolean on) {
+        FrameLayout f = new FrameLayout(this);
+        f.setBackground(box(on ? acc : track, 22, 0, 0));
+        View k = new View(this);
+        k.setBackground(circle(WHITE, 0, 0));
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(px(34), px(34), Gravity.CENTER_VERTICAL | (on ? Gravity.RIGHT : Gravity.LEFT));
+        p.leftMargin = p.rightMargin = px(5);
+        f.addView(k, p);
+        f.setLayoutParams(lp(76, 44));
+        f.setContentDescription(on ? "Activé" : "Désactivé");
+        return f;
+    }
+
+    private void flip(String key) { set(prefs.edit().putBoolean(key, !prefs.getBoolean(key, true))); }
+
+    private View app(Apps.AppInfo a, float size) {
+        if (a != null) return appIcon(this, a, size, prefs.getBoolean("vw_icons", true));
+        FrameLayout f = new FrameLayout(this);
+        f.addView(icon(this, R.drawable.ms_add, soft, size * .6f), new FrameLayout.LayoutParams(px(size * .6f), px(size * .6f), Gravity.CENTER));
+        return f;
+    }
+
+    private void ask(String title, String key, String def) {
+        android.widget.EditText e = new android.widget.EditText(this);
+        e.setSingleLine(true);
+        e.setText(prefs.getString(key, def));
+        e.setSelection(e.length());
+        new Dlg(this).setTitle(title).setView(e)
+                .setPositiveButton("OK", (d, w) -> set(prefs.edit().putString(key, e.getText().toString().trim())))
+                .setNegativeButton("Annuler", null).show();
+    }
+
+    // ---------------------------------------------------------------- list of apps
+
+    private void closeChooser() { root.removeView(chooser); chooser = null; }
+
+    /** All the apps as a grid. empty: the place may be left without an app. */
+    private void choose(String title, boolean empty, Picked cb) {
+        if (chooser != null) closeChooser();
+        FrameLayout over = new FrameLayout(this);
+        over.setBackgroundColor(0xB8000000);
+        over.setOnClickListener(v -> closeChooser());
+        LinearLayout box = col(this);
+        box.setBackground(box(bg, 24, edge, 2));
+        box.setPadding(px(28), px(18), px(28), px(10));
+        box.setClickable(true);
+        LinearLayout h = row(this);
+        h.addView(say(title, 30, 800, ink), new LinearLayout.LayoutParams(0, -2, 1));
+        if (empty) {
+            View none = button(R.drawable.ms_close, "Aucune", false);
+            none.setOnClickListener(v -> { closeChooser(); cb.on(null); });
+            h.addView(none, lp(-2, 60));
+        }
+        View no = button(0, "Annuler", false);
+        no.setOnClickListener(v -> closeChooser());
+        h.addView(no, at(-2, 60, 14, 0));
+        box.addView(h, lp(-1, 70));
+        ScrollView sv = new ScrollView(this);
+        sv.addView(grid(sorted(), 6, (a, cell) -> {
+            cell.addView(app(a, 88), lp(88, 88));
+            TextView t = say(a.label, 18, 700, ink);
+            t.setGravity(Gravity.CENTER);
+            cell.addView(t, at(-1, -2, 0, 10));
+            press(cell, 16);
+            cell.setOnClickListener(v -> { closeChooser(); cb.on(a); });
+        }, 156));
+        box.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+        over.addView(box, new FrameLayout.LayoutParams(px(1000), px(620), Gravity.CENTER));
+        chooser = over;
+        root.addView(over, new FrameLayout.LayoutParams(-1, -1));
+        over.setAlpha(0);
+        over.animate().alpha(1).setDuration(150);
+    }
+
+    private List<Apps.AppInfo> sorted() {
+        List<Apps.AppInfo> l = new ArrayList<>(Apps.all(this));
+        Collections.sort(l, (x, y) -> x.label.compareToIgnoreCase(y.label));
+        return l;
+    }
+
+    private interface Cell { void fill(Apps.AppInfo a, LinearLayout cell); }
+
+    private View grid(List<Apps.AppInfo> l, int across, Cell c, float h) {
+        LinearLayout g = col(this);
+        LinearLayout r = null;
+        for (int i = 0; i < (l.size() + across - 1) / across * across; i++) {
+            if (i % across == 0) g.addView(r = row(this), at(-1, h, 0, i == 0 ? 0 : 14));
+            LinearLayout cell = col(this);
+            cell.setGravity(Gravity.CENTER);
+            cell.setPadding(px(6), 0, px(6), 0);
+            r.addView(cell, share(h, i % across == 0 ? 0 : 14));
+            if (i < l.size()) c.fill(l.get(i), cell);
+        }
+        return g;
+    }
+
+    private void chooseFor(String slot, String title) {
+        choose(title, true, a -> { Apps.setSlot(this, slot, a); set(prefs.edit()); });
+    }
+
+    // ---------------------------------------------------------------- pages
+
+    private void display() {
+        head(PAGES[0], tabs(look, i -> look = i, "Thème", "Tuiles", "Lecteur", "Détails"));
+        if (look == 0) theme(); else if (look == 1) tiles(); else if (look == 2) player(); else details();
+    }
+
+    /** The look the launcher was designed with. The day / night choice is left as it is. */
+    private boolean original() {
+        return prefs.getInt("accent", CYAN) == CYAN && prefs.getInt("bg", 0) == 0 && prefs.getInt("mini_style", 0) == 0
+                && prefs.getInt("tile_style", LIKE_BAR) == LIKE_BAR && prefs.getBoolean("vw_icons", true);
+    }
+
+    private void theme() {
+        LinearLayout r = row(this);
+        for (int i = 0; i < 2; i++) {
+            final boolean day = i == 1;
+            r.addView(pick(preview(Preview.HOME, day, ground()), -2, day ? "Jour" : "Nuit", day ? R.drawable.ms_sunny_f : R.drawable.ms_dark_mode_f, light == day,
+                    () -> { prefs.edit().putBoolean("day", day).apply(); build(); }), share(-2, i * 18));
+        }
+        page.addView(r, at(-1, -2, 0, 18));
+        LinearLayout b = row(this);
+        b.setGravity(Gravity.TOP);
+        LinearLayout left = col(this);
+        sub(left, "Couleur", 0);
+        LinearLayout dots = null;
+        for (int i = 0; i < ACCENTS.length; i++) {
+            final int a = ACCENTS[i];
+            boolean on = prefs.getInt("accent", CYAN) == a;
+            if (i % 4 == 0) left.addView(dots = row(this), at(-1, 62, 0, i == 0 ? 8 : 2));
+            FrameLayout f = new FrameLayout(this);
+            if (on) f.setBackground(circle(0, ink, 4));
+            FrameLayout d = new FrameLayout(this);
+            d.setBackground(circle(a, 0, 0));
+            if (on) d.addView(icon(this, R.drawable.ms_check, 0xFF000000, 32), new FrameLayout.LayoutParams(px(32), px(32), Gravity.CENTER));
+            f.addView(d, new FrameLayout.LayoutParams(px(48), px(48), Gravity.CENTER));
+            f.setContentDescription(ACCENT_NAMES[i]);
+            f.setOnClickListener(v -> { prefs.edit().putInt("accent", a).putBoolean("dirty", true).apply(); build(); });
+            dots.addView(f, at(62, 62, i % 4 == 0 ? 0 : 17, 0));
+        }
+        boolean mine = original();
+        LinearLayout def = button(mine ? R.drawable.ms_check : R.drawable.ms_restart_alt, "Thème par défaut", false);
+        if (mine) def.setBackground(box(card, 16, acc, 4));
+        def.setOnClickListener(v -> {
+            prefs.edit().remove("accent").remove("bg").remove("mini_style").remove("tile_style").remove("vw_icons").putBoolean("dirty", true).apply();
+            build();
+        });
+        left.addView(def, at(300, 58, 0, 10));
+        b.addView(left, lp(326, -2));
+        LinearLayout right = col(this);
+        sub(right, "Fond du mode nuit", 0);
+        LinearLayout g = row(this);
+        String[] names = {"Noir", "Bleu nuit", "Graphite"};
+        for (int i = 0; i < 3; i++) {
+            final int n = i;
+            g.addView(pick(preview(Preview.CAR, false, GROUNDS[i]), 112, names[i], 0, Math.min(2, prefs.getInt("bg", 0)) == i,
+                    () -> { prefs.edit().putInt("bg", n).putBoolean("dirty", true).apply(); build(); }), share(-2, i == 0 ? 0 : 14));
+        }
+        right.addView(g, at(-1, -2, 0, 12));
+        b.addView(right, new LinearLayout.LayoutParams(0, -2, 1));
+        page.addView(b, at(-1, -2, 0, 16));
+    }
+
+    private void tiles() {
+        sub(page, "Style des tuiles Météo et Boussole", 14);
+        String[] names = {"Comme les barres", "Ligne en haut et en bas", "Contour fin", "Relief"};
+        LinearLayout r = null;
+        for (int i = 0; i < 4; i++) {
+            final int n = i;
+            if (i % 2 == 0) page.addView(r = row(this), at(-1, -2, 0, i == 0 ? 12 : 14));
+            Preview p = preview(Preview.PAIR, light, ground());
+            p.tiles = i;
+            r.addView(pick(p, -2, names[i], 0, prefs.getInt("tile_style", LIKE_BAR) == i, () -> set(prefs.edit().putInt("tile_style", n))), share(-2, i % 2 * 18));
+        }
+    }
+
+    private void player() {
+        sub(page, "Lecteur en haut de la page voiture", 16);
+        LinearLayout r = row(this);
+        r.setGravity(Gravity.TOP);
+        LinearLayout l = col(this);
+        String[] names = {"Intégré", "Carte", "Bandeau"};
+        for (int i = 0; i < 3; i++) {
+            final int n = i;
+            Preview p = preview(Preview.PLAYER, light, ground());
+            p.player = i;
+            l.addView(pick(p, 88, names[i], 0, Math.min(2, prefs.getInt("mini_style", 0)) == i, () -> set(prefs.edit().putInt("mini_style", n))), at(-1, -2, 0, i == 0 ? 0 : 14));
+        }
+        r.addView(l, share(-2, 0));
+        LinearLayout f = col(this);
+        f.setBackground(frame(false));
+        f.setClipToOutline(true);
+        f.setPadding(px(3), px(3), px(3), px(3));
+        f.addView(preview(Preview.CAR, light, ground()), lp(494, 278));
+        r.addView(f, at(500, 284, 18, 0));
+        page.addView(r, at(-1, -2, 0, 12));
+    }
+
+    private void details() {
+        LinearLayout r = row(this);
+        r.setGravity(Gravity.TOP);
+        LinearLayout a = col(this), b = col(this);
+        sub(a, "Heure", 0);
+        sub(b, "Icônes", 0);
+        LinearLayout hours = row(this), icons = row(this);
+        for (int i = 0; i < 2; i++) {
+            final boolean first = i == 0;
+            TextView t = say(first ? "13:50" : "1:50", 46, 800, ink);
+            t.setGravity(Gravity.CENTER);
+            hours.addView(pick(t, 100, first ? "24 heures" : "12 heures", 0, prefs.getBoolean("h24", true) == first,
+                    () -> set(prefs.edit().putBoolean("h24", first))), share(-2, first ? 0 : 14));
+            LinearLayout three = row(this);
+            three.setGravity(Gravity.CENTER);
+            int n = 0;
+            for (Apps.AppInfo x : Apps.ordered(this)) if (Apps.styleFor(x.label) != null && n < 3)
+                three.addView(appIcon(this, x, 58, first), at(58, 58, n++ == 0 ? 0 : 10, 0));
+            icons.addView(pick(three, 100, first ? "Style VW" : "D'origine", 0, prefs.getBoolean("vw_icons", true) == first,
+                    () -> set(prefs.edit().putBoolean("vw_icons", first))), share(-2, first ? 0 : 14));
+        }
+        a.addView(hours, at(-1, -2, 0, 12));
+        b.addView(icons, at(-1, -2, 0, 12));
+        r.addView(a, share(-2, 0));
+        r.addView(b, share(-2, 22));
+        page.addView(r, at(-1, -2, 0, 16));
+        LinearLayout end = row(this);
+        View write = button(R.drawable.ms_edit, "Modifier", false);
+        write.setOnClickListener(v -> ask("Titre au-dessus de la voiture", "car_title", "Welcome Amine"));
+        end.addView(write, lp(-2, 58));
+        end.addView(gap(this, 18));
+        end.addView(knob(prefs.getBoolean("car_title_on", true)));
+        page.addView(line(R.drawable.ms_directions_car_f, "Titre au-dessus de la voiture", "« " + prefs.getString("car_title", "Welcome Amine") + " »", end, () -> flip("car_title_on")), at(-1, 96, 0, 24));
+        boolean dim = prefs.getBoolean("night_dim", true);
+        page.addView(line(R.drawable.ms_lightbulb_f, "Assombrir avec les phares", "Phares allumés : accueil moins lumineux", knob(dim), () -> flip("night_dim")), at(-1, 96, 0, 14));
+        if (!dim) return;
+        LinearLayout levels = row(this);
+        int now = prefs.getInt("night_level", 35);
+        Object[][] steps = {{"Faible", 20}, {"Moyenne", 35}, {"Forte", 55}};
+        for (Object[] s : steps) {
+            View x = button(0, (String) s[0], now == (int) s[1]);
+            x.setOnClickListener(v -> set(prefs.edit().putInt("night_level", (int) s[1])));
+            levels.addView(x, at(-2, 58, 12, 0));
+        }
+        page.addView(line(R.drawable.ms_sunny_f, "Luminosité phares allumés", null, levels, null), at(-1, 96, 0, 14));
+    }
+
+    private static final String[][] SOUNDS = {{"radio", "Radio"}, {"media", "Musique"}, {"bt", "Bluetooth"}, {"carplay", "CarPlay"}};
+
+    private void home() {
+        head(PAGES[1], null);
+        LinearLayout t = row(this);
+        t.addView(say("Touchez la zone à changer", 22, 700, ink), lp(728, -2));
+        t.addView(say("Sons de la tuile", 22, 700, ink), at(-2, -2, 18, 0));
+        page.addView(t, at(-1, -2, 0, 14));
+        LinearLayout r = row(this);
+        float k = 720f / 1280;
+        FrameLayout f = new FrameLayout(this);
+        f.setBackground(frame(false));
+        f.setPadding(px(4), px(4), px(4), px(4));
+        f.addView(preview(Preview.HOME, light, ground()), new FrameLayout.LayoutParams(px(720), px(405)));
+        for (Object[] z : Preview.BAR) f.addView(zone((String) z[0], "Icône de la barre", 9, 2.5f), spot((int) z[1] - 35, (int) z[2] - 36, 70, 72, k));
+        String[] names = {"Appli GPS", "Appli de la tuile Météo", "Appli de la tuile Boussole", "Appli de musique"};
+        for (int i = 0; i < 4; i++) {
+            Object[] z = Preview.TILES[i];
+            f.addView(zone((String) z[0], names[i], 14, 3.5f), spot((int) z[1], (int) z[2], (int) z[3] - (int) z[1], (int) z[4] - (int) z[2], k));
+        }
+        r.addView(f, lp(728, 413));
+        LinearLayout s = col(this);
+        for (int i = 0; i < SOUNDS.length; i++) {
+            final String[] x = SOUNDS[i];
+            Apps.AppInfo a = Apps.slot(this, x[0]);
+            LinearLayout l = row(this);
+            l.setBackground(frame(false));
+            l.setPadding(px(14), 0, px(10), 0);
+            l.addView(app(a, 60), lp(60, 60));
+            LinearLayout tx = col(this);
+            tx.setPadding(px(14), 0, 0, 0);
+            tx.addView(say(x[1], 20, 700, ink));
+            TextView n = say(a == null ? "Aucune appli" : a.label, 18, 600, soft);
+            n.setPadding(0, px(4), 0, 0);
+            tx.addView(n);
+            l.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
+            press(l, 18);
+            l.setOnClickListener(v -> chooseFor(x[0], "Appli " + x[1]));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, 0, 1);
+            if (i > 0) p.topMargin = px(12);
+            s.addView(l, p);
+        }
+        r.addView(s, share(413, 18));
+        page.addView(r, at(-1, -2, 0, 12));
+        page.addView(lines(say("La tuile Musique n'affiche que les quatre sons choisis à droite.\nSur l'accueil, un appui long sur une tuile permet aussi d'y mettre un widget Android.", 20, 600, ink)), at(-1, -2, 0, 18));
+    }
+
+    private View zone(String slot, String title, float radius, float stroke) {
+        View v = new View(this);
+        GradientDrawable g = box(0, radius, 0, 0);
+        g.setStroke(px(stroke), acc, px(9), px(6));
+        v.setBackground(g);
+        press(v, radius);
+        v.setContentDescription(title);
+        v.setOnClickListener(x -> chooseFor(slot, title));
+        return v;
+    }
+
+    private static FrameLayout.LayoutParams spot(float l, float t, float w, float h, float k) {
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(px(w * k), px(h * k));
+        p.leftMargin = px(l * k);
+        p.topMargin = px(t * k);
+        return p;
+    }
+
+    private void navigation() {
+        head(PAGES[2], null);
+        boolean tile = prefs.getBoolean("nav_window", true) && !prefs.getBoolean("nav_window_failed", false);
+        LinearLayout r = row(this);
+        for (int i = 0; i < 2; i++) {
+            final boolean in = i == 0;
+            r.addView(pick(preview(in ? Preview.HOME : Preview.MAP, light, ground()), 236, in ? "Dans la tuile" : "En plein écran", 0, tile == in,
+                    () -> set(prefs.edit().putBoolean("nav_window", in).remove("nav_window_failed"))), share(-2, i * 18));
+        }
+        page.addView(r, at(-1, -2, 0, 14));
+        sub(page, "Appli GPS", 18);
+        Apps.AppInfo now = Apps.slot(this, "nav");
+        List<Apps.AppInfo> l = new ArrayList<>();
+        if (now != null) l.add(now);
+        for (Apps.AppInfo a : sorted()) if (l.size() < 3 && a != now && MAPS.matcher(a.label).find()) l.add(a);
+        LinearLayout g = row(this);
+        for (int i = 0; i <= 3; i++) {
+            if (i > l.size()) { g.addView(new View(this), share(96, 14)); continue; }
+            Apps.AppInfo a = i < l.size() ? l.get(i) : null;
+            LinearLayout c = row(this);
+            c.setBackground(frame(a != null && a == now));
+            c.setPadding(px(14), 0, px(12), 0);
+            c.addView(app(a, 60), lp(60, 60));
+            TextView t = say(a == null ? "Autre" : a.label, 20, 700, ink);
+            t.setPadding(px(14), 0, px(6), 0);
+            c.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+            if (a != null && a == now) c.addView(tick());
+            press(c, 18);
+            c.setOnClickListener(v -> { if (a == null) chooseFor("nav", "Appli GPS"); else { Apps.setSlot(this, "nav", a); set(prefs.edit()); } });
+            g.addView(c, share(96, i == 0 ? 0 : 14));
+        }
+        page.addView(g, at(-1, -2, 0, 12));
+        LinearLayout h = row(this);
+        String[][] to = {{"home", "Domicile"}, {"work", "Travail"}};
+        for (int i = 0; i < 2; i++) {
+            final String[] x = to[i];
+            String at = prefs.getString("addr_" + x[0], "");
+            h.addView(line(i == 0 ? R.drawable.ms_home_f : R.drawable.ms_work_f, x[1], at.isEmpty() ? "Ajouter une adresse" : at, more(),
+                    () -> ask("Adresse " + x[1], "addr_" + x[0], "")), share(96, i * 18));
+        }
+        page.addView(h, at(-1, -2, 0, 16));
+    }
+
+    private void applications() {
+        head(PAGES[3], tabs(apps, i -> apps = i, "Menu", "Volant"));
+        if (apps == 1) { wheel(); return; }
+        LinearLayout r = row(this);
+        r.addView(say("Touchez une appli pour la masquer", 22, 700, ink), new LinearLayout.LayoutParams(0, -2, 1));
+        View az = button(0, "Trier de A à Z", false), back = button(R.drawable.ms_restart_alt, "Menu d'origine", false);
+        az.setOnClickListener(v -> {
+            List<Apps.AppInfo> l = Apps.ordered(this);
+            Collections.sort(l, (x, y) -> x.label.compareToIgnoreCase(y.label));
+            Apps.saveOrder(this, l);
+            prefs.edit().putBoolean("dirty", true).apply();
+            toast(this, "Applis triées de A à Z");
+        });
+        back.setOnClickListener(v -> new Dlg(this).setTitle("Remettre le menu d'origine ?").setMessage("L'ordre et les noms d'origine reviennent, et les applis masquées réapparaissent.")
+                .setPositiveButton("Remettre", (d, w) -> {
+                    SharedPreferences.Editor e = prefs.edit().remove("order").remove("hidden");
+                    for (String k : prefs.getAll().keySet()) if (k.startsWith("rename_")) e.remove(k);
+                    e.apply();
+                    Apps.invalidate();
+                    set(prefs.edit());
+                }).setNegativeButton("Annuler", null).show());
+        r.addView(az, lp(-2, 58));
+        r.addView(back, at(-2, 58, 14, 0));
+        page.addView(r, at(-1, -2, 0, 14));
+        Set<String> hidden = Apps.hidden(this);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(grid(sorted(), 5, (a, cell) -> {
+            cell.setBackground(frame(false));
+            View i = app(a, 76);
+            cell.addView(i, lp(76, 76));
+            TextView t = say(a.label, 19, 700, ink);
+            t.setGravity(Gravity.CENTER);
+            cell.addView(t, at(-1, -2, 0, 10));
+            Index show = off -> {
+                i.setAlpha(off == 1 ? .25f : 1);
+                t.setText(off == 1 ? "Masquée" : a.label);
+                t.setTextColor(off == 1 ? warn : ink);
+                cell.setContentDescription(a.label + (off == 1 ? ", masquée" : ""));
+            };
+            show.on(hidden.contains(a.key()) ? 1 : 0);
+            press(cell, 18);
+            cell.setOnClickListener(v -> {   // in place: the list does not jump
+                boolean hide = !Apps.hidden(this).contains(a.key());
+                Apps.setHidden(this, a.key(), hide);
+                prefs.edit().putBoolean("dirty", true).apply();
+                show.on(hide ? 1 : 0);
+            });
+        }, 148));
+        sv.setPadding(0, 0, 0, px(16));
+        sv.setClipToPadding(false);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, 0, 1);
+        p.topMargin = px(16);
+        page.addView(sv, p);
+    }
+
+    private static String keyName(int code) { return "Touche " + KeyEvent.keyCodeToString(code).replace("KEYCODE_", "").replace('_', ' ').toLowerCase(java.util.Locale.ROOT); }
+
+    private void wheel() {
+        sub(page, "Touches du volant", 16);
+        LinearLayout l = col(this);
+        for (String k : new java.util.TreeSet<>(prefs.getAll().keySet())) {
+            if (!k.startsWith("slot_swc_")) continue;
+            String slot = k.substring(5);
+            Apps.AppInfo a = Apps.slot(this, slot);
+            LinearLayout end = row(this);
+            if (a != null) end.addView(app(a, 60), lp(60, 60));
+            View out = button(R.drawable.ms_delete, "Retirer", false);
+            out.setOnClickListener(v -> set(prefs.edit().remove(k)));
+            end.addView(out, at(-2, 58, 16, 0));
+            l.addView(line(R.drawable.ms_steering_wheel_heat, keyName(Integer.parseInt(slot.substring(4))), a == null ? "Appli introuvable" : "Ouvre " + a.label, end, null), at(-1, 96, 0, 0));
+            l.addView(gap(this, 14));
+        }
+        l.addView(line(R.drawable.ms_add, "Ajouter une touche", "Appuyez sur une touche du volant, puis choisissez son appli", more(), this::learnWheelKey), at(-1, 96, 0, 0));
+        ScrollView sv = new ScrollView(this);
+        sv.addView(l);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, 0, 1);
+        p.topMargin = px(12);
+        page.addView(sv, p);
+    }
+
+    private void learnWheelKey() {
+        if (!HomeService.running) {
+            toast(this, "Activez d'abord « Fonctions de l'accueil » dans Autorisations");
+            return;
+        }
+        AlertDialog d = new Dlg(this)
+                .setTitle("Touche du volant").setMessage("Appuyez maintenant sur la touche du volant à utiliser…")
+                .setNegativeButton("Annuler", null).create();
+        d.setOnDismissListener(x -> HomeService.learn = null);
+        HomeService.learn = code -> {
+            d.dismiss();
+            if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_HOME) { toast(this, "Cette touche ne peut pas être réaffectée"); return; }
+            choose(keyName(code), false, app -> { Apps.setSlot(this, HomeService.swcSlot(code), app); refresh(); });
+        };
+        d.show();
+    }
+
+    // ---------------------------------------------------------------- permissions
+
+    /** One thing Android has to grant: ok when done, else hint says what to do on the screen it opens. */
+    private static final class Grant {
+        final int icon;
+        final String title, hint;
+        final boolean ok;
+        final Runnable open;
+        String done = "Prêt";
+        Grant(int icon, String title, boolean ok, String hint, Runnable open) { this.icon = icon; this.title = title; this.ok = ok; this.hint = hint; this.open = open; }
+    }
+
+    private List<Grant> grants() {
+        android.net.Uri me = android.net.Uri.parse("package:" + getPackageName());
+        List<Grant> l = new ArrayList<>();
+        l.add(new Grant(R.drawable.ms_home_f, "Launcher par défaut", isDefaultHome(), "Choisissez VW Launcher", this::makeDefault));
+        l.add(new Grant(R.drawable.ms_power_settings_new, "Démarrage seul", Settings.canDrawOverlays(this), "Activez « par-dessus les autres applis »",
+                () -> open(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, me))));
+        l.add(new Grant(R.drawable.ms_restart_alt, "Reste actif", getSystemService(android.os.PowerManager.class).isIgnoringBatteryOptimizations(getPackageName()), "Acceptez la demande",
+                () -> open(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, me))));
+        l.add(new Grant(R.drawable.ms_location_on_f, "Position", checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED, "Vitesse, météo, boussole",
+                () -> requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 1)));
+        String s = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+        l.add(new Grant(R.drawable.ms_music_note_f, "Titre en cours", s != null && s.contains(getPackageName()), "Activez VW Launcher",
+                () -> open(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))));
+        String acs = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        l.add(new Grant(R.drawable.ms_widgets_f, "Fonctions de l'accueil", acs != null && acs.contains(getPackageName() + "/"), "Activez VW Launcher, laissez « Raccourci » désactivé",
+                () -> open(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
+        l.add(new Grant(R.drawable.ms_download, "Mises à jour", getPackageManager().canRequestPackageInstalls(), "Activez « Autoriser cette source »",
+                () -> open(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, me))));
+        String line = sleepLine();
+        if (line != null) {   // Android does not let us read that list: only that the driver went there
+            Grant g = new Grant(R.drawable.ms_directions_car_f, "Contact coupé", prefs.getBoolean("sleep_seen", false),
+                    HomeService.running ? "Cochez VW Launcher dans la liste" : "Ouvrez « " + line + " », cochez VW Launcher",
+                    () -> { prefs.edit().putBoolean("sleep_seen", true).apply(); sleepList(line); });
+            g.done = "Déjà ouvert";
+            l.add(g);
+        }
+        return l;
+    }
+
+    private void permissions() {
+        List<Grant> l = grants();
+        int done = 0;
+        for (Grant g : l) if (g.ok) done++;
+        head(PAGES[4], say(done == l.size() ? "Tout est prêt" : done + " sur " + l.size() + " prêtes", 24, 800, done == l.size() ? ok : warn));
+        LinearLayout r = null;
+        for (int i = 0; i < 8; i++) {
+            if (i % 4 == 0) page.addView(r = row(this), at(-1, 246, 0, i == 0 ? 16 : 14));
+            if (i >= l.size()) { r.addView(new View(this), share(246, 14)); continue; }
+            Grant g = l.get(i);
+            LinearLayout c = col(this);
+            c.setBackground(g.ok ? frame(false) : box(card, 18, warn, 4));
+            c.setPadding(px(18), px(18), px(12), px(16));
+            c.addView(icon(this, g.icon, acc, 50));
+            c.addView(lines(say(g.title, 21, 700, ink)), at(-1, -2, 0, 12));
+            if (!g.ok) c.addView(lines(say(g.hint, 18, 600, soft)), at(-1, -2, 0, 6));
+            c.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
+            LinearLayout e = row(this);
+            e.addView(icon(this, g.ok ? R.drawable.ms_check : R.drawable.ms_arrow_forward, g.ok ? ok : warn, 30));
+            e.addView(gap(this, 8));
+            e.addView(say(g.ok ? g.done : "À activer", 20, 800, g.ok ? ok : warn));
+            c.addView(e);
+            press(c, 18);
+            c.setOnClickListener(v -> g.open.run());
+            r.addView(c, share(246, i % 4 == 0 ? 0 : 14));
+        }
+        page.addView(say("Touchez une case : le bon réglage de l'écran s'ouvre directement.", 20, 600, ink), at(-1, -2, 0, 18));
+    }
 
     private boolean isDefaultHome() {
         Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
         ResolveInfo r = getPackageManager().resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY);
         return r != null && getPackageName().equals(r.activityInfo.packageName);
-    }
-
-    private void general() {
-        toggle("Ouvrir au démarrage de l'écran", "Relance le launcher à l'allumage, même si l'écran remet son launcher d'origine", "boot_start", true);
-        toggle("Navigation dans la tuile", "Waze ou Maps en direct sur l'accueil ; sinon la tuile ouvre l'appli en plein écran", "nav_window", true);
-        toggle("Format 24 heures", "Sinon 1:50 PM", "h24", true);
-        toggle("Titre au-dessus de la voiture", "Texte centré au-dessus de la voiture, sur la page voiture", "car_title_on", true);
-        item("Texte du titre", prefs.getString("car_title", "Welcome Amine"), v -> {
-            android.widget.EditText e = new android.widget.EditText(this);
-            e.setSingleLine(true);
-            e.setText(prefs.getString("car_title", "Welcome Amine"));
-            new Ui.Dlg(this).setTitle("Texte du titre").setView(e)
-                    .setPositiveButton("OK", (d, w) -> { prefs.edit().putString("car_title", e.getText().toString().trim()).putBoolean("dirty", true).apply(); build(); })
-                    .setNegativeButton("Annuler", null).show();
-        });
-        item("Adresse Domicile", prefs.getString("addr_home", "Non définie"), v -> address("home", "Domicile"));
-        item("Adresse Travail", prefs.getString("addr_work", "Non définie"), v -> address("work", "Travail"));
-    }
-
-    /** Everything Android has to grant, one after the other, in the order to do them at install. */
-    private void permissions() {
-        TextView hint = text(this, "À faire une seule fois à l'installation. Chaque ligne indique « Autorisé » quand c'est bon.", 18, GREY, false);
-        hint.setSingleLine(false);
-        hint.setPadding(0, 0, 0, px(10));
-        list.addView(hint);
-        item("1. Launcher par défaut",
-                isDefaultHome() ? "Autorisé : s'ouvre avec le bouton Accueil et au démarrage" : "Appuyez pour le choisir",
-                v -> makeDefault());
-        boolean overlay = Settings.canDrawOverlays(this);
-        item("2. Démarrage automatique", overlay ? "Autorisé : peut s'ouvrir seul (allumage, après mise à jour)"
-                        : "Appuyez puis activez « Afficher par-dessus les autres applis »",
-                v -> open(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + getPackageName()))));
-        boolean awake = getSystemService(android.os.PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
-        item("3. Jamais en veille", awake ? "Autorisé : l'écran ne ferme pas le launcher en arrière-plan" : "Appuyez puis acceptez",
-                v -> open(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:" + getPackageName()))));
-        boolean loc = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
-        item("4. Localisation (vitesse et météo)", loc ? "Autorisé" : "Appuyez pour autoriser",
-                v -> requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 1));
-        String s = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
-        boolean media = s != null && s.contains(getPackageName());
-        item("5. Titre en cours (lecteur)", media ? "Autorisé : titre, artiste, pochette et source sur l'accueil"
-                        : "Appuyez puis activez « VW Launcher » dans la liste",
-                v -> open(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")));
-        String acc = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-        boolean back = acc != null && acc.contains(getPackageName() + "/");
-        item("6. Fonctions de l'accueil", back ? "Autorisé : tuile GPS, démarrage, bouton Retour et touches du volant"
-                        : "Appuyez puis activez « VW Launcher » (laissez « Raccourci » désactivé)",
-                v -> open(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-        boolean canInstall = getPackageManager().canRequestPackageInstalls();
-        item("7. Mises à jour par Internet", canInstall ? "Autorisé : les mises à jour s'installent seules"
-                        : "Appuyez puis activez « Autoriser cette source »",
-                v -> open(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:" + getPackageName()))));
-        String line = sleepLine();
-        if (line != null) item("8. Rester ouvert contact coupé", (back ? "Appuyez puis cochez « VW Launcher » dans la liste" : "Appuyez, ouvrez « " + line + " », puis cochez « VW Launcher »")
-                        + " : l'écran ne le fermera plus pendant sa veille",
-                v -> sleepList(line));
     }
 
     private static final String UNIT_SETTINGS = "com.dofun.carsetting";
@@ -226,193 +861,47 @@ public class SettingsActivity extends Activity {
         catch (Exception e) { Ui.toast(this, "Écran indisponible sur cet appareil"); return false; }
     }
 
-    private void address(String key, String title) {
-        android.widget.EditText e = new android.widget.EditText(this);
-        e.setText(prefs.getString("addr_" + key, ""));
-        new Ui.Dlg(this).setTitle("Adresse " + title).setView(e)
-                .setPositiveButton("OK", (d, w) -> { prefs.edit().putString("addr_" + key, e.getText().toString().trim()).putBoolean("dirty", true).apply(); build(); })
-                .setNegativeButton("Annuler", null).show();
-    }
-
-    private static final String[] ACCENT_NAMES = {"Cyan (MIB4)", "Bleu", "Turquoise", "Vert", "Orange", "Rouge", "Violet", "Blanc"};
-    private static final int[] ACCENTS = {0xFF2ED0EE, 0xFF3E7BFF, 0xFF19C2B0, 0xFF3DDC84, 0xFFFF8A1E, 0xFFFF3048, 0xFFB07CFF, 0xFFE8E8EA};
-    private static final String[] BG_NAMES = {"Noir (MIB4)", "Bleu nuit", "Graphite"};
-
-    private void appearance() {
-        int a = prefs.getInt("accent", ACCENTS[0]);
-        String an = ACCENT_NAMES[0];
-        for (int i = 0; i < ACCENTS.length; i++) if (ACCENTS[i] == a) an = ACCENT_NAMES[i];
-        item("Couleur d'accent", an + " : bouton Accueil, menu, sélection",
-                v -> choose("Couleur d'accent", ACCENT_NAMES, i -> prefs.edit().putInt("accent", ACCENTS[i]).putBoolean("dirty", true).apply()));
-        item("Fond", BG_NAMES[Math.min(2, prefs.getInt("bg", 0))],
-                v -> choose("Fond", BG_NAMES, i -> prefs.edit().putInt("bg", i).putBoolean("dirty", true).apply()));
-        toggle("Icônes style VW", "Icônes colorées sur fond noir pour les applis connues ; sinon icônes d'origine", "vw_icons", true);
-        toggle("Plein écran", "Masque la barre système de l'écran (heure, retour, accueil)", "immersive", false);
-        String[] styles = {"A – Intégré (icône, titre · artiste, progression)", "B – Carte (pochette, étiquette de source)", "C – Bandeau source (RADIO, CARPLAY…)"};
-        item("Style du lecteur (page voiture)", styles[Math.min(2, prefs.getInt("mini_style", 0))],
-                v -> choose("Style du lecteur", styles, i -> prefs.edit().putInt("mini_style", i).putBoolean("dirty", true).apply()));
-        toggle("Mode nuit avec les phares", "Phares allumés : carte sombre et accueil moins lumineux", "night_dim", true);
-    }
-
-    private void learnWheelKey() {
-        if (!HomeService.running) {
-            toast(this, "Activez d'abord « Fonctions de l'accueil » (Autorisations, ligne 6)");
-            return;
-        }
-        AlertDialog d = new Ui.Dlg(this)
-                .setTitle("Touche du volant").setMessage("Appuyez maintenant sur la touche du volant à utiliser…")
-                .setNegativeButton("Annuler", (x, w) -> HomeService.learn = null).create();
-        HomeService.learn = code -> {
-            d.dismiss();
-            if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_HOME) { toast(this, "Cette touche ne peut pas être réaffectée"); return; }
-            pickApp(this, "Appli pour la touche " + KeyEvent.keyCodeToString(code).replace("KEYCODE_", ""), false, app -> {
-                if (app == null) return;
-                Apps.setSlot(this, HomeService.swcSlot(code), app);
-                build();
-            });
-        };
-        d.show();
-    }
-
-    interface Index { void on(int i); }
-
-    private void choose(String title, String[] items, Index cb) {
-        new Ui.Dlg(this).setTitle(title)
-                .setItems(items, (d, w) -> { cb.on(w); build(); }).show();
-    }
-
-    private static final String[][] SLOTS = {
-            {"top0", "Barre du haut – icône 1"}, {"top1", "Barre du haut – icône 2"}, {"top2", "Barre du haut – icône 3"},
-            {"top3", "Barre du haut – icône 4"}, {"top4", "Barre du haut – icône 5"}, {"top5", "Barre du haut – icône 6"},
-            {"bot0", "Barre du bas – gauche 1"}, {"bot1", "Barre du bas – gauche 2"},
-            {"bot2", "Barre du bas – droite 1"}, {"bot3", "Barre du bas – droite 2"}};
-
-    private static final String[][] DEFAULT_APPS = {
-            {"nav", "GPS", "Seule appli affichée dans la tuile Navigation"},
-            {"radio", "Radio", "Ouverte par la tuile Musique quand la radio joue"},
-            {"media", "Musique", "Lancée par le bouton lecture"},
-            {"bt", "Bluetooth", "Ouverte par la tuile Musique quand le son vient du téléphone"},
-            {"carplay", "CarPlay / Android Auto", "Affiché dans la tuile Musique quand il joue"},
-            {"weather", "Météo", "Ouverte par la tuile Météo"},
-            {"speed", "Infos voiture", "Ouverte par la tuile Boussole"}};
-
-    private void defaults() {
-        TextView hint = text(this, "La tuile Musique n'affiche que la radio, la musique, le Bluetooth et CarPlay choisis ici : les autres applis qui jouent du son sont ignorées.", 18, GREY, false);
-        hint.setSingleLine(false);
-        hint.setPadding(0, 0, 0, px(10));
-        list.addView(hint);
-        for (String[] s : DEFAULT_APPS) slotRow(s[0], s[1], s[2]);
-    }
-
-    private void slotRow(String id, String title, String help) {
-        Apps.AppInfo a = Apps.slot(this, id);
-        String name = a == null ? "Aucune" : a.label;
-        item(title, help == null ? a == null ? "Vide" : a.label : name + " — " + help, v -> pickApp(this, title, true, app -> {
-            Apps.setSlot(this, id, app);
-            prefs.edit().putBoolean("dirty", true).apply();
-            build();
-        }));
-    }
-
-    private void shortcuts() {
-        TextView hint = text(this, "Astuce : appui long sur une icône pour changer son appli ; appui long sur une tuile pour changer son appli ou la remplacer par un widget Android.", 18, GREY, false);
-        hint.setSingleLine(false);
-        hint.setPadding(0, 0, 0, px(10));
-        list.addView(hint);
-        item("Touche du volant → appli", "Appuyez ici, puis sur une touche du volant : elle ouvrira l'appli choisie au lieu de son action habituelle",
-                v -> learnWheelKey());
-        java.util.Map<String, ?> all = prefs.getAll();
-        for (String k : all.keySet()) {
-            if (!k.startsWith("slot_swc_")) continue;
-            final String slot = k.substring(5);
-            Apps.AppInfo app = Apps.slot(this, slot);
-            item("Touche volant " + KeyEvent.keyCodeToString(Integer.parseInt(slot.substring(4))).replace("KEYCODE_", ""),
-                    (app == null ? "Appli introuvable" : "Ouvre " + app.label) + " — appuyez pour rendre son action d'origine",
-                    v -> { prefs.edit().remove(k).apply(); build(); });
-        }
-        for (String[] s : SLOTS) slotRow(s[0], s[1], null);
-    }
-
-    private void drawer() {
-        Set<String> hidden = Apps.hidden(this);
-        item("Applis masquées", hidden.isEmpty() ? "Aucune" : hidden.size() + " appli(s) masquée(s)", v -> hiddenDialog());
-        item("Réinitialiser l'ordre des applis", "Remet les applis de conduite en premier", v -> {
-            prefs.edit().remove("order").apply();
-            Ui.toast(this, "Ordre réinitialisé");
-        });
-        item("Trier par ordre alphabétique", "Range toutes les applis de A à Z", v -> {
-            List<Apps.AppInfo> l = Apps.ordered(this);
-            Collections.sort(l, (x, y) -> x.label.compareToIgnoreCase(y.label));
-            Apps.saveOrder(this, l);
-            Ui.toast(this, "Applis triées de A à Z");
-        });
-        item("Réinitialiser les noms", "Annule tous les renommages", v -> {
-            SharedPreferences.Editor e = prefs.edit();
-            for (String k : prefs.getAll().keySet()) if (k.startsWith("rename_")) e.remove(k);
-            e.putBoolean("dirty", true).apply();
-            Ui.toast(this, "Noms d'origine rétablis");
-        });
-        TextView hint = text(this, "Dans le menu des applis : glissez pour changer de page, appui long sur une appli pour la déplacer, la renommer, la masquer ou la désinstaller.", 18, GREY, false);
-        hint.setSingleLine(false);
-        hint.setPadding(0, px(16), 0, 0);
-        list.addView(hint);
-    }
-
-    private void hiddenDialog() {
-        List<Apps.AppInfo> all = new ArrayList<>(Apps.all(this));
-        Collections.sort(all, (x, y) -> x.label.compareToIgnoreCase(y.label));
-        Set<String> hidden = Apps.hidden(this);
-        String[] names = new String[all.size()];
-        boolean[] checked = new boolean[all.size()];
-        for (int i = 0; i < all.size(); i++) { names[i] = all.get(i).label; checked[i] = hidden.contains(all.get(i).key()); }
-        new Ui.Dlg(this).setTitle("Cocher les applis à masquer")
-                .setMultiChoiceItems(names, checked, (d, w, on) -> checked[w] = on)
-                .setPositiveButton("OK", (d, w) -> {
-                    for (int i = 0; i < all.size(); i++) Apps.setHidden(this, all.get(i).key(), checked[i]);
-                    build();
-                }).setNegativeButton("Annuler", null).show();
-    }
-
-    private void updates() {
-        item("Version installée", "VW Launcher " + Updater.currentVersion(this), null);
-        String repo = Updater.repo(this);
-        item("Dépôt GitHub des mises à jour", repo.isEmpty() ? "Non configuré : appuyez pour saisir « compte/dépôt »" : repo, v -> {
-            android.widget.EditText e = new android.widget.EditText(this);
-            e.setText(Updater.repo(this));
-            e.setHint("compte/depot");
-            new Ui.Dlg(this).setTitle("Dépôt GitHub").setView(e)
-                    .setPositiveButton("OK", (d, w) -> { prefs.edit().putString("update_repo", e.getText().toString().trim()).apply(); build(); })
-                    .setNegativeButton("Annuler", null).show();
-        });
-        LinearLayout r = item("Rechercher une mise à jour maintenant", "Nécessite une connexion Internet", null);
-        final TextView status = rowSummary;
-        if (status.getParent() == null) ((LinearLayout) r.getChildAt(0)).addView(status);
-        r.addView(icon(this, R.drawable.ms_download, WHITE, 34));
-        r.setOnClickListener(v -> Updater.check(this, true, status::setText));
-        toggle("Vérification automatique", "Toutes les 6 h et dès que l'écran se connecte à Internet", "update_auto", true);
-        toggle("Installation automatique", "Installe sans demander quand une nouvelle version est trouvée", "update_install", true);
-        TextView hint = text(this, "La première mise à jour peut afficher une confirmation d'Android ; les suivantes s'installent seules.", 18, GREY, false);
-        hint.setSingleLine(false);
-        hint.setPadding(0, px(16), 0, 0);
-        list.addView(hint);
-    }
+    // ---------------------------------------------------------------- system
 
     private void system() {
-        item("Réglages Android", "Ouvre les paramètres de l'écran", v -> open(new Intent(Settings.ACTION_SETTINGS)));
-        item("Choisir un autre launcher", "Revenir au launcher d'origine de l'écran", v -> {
-            if (!open(new Intent(Settings.ACTION_HOME_SETTINGS))) open(new Intent(Settings.ACTION_SETTINGS));
-        });
-        item("Tout réinitialiser", "Efface raccourcis, ordre, noms, adresses et couleurs", v ->
-                new Ui.Dlg(this).setTitle("Tout réinitialiser ?")
-                        .setMessage("Tous les réglages du launcher seront effacés.")
-                        .setPositiveButton("Réinitialiser", (d, w) -> { prefs.edit().clear().putBoolean("dirty", true).apply(); build(); })
-                        .setNegativeButton("Annuler", null).show());
-        String ver = "1.0";
-        try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) { }
-        item("Rapport de diagnostic", "État de la radio, de la musique et de la fenêtre GPS : à prendre en photo si quelque chose ne marche pas", v ->
-                new Ui.Dlg(this).setTitle("Diagnostic " + Updater.currentVersion(this)).setMessage(prefs.getString("report", "Revenez à l'accueil puis réessayez"))
-                        .setPositiveButton("Fermer", null).setNeutralButton("Effacer la mémoire GPS", (d, w) ->
-                        prefs.edit().remove("nav_task").remove("nav_tasks").remove("nav_window_failed").remove("tw_opening").apply()).show());
-        item("Version", "VW Launcher " + ver + " – style MIB4 pour Passat CC", null);
+        head(PAGES[5], null);
+        LinearLayout u = row(this);
+        u.setBackground(frame(false));
+        u.setPadding(px(22), 0, px(22), 0);
+        u.addView(icon(this, R.drawable.ms_download, acc, 54));
+        LinearLayout tx = col(this);
+        tx.setPadding(px(20), 0, px(14), 0);
+        tx.addView(say("VW Launcher " + Updater.currentVersion(this), 25, 800, ink));
+        TextView state = lines(say("Touchez « Rechercher » pour voir s'il existe une nouvelle version", 18, 600, soft));
+        state.setMaxLines(2);
+        tx.addView(state, at(-1, -2, 0, 6));
+        u.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
+        View find = button(0, "Rechercher", true);
+        find.setOnClickListener(v -> Updater.check(this, true, state::setText));
+        u.addView(find, lp(-2, 62));
+        page.addView(u, at(-1, 112, 0, 18));
+        boolean auto = prefs.getBoolean("update_auto", true) && prefs.getBoolean("update_install", true);
+        two(line(R.drawable.ms_download, "Mise à jour auto", "S'installe seule", knob(auto), () -> set(prefs.edit().putBoolean("update_auto", !auto).putBoolean("update_install", !auto))),
+                line(R.drawable.ms_power_settings_new, "Ouvrir au démarrage", "Dès l'allumage", knob(prefs.getBoolean("boot_start", true)), () -> flip("boot_start")));
+        two(line(R.drawable.ms_settings_f, "Réglages Android", "Ceux de l'écran", more(), () -> open(new Intent(Settings.ACTION_SETTINGS))),
+                line(R.drawable.ms_home_f, "Autre launcher", "Revenir à celui d'origine", more(), () -> { if (!open(new Intent(Settings.ACTION_HOME_SETTINGS))) open(new Intent(Settings.ACTION_SETTINGS)); }));
+        two(line(R.drawable.ms_car_repair_f, "Diagnostic", "À prendre en photo", more(), this::report),
+                line(R.drawable.ms_restart_alt, "Tout remettre à zéro", "Demande confirmation", more(), () -> new Dlg(this).setTitle("Tout remettre à zéro ?")
+                        .setMessage("Raccourcis, applis choisies, adresses, couleurs et noms seront effacés.")
+                        .setPositiveButton("Remettre à zéro", (d, w) -> { prefs.edit().clear().putBoolean("dirty", true).apply(); Apps.invalidate(); build(); })
+                        .setNegativeButton("Annuler", null).show()));
+    }
+
+    private void two(View a, View b) {
+        LinearLayout r = row(this);
+        r.addView(a, share(100, 0));
+        r.addView(b, share(100, 16));
+        page.addView(r, at(-1, -2, 0, 16));
+    }
+
+    private void report() {
+        new Dlg(this).setTitle("Diagnostic " + Updater.currentVersion(this)).setMessage(prefs.getString("report", "Revenez à l'accueil puis réessayez"))
+                .setPositiveButton("Fermer", null).setNeutralButton("Effacer la mémoire GPS", (d, w) ->
+                prefs.edit().remove("nav_task").remove("nav_tasks").remove("nav_window_failed").remove("tw_opening").apply()).show();
     }
 }

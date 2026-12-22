@@ -214,6 +214,7 @@ public class MainActivity extends Activity {
         if (carSheet != null) { if (homePage == 1) { homePages[1].setTranslationX(0); carSheet.show(true); } else carSheet.standBy(); }
         tw.home();
         if (prefs.getBoolean("dirty", false)) { prefs.edit().putBoolean("dirty", false).apply(); Apps.invalidate(); rebuild(); }
+        else if (prefs.getBoolean("day", false) != day) setDay(!day);   // changed in the settings
         applyImmersive();
         updateClock();
         startLocation();
@@ -346,10 +347,8 @@ public class MainActivity extends Activity {
         if (android.os.Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(false);
         // Asking to hide a bar that Android forces makes it shrink the whole home screen each time: with our own bar on top, do not ask.
         int hideBar = barSheet != null ? 0 : View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION;
-        d.setSystemUiVisibility(prefs.getBoolean("immersive", false)
-                ? View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | hideBar
-                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                : 0);
+        d.setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | hideBar
+                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
     }
 
     // ---------------------------------------------------------------- layout
@@ -433,10 +432,11 @@ public class MainActivity extends Activity {
         if (toDay != null) toDay.cancel();
         theme(prefs.getBoolean("day", false), accent);
         vw = prefs.getBoolean("vw_icons", true);
+        tileStyle = prefs.getInt("tile_style", LIKE_BAR);
         FrameLayout root = new FrameLayout(this);
         // Full screen: nothing is reserved. Only while Android really keeps its bar on, the home screen makes room for it.
         root.setOnApplyWindowInsetsListener((v, in) -> {
-            if (android.os.Build.VERSION.SDK_INT < 30 || !prefs.getBoolean("immersive", false) || barSheet != null) return in;
+            if (android.os.Build.VERSION.SDK_INT < 30 || barSheet != null) return in;
             int type = android.view.WindowInsets.Type.statusBars();
             int top = in.isVisible(type) ? in.getInsets(type).top : 0;
             v.removeCallbacks(barRoom);
@@ -447,7 +447,7 @@ public class MainActivity extends Activity {
         root.setBackground(ground(0));
         LinearLayout content = col(this);
         View top = topBar();
-        boolean over = prefs.getBoolean("immersive", false) && HomeService.running && navWindowOn() && Apps.slot(this, "nav") != null;
+        boolean over = HomeService.running && navWindowOn() && Apps.slot(this, "nav") != null;
         content.addView(over ? new View(this) : top, new LinearLayout.LayoutParams(-1, px(88)));   // taller: easier to hit while driving
         if (over) {
             barSheet = new Sheet(this, top, true);
@@ -463,7 +463,7 @@ public class MainActivity extends Activity {
         middle.addView(pager, new FrameLayout.LayoutParams(-1, -1));
         View menu = drawer();
         // Margins inside the pages, not around them: the car page then covers the shadow Android draws around the map window, visible by day.
-        for (View v : new View[]{homePages[0], homePages[1], menu}) v.setPadding(px(28), px(6), px(24), px(10));
+        for (View v : new View[]{homePages[0], homePages[1], menu}) v.setPadding(px(28), px(8), px(24), px(8));   // as far from one bar as from the other
         if (!sheets) middle.addView(menu, new FrameLayout.LayoutParams(-1, -1));
         else {
             // the map must not show through
@@ -529,8 +529,7 @@ public class MainActivity extends Activity {
 
     private View topBar() {
         FrameLayout bar = new PullBar(this);
-        bar.setBackground(new Duo(new android.graphics.drawable.ColorDrawable(nightColour()), dayBar(), false));
-        hairline(bar, Gravity.BOTTOM);
+        barLook(bar, Gravity.BOTTOM);
         LinearLayout all = row(this), r = row(this);   // r: clock, icons, date; the player lies over it and they swap during the swipe
         all.setPadding(px(28), 0, px(24), 0);
         clock = text(this, "", 34, INK, true);
@@ -590,18 +589,7 @@ public class MainActivity extends Activity {
         return bar;
     }
 
-    private static final java.util.Map<Integer, android.graphics.Typeface> FACES = new java.util.HashMap<>();
-
-    private android.graphics.Typeface montserrat(int weight) {
-        android.graphics.Typeface f = FACES.get(weight);   // read from the file once: the screen is rebuilt faster
-        if (f == null) FACES.put(weight, f = loadMontserrat(weight));
-        return f;
-    }
-
-    private android.graphics.Typeface loadMontserrat(int weight) {
-        try { return new android.graphics.Typeface.Builder(getAssets(), "Montserrat.ttf").setFontVariationSettings("'wght' " + weight).build(); }
-        catch (Exception e) { return android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL); }
-    }
+    private android.graphics.Typeface montserrat(int weight) { return Ui.montserrat(this, weight); }
 
     private View gridButton() {
         GridLayout g = new GridLayout(this);
@@ -630,15 +618,21 @@ public class MainActivity extends Activity {
         bar.addView(v, new FrameLayout.LayoutParams(-1, Math.max(1, px(1)), side));
     }
 
-    private View bottomBar() {
-        FrameLayout bar = new FrameLayout(this);
-        bar.setBackground(new Duo(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFF071C24, 0xFF000000, 0xFF000000}), dayBar(), false));
-        hairline(bar, Gravity.TOP);
+    /** The two bars look the same, one mirrors the other: blue line and tint on the side of the pages. */
+    private void barLook(FrameLayout bar, int side) {
+        bar.setBackground(new Duo(new GradientDrawable(side == Gravity.TOP ? GradientDrawable.Orientation.TOP_BOTTOM : GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[]{0xFF071C24, 0xFF000000, 0xFF000000}), dayBar(), false));
+        hairline(bar, side);
         View glow = new View(this);
         int deep = veil(dayAccent(), 0);
         glow.setBackground(new Duo(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0x00000000, veil(accent, 0x8C), 0x00000000}),
                 new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{deep, veil(deep, 0x66), deep}), true));
-        bar.addView(glow, new FrameLayout.LayoutParams(-1, px(2), Gravity.TOP));
+        bar.addView(glow, new FrameLayout.LayoutParams(-1, px(2), side));
+    }
+
+    private View bottomBar() {
+        FrameLayout bar = new FrameLayout(this);
+        barLook(bar, Gravity.TOP);
 
         // Every button takes the full height of the bar: easy to hit while driving.
         LinearLayout r = row(this);
@@ -1133,7 +1127,7 @@ public class MainActivity extends Activity {
     }
 
     /** Face of the line at the bottom of the tiles: narrow and bold, not the one of the titles. */
-    private static android.graphics.Typeface narrow() { return android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD); }
+    static android.graphics.Typeface narrow() { return android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD); }
 
     private CompassView compass;
     private TextView compassText, altText;
@@ -2596,7 +2590,10 @@ public class MainActivity extends Activity {
                 + "\n\nÉcran : Android " + android.os.Build.VERSION.RELEASE + " (niveau " + android.os.Build.VERSION.SDK_INT + ")  " + android.os.Build.DISPLAY).apply();
     }
 
-    private void openSettings() { startActivity(new Intent(this, SettingsActivity.class)); }
+    /** Without the opening animation: Android slid the map window across the screen during it, as a black box. */
+    private void openSettings() {
+        startActivity(new Intent(this, SettingsActivity.class), android.app.ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle());
+    }
 
     // ---------------------------------------------------------------- tile menu & Android widgets
 

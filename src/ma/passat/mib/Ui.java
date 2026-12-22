@@ -56,7 +56,7 @@ final class Ui {
         day = on;
         light = on ? 1 : 0;
         NIGHT[ACCENT] = accent;
-        DAY[ACCENT] = accent == 0xFF2ED0EE ? 0xFF00577A : darker(accent, .5f);   // deep enough to be read on the pale bars
+        DAY[ACCENT] = deep(accent);
         LIVE.clear();
         DUOS.clear();
     }
@@ -79,6 +79,20 @@ final class Ui {
     }
 
     static int dayAccent() { return DAY[ACCENT]; }
+    /** Shade of the chosen colour that can be read on the pale bars of the day mode. */
+    static int deep(int accent) { return accent == 0xFF2ED0EE ? 0xFF00577A : darker(accent, .5f); }
+
+    private static final java.util.Map<Integer, Typeface> FACES = new java.util.HashMap<>();
+
+    static Typeface montserrat(Context c, int weight) {
+        Typeface f = FACES.get(weight);   // read from the file once: the screen is rebuilt faster
+        if (f == null) {
+            try { f = new Typeface.Builder(c.getAssets(), "Montserrat.ttf").setFontVariationSettings("'wght' " + weight).build(); }
+            catch (Exception e) { f = Typeface.create("sans-serif-medium", Typeface.NORMAL); }
+            FACES.put(weight, f);
+        }
+        return f;
+    }
 
     static int blend(int night, int byDay) {
         int c = 0;
@@ -129,7 +143,7 @@ final class Ui {
     }
 
     /** Day colour of a shortcut of the bars: they were chosen for a black bar. */
-    private static int onBar(int c) {
+    static int onBar(int c) {
         switch (c) {
             case 0xFFFF7A1A: case 0xFFFF8A1E: return 0xFFF26A00;
             case 0xFFFF3048: return 0xFFF01F3C;
@@ -263,8 +277,75 @@ final class Ui {
         return v;
     }
 
-    /** Tile: near-black with a very dark blue bevel, pale blue by day; lighter at the top and on the left; no blur around it. */
-    static void tile(View v) { v.setBackground(new Duo(new Bevel(false), new Bevel(true), false)); }
+    /** Looks of the weather and compass tiles (preference tile_style). The first one is the look of the bars, chosen by the user. */
+    static final int LIKE_BAR = 0, TWO_LINES = 1, OUTLINE = 2, BEVEL = 3;
+    static int tileStyle;
+
+    static void tile(View v) { v.setBackground(new Duo(tileLook(tileStyle, false, NIGHT[ACCENT]), tileLook(tileStyle, true, DAY[ACCENT]), false)); }
+
+    /** accent: already in the shade of the mode. */
+    static Drawable tileLook(int style, boolean light, int accent) { return style == BEVEL ? new Bevel(light) : new Sheen(style, light, accent); }
+
+    /** Draws something of the home screen in the colours of a given mode, whatever the mode now. */
+    static void inMode(boolean byDay, int accent, Runnable r) {
+        float was = light;
+        int n = NIGHT[ACCENT], d = DAY[ACCENT];
+        light = byDay ? 1 : 0;
+        NIGHT[ACCENT] = DAY[ACCENT] = accent;
+        try { r.run(); } finally { light = was; NIGHT[ACCENT] = n; DAY[ACCENT] = d; }
+    }
+
+    /** Tile in the look of the bars: dark blue going down to black, thin blue line brighter in the middle; pale blue by day. */
+    private static final class Sheen extends Drawable {
+        private final int style, accent;
+        private final boolean light;
+        private int alpha = 255;
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+
+        Sheen(int style, boolean light, int accent) { this.style = style; this.light = light; this.accent = accent; }
+
+        @Override public void draw(android.graphics.Canvas c) {
+            android.graphics.Rect b = getBounds();
+            float l = b.left, t = b.top, r = b.right, d = b.bottom, k = px(14), h = Math.max(1, px(2));
+            android.graphics.Shader.TileMode clamp = android.graphics.Shader.TileMode.CLAMP;
+            p.setStyle(android.graphics.Paint.Style.FILL);
+            p.setColor(0xFF000000);
+            p.setAlpha(alpha);
+            p.setShader(light ? new android.graphics.LinearGradient(l + b.width() * .27f, t, r - b.width() * .27f, d, new int[]{0xFFD6EAF6, 0xFFBDDBEC, 0xFFA6CCE2}, null, clamp)
+                    : style == TWO_LINES ? new android.graphics.LinearGradient(0, t, 0, d, new int[]{0xFF071C24, 0xFF000000, 0xFF000000, 0xFF071C24}, new float[]{0, .38f, .62f, 1}, clamp)
+                    : new android.graphics.LinearGradient(0, t, 0, d, new int[]{0xFF071C24, 0xFF000000, 0xFF000000}, null, clamp));
+            c.drawRoundRect(l, t, r, d, k, k, p);
+            p.setShader(null);
+            int line = light ? 0xFF8FB4C6 : 0xFF0F3547;
+            if (style == OUTLINE) {
+                float w = Math.max(1, px(3) / 2f);
+                p.setStyle(android.graphics.Paint.Style.STROKE);
+                p.setStrokeWidth(w);
+                p.setColor(line);
+                p.setAlpha(alpha);
+                c.drawRoundRect(l + w / 2, t + w / 2, r - w / 2, d - w / 2, k - w / 2, k - w / 2, p);
+                p.setStyle(android.graphics.Paint.Style.FILL);
+            }
+            for (int i = 0; i < (style == TWO_LINES ? 2 : 1); i++) {   // the tile itself, cut to the height of the line: it follows the rounded corners
+                c.save();
+                c.clipRect(l, i == 0 ? t : d - h, r, i == 0 ? t + h : d);
+                p.setColor(line);
+                p.setAlpha(alpha);
+                c.drawRoundRect(l, t, r, d, k, k, p);
+                p.setShader(new android.graphics.LinearGradient(l, 0, r, 0, new int[]{accent & 0xFFFFFF, accent & 0xFFFFFF | 0x8C000000, accent & 0xFFFFFF}, null, clamp));
+                c.drawRoundRect(l, t, r, d, k, k, p);
+                p.setShader(null);
+                c.restore();
+            }
+        }
+
+        @Override public void getOutline(android.graphics.Outline o) { o.setRoundRect(getBounds(), px(14)); }
+        @Override public void setAlpha(int a) { alpha = a; }
+        @Override public void setColorFilter(android.graphics.ColorFilter f) { }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
+    /** Near-black with a very dark blue bevel, pale blue by day; lighter at the top and on the left; no blur around it. */
 
     private static final class Bevel extends android.graphics.drawable.Drawable {
         private final boolean light;
