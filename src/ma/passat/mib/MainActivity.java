@@ -101,7 +101,7 @@ public class MainActivity extends Activity {
     private HomePager carPager;
     private boolean touching;             // a finger is on the pages: nothing may bring the map over them
     boolean topResumed, paused;   // read by NavWindow
-    private TextView volText, weatherRange;
+    private TextView weatherRange;
     private TextView bigClock, bigDate, p2Temp, p2Desc, p2City, p2Hi, p2Lo, p2Wind, p2Hum;
     private ImageView p2Icon;
     private View[] homePages;
@@ -132,7 +132,7 @@ public class MainActivity extends Activity {
         host = new AppWidgetHost(this, 1024);
         nav = new NavWindow(this);
         tw = new Tw(this, new Tw.Listener() {
-            @Override public void onCar() { showVolume(); showCar(); }
+            @Override public void onCar() { showCar(); }
             @Override public void onMedia() { showMedia(); }
         });
         tw.open();
@@ -441,7 +441,8 @@ public class MainActivity extends Activity {
         FrameLayout bar = new FrameLayout(this);
         LinearLayout r = row(this);
         r.setPadding(px(28), 0, px(24), 0);
-        clock = text(this, "", 24, WHITE, false);
+        clock = text(this, "", 34, WHITE, true);
+        clock.setTypeface(montserrat(700));
         clock.setOnLongClickListener(v -> { openSettings(); return true; });
         r.addView(clock);
         r.addView(gap(this, 14));
@@ -466,18 +467,14 @@ public class MainActivity extends Activity {
         c.addView(td, new LinearLayout.LayoutParams(-2, -2));
         FrameLayout centre = new FrameLayout(this);
         centre.addView(c, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
-        centre.addView(miniPlayer(), new FrameLayout.LayoutParams(-2, px(62), Gravity.CENTER));
+        centre.addView(miniPlayer(), new FrameLayout.LayoutParams(-1, -1));
         r.addView(centre, new LinearLayout.LayoutParams(0, -1, 1));   // takes all the free space: content centred in it
-        FrameLayout pages = new FrameLayout(this);
-        pages.addView(icon(this, R.drawable.ms_view_carousel_f, accent, 46), new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
-        pages.setContentDescription("Changer d'affichage d'accueil");
-        pages.setOnClickListener(v -> { closeDrawer(); showHomePage((homePage + 1) % homePages.length, true); });
-        press(pages, 12);
-        r.addView(pages, new LinearLayout.LayoutParams(px(76), -1));
-        r.addView(separator(this));
-        for (int i = 0; i < 5; i++) r.addView(slot("top" + i, 48, 76));
-        r.addView(separator(this));
-        r.addView(slot("top5", 48, 76));
+        LinearLayout apps = row(this);   // gone on the car page: the player takes their room
+        apps.addView(separator(this));
+        for (int i = 0; i < 5; i++) apps.addView(slot("top" + i, 48, 76));
+        apps.addView(separator(this));
+        apps.addView(slot("top5", 48, 76));
+        r.addView(apps, new LinearLayout.LayoutParams(-2, -1));
         r.addView(separator(this));
         r.addView(gridButton());
         bar.addView(r, new FrameLayout.LayoutParams(-1, -1));
@@ -486,11 +483,16 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(px(64), px(3), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         hp.topMargin = px(8);
         bar.addView(handle, hp);
-        topInfo = new View[]{clock, netIcon, gpsIcon};
+        topInfo = new View[]{clock, netIcon, gpsIcon, apps, handle};
         topCentre = c;
         showTopInfo(homePage != 1);   // set before the first frame: no flash when the screen is rebuilt
 
         return bar;
+    }
+
+    private android.graphics.Typeface montserrat(int weight) {
+        try { return new android.graphics.Typeface.Builder(getAssets(), "Montserrat.ttf").setFontVariationSettings("'wght' " + weight).build(); }
+        catch (Exception e) { return android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL); }
     }
 
     private View gridButton() {
@@ -525,15 +527,8 @@ public class MainActivity extends Activity {
         // Every button takes the full height of the bar: easy to hit while driving.
         LinearLayout r = row(this);
         r.setPadding(px(16), 0, px(20), 0);
-        if (tw.bound) {
-            r.addView(barIcon(R.drawable.ms_volume_down, "Baisser le volume", v -> tw.volumeDown()));
-            volText = text(this, "", 42, WHITE, true);
-            volText.setGravity(Gravity.CENTER);
-            r.addView(volText, new LinearLayout.LayoutParams(px(66), -2));
-            r.addView(barIcon(R.drawable.ms_volume_up, "Monter le volume", v -> tw.volumeUp()));
-            r.addView(separator(this));
-            showVolume();
-        } else volText = null;
+        r.addView(barIcon(R.drawable.ms_view_carousel_f, "Changer d'affichage d'accueil", v -> { closeDrawer(); showHomePage((homePage + 1) % homePages.length, true); }));
+        r.addView(separator(this));
         r.addView(slot("bot0", 48, 92));
         r.addView(slot("bot1", 48, 92));
         r.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
@@ -560,10 +555,10 @@ public class MainActivity extends Activity {
 
     private View barIcon(int res, String desc, View.OnClickListener l) {
         FrameLayout f = new FrameLayout(this);
-        f.addView(icon(this, res, WHITE, 48), new FrameLayout.LayoutParams(px(48), px(48), Gravity.CENTER));
+        f.addView(icon(this, res, accent, 64), new FrameLayout.LayoutParams(px(64), px(64), Gravity.CENTER));
         f.setContentDescription(desc);
         f.setOnClickListener(l);
-        f.setLayoutParams(new LinearLayout.LayoutParams(px(88), -1));
+        f.setLayoutParams(new LinearLayout.LayoutParams(px(92), -1));
         press(f, 12);
         return f;
     }
@@ -720,9 +715,7 @@ public class MainActivity extends Activity {
         c.setGravity(Gravity.CENTER_VERTICAL);
         c.setPadding(px(20), 0, 0, 0);
         bigClock = text(this, "", 150, WHITE, false);
-        try {
-            bigClock.setTypeface(new android.graphics.Typeface.Builder(getAssets(), "Montserrat.ttf").setFontVariationSettings("'wght' 600").build());
-        } catch (Exception e) { bigClock.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)); }
+        bigClock.setTypeface(montserrat(600));
         bigClock.setLetterSpacing(-0.02f);
         bigClock.setIncludeFontPadding(false);
         c.addView(bigClock);
@@ -1083,25 +1076,24 @@ public class MainActivity extends Activity {
         mediaSource.setPadding(px(8), 0, 0, 0);
         head.addView(mediaSource, new LinearLayout.LayoutParams(-2, -2));
         t.addView(head);
-        t.addView(gap(this, 14));
-        LinearLayout mid = row(this);
-        mid.setGravity(Gravity.CENTER);   // cover + title block centred in the tile
+        LinearLayout mid = row(this);   // cover always on the left, texts centred in all the space that is left
         mediaArt = new ImageView(this);
         mediaArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
         mediaArt.setBackground(box(0xFF1A1C20, 8, 0, 0));
         mediaArt.setClipToOutline(true);
-        mid.addView(mediaArt, lp(110, 110));
+        mid.addView(mediaArt, lp(118, 118));
         LinearLayout tx = col(this);
-        tx.setPadding(px(18), 0, 0, 0);
+        tx.setPadding(px(16), 0, 0, 0);
         mediaTitle = text(this, "Aucune lecture", 26, WHITE, true);
-        mediaArtist = text(this, "", 20, GREY, false);
-        mediaTitle.setMaxWidth(px(260));   // tile is 412 px wide: 110 cover + 18 gap + 260 text
-        mediaArtist.setMaxWidth(px(260));
-        tx.addView(mediaTitle, new LinearLayout.LayoutParams(-2, -2));   // wrap: re-measured when the song changes
-        tx.addView(mediaArtist, new LinearLayout.LayoutParams(-2, -2));
-        mid.addView(tx, new LinearLayout.LayoutParams(-2, -2));
-        t.addView(mid);
-        t.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
+        mediaArtist = text(this, "", 20, 0xFFB4B7BD, false);
+        for (TextView v : new TextView[]{mediaTitle, mediaArtist}) { v.setSingleLine(false); v.setGravity(Gravity.CENTER_HORIZONTAL); }
+        mediaTitle.setMaxLines(3);
+        mediaArtist.setMaxLines(2);
+        mediaArtist.setPadding(0, px(6), 0, 0);
+        tx.addView(mediaTitle, new LinearLayout.LayoutParams(-1, -2));
+        tx.addView(mediaArtist, new LinearLayout.LayoutParams(-1, -2));
+        mid.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
+        t.addView(mid, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout prog = row(this);
         mediaBar = new FrameLayout(this);
         mediaBar.setBackground(box(0xFF33363C, 2, 0, 0));
@@ -1112,19 +1104,18 @@ public class MainActivity extends Activity {
         mediaTime = text(this, "", 16, GREY, false);
         mediaTime.setPadding(px(12), 0, 0, 0);
         prog.addView(mediaTime);
-        prog.setVisibility(View.INVISIBLE);
-        t.addView(prog, new LinearLayout.LayoutParams(-1, px(20)));
-        t.addView(gap(this, 8));
+        prog.setVisibility(View.GONE);   // radio has none: the cover and the texts take its place
+        t.addView(prog, new LinearLayout.LayoutParams(-1, px(24)));
         LinearLayout ctl = row(this);
         ctl.setGravity(Gravity.CENTER);
-        View prev = roundButton(this, R.drawable.ms_skip_previous_f, WHITE, 0, 0xFF4A4D53, 64, "Précédent");
+        View prev = roundButton(this, R.drawable.ms_skip_previous_f, WHITE, 0x26FFFFFF, 0, 62, "Précédent");
         prev.setOnClickListener(v -> media(KeyEvent.KEYCODE_MEDIA_PREVIOUS));
-        FrameLayout play = roundButton(this, R.drawable.ms_play_arrow_f, 0xFF06242D, accent, 0, 64, "Lecture / pause");
+        FrameLayout play = roundButton(this, R.drawable.ms_play_arrow_f, 0xFF06242D, accent, 0, 74, "Lecture / pause");
         playIcon = (ImageView) play.getChildAt(0);
         play.setOnClickListener(v -> media(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
-        View next = roundButton(this, R.drawable.ms_skip_next_f, WHITE, 0, 0xFF4A4D53, 64, "Suivant");
+        View next = roundButton(this, R.drawable.ms_skip_next_f, WHITE, 0x26FFFFFF, 0, 62, "Suivant");
         next.setOnClickListener(v -> media(KeyEvent.KEYCODE_MEDIA_NEXT));
-        ctl.addView(prev); ctl.addView(gap(this, 34)); ctl.addView(play); ctl.addView(gap(this, 34)); ctl.addView(next);
+        ctl.addView(prev); ctl.addView(gap(this, 30)); ctl.addView(play); ctl.addView(gap(this, 30)); ctl.addView(next);
         t.addView(ctl);
         mediaArt.setImageResource(R.drawable.ms_album_f);
         mediaArt.setColorFilter(0xFF4A4D53);
@@ -1178,11 +1169,15 @@ public class MainActivity extends Activity {
         return new Object[]{"Musique", 0xFFFF3048, R.drawable.ms_music_note_f};
     }
 
-    private ImageView miniButton(int icon, float size, int color, int key) {
-        ImageView b = icon(this, icon, color, size);
-        b.setOnClickListener(v -> miniMedia(key));
-        press(b, size);
-        return b;
+    /** 130 px wide and as high as the bar: the whole area answers, not only the glyph. */
+    private View miniButton(int icon, float size, int color, int key, String desc) {
+        FrameLayout f = new FrameLayout(this);
+        f.addView(icon(this, icon, color, size), new FrameLayout.LayoutParams(px(size), px(size), Gravity.CENTER));
+        f.setContentDescription(desc);
+        f.setLayoutParams(new LinearLayout.LayoutParams(px(130), -1));
+        f.setOnClickListener(v -> miniMedia(key));
+        press(f, 12);
+        return f;
     }
 
     /**
@@ -1196,94 +1191,56 @@ public class MainActivity extends Activity {
         miniArt = null; miniIcon = null; miniSrc = null; miniFill = null; miniBar = null;
         if (style == 1) {
             m.setBackground(box(Ui.TILE, 12, 0xFF1B3E66, 1));
-            m.setPadding(px(10), 0, px(10), 0);
+            m.setPadding(px(10), 0, 0, 0);
             miniArt = new ImageView(this);
             miniArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
             miniArt.setBackground(box(0xFF1A1C20, 8, 0, 0));
             miniArt.setClipToOutline(true);
-            m.addView(miniArt, lp(46, 46));
+            m.addView(miniArt, lp(70, 70));
         } else if (style == 2) {
             LinearLayout pill = row(this);
             pill.setPadding(px(12), 0, px(12), 0);
-            miniIcon = icon(this, R.drawable.ms_music_note_f, 0xFF000000, 20);
+            miniIcon = icon(this, R.drawable.ms_music_note_f, 0xFF000000, 26);
             pill.addView(miniIcon);
-            miniSrc = text(this, "", 16, 0xFF000000, true);
+            miniSrc = text(this, "", 19, 0xFF000000, true);
             miniSrc.setPadding(px(6), 0, 0, 0);
             pill.addView(miniSrc, new LinearLayout.LayoutParams(-2, -2));
-            m.addView(pill, new LinearLayout.LayoutParams(-2, px(32)));
+            m.addView(pill, new LinearLayout.LayoutParams(-2, px(44)));
         } else {
-            miniIcon = icon(this, R.drawable.ms_music_note_f, 0xFF000000, 24);
-            miniIcon.setPadding(px(9), px(9), px(9), px(9));
-            m.addView(miniIcon, lp(42, 42));
+            miniIcon = icon(this, R.drawable.ms_music_note_f, 0xFF000000, 34);
+            miniIcon.setPadding(px(13), px(13), px(13), px(13));
+            m.addView(miniIcon, lp(64, 64));
         }
         LinearLayout tx = col(this);
-        tx.setPadding(px(style == 2 ? 14 : 14), 0, px(14), 0);
-        if (style == 2) {
-            LinearLayout one = row(this);
-            miniTitle = text(this, "Aucune lecture", 26, WHITE, true);
-            miniArtist = text(this, "", 20, GREY, false);
-            miniArtist.setPadding(px(12), 0, 0, 0);
-            one.addView(miniTitle, new LinearLayout.LayoutParams(-2, -2));
-            one.addView(miniArtist, new LinearLayout.LayoutParams(-2, -2));
-            miniTitle.setMaxWidth(px(300));
-            miniArtist.setMaxWidth(px(220));
-            tx.addView(one);
-        } else if (style == 1) {
-            miniTitle = text(this, "Aucune lecture", 19, WHITE, true);
-            LinearLayout sub = row(this);
-            miniArtist = text(this, "", 15, GREY, false);
-            sub.addView(miniArtist, new LinearLayout.LayoutParams(-2, -2));
-            miniSrc = text(this, "", 12, WHITE, true);
-            miniSrc.setPadding(px(7), px(1), px(7), px(1));
-            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2);
-            sp.leftMargin = px(8);
-            sub.addView(miniSrc, sp);
-            miniTitle.setMaxWidth(px(300));
-            miniArtist.setMaxWidth(px(200));
-            tx.addView(miniTitle, new LinearLayout.LayoutParams(-2, -2));
-            tx.addView(sub);
-        } else {
-            miniTitle = text(this, "Aucune lecture", 20, WHITE, true);   // "Title · artist" on one line
-            miniTitle.setMaxWidth(px(350));
-            tx.addView(miniTitle, new LinearLayout.LayoutParams(-2, -2));
+        tx.setPadding(px(16), 0, px(8), 0);
+        miniTitle = text(this, "Aucune lecture", 34, WHITE, true);
+        tx.addView(miniTitle, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout sub = row(this);
+        miniArtist = text(this, "", 22, 0xFFB4B7BD, false);
+        if (style == 1) {
+            miniSrc = text(this, "", 14, WHITE, true);
+            miniSrc.setPadding(px(8), px(2), px(8), px(2));
+            sub.addView(miniSrc, new LinearLayout.LayoutParams(-2, -2));
+            sub.addView(gap(this, 10));
+        }
+        sub.addView(miniArtist, new LinearLayout.LayoutParams(0, -2, 1));
+        tx.addView(sub, new LinearLayout.LayoutParams(-1, -2));
+        if (style == 0) {
             FrameLayout bar = new FrameLayout(this);
             bar.setBackground(box(0xFF26292E, 2, 0, 0));
             miniFill = new View(this);
             miniFill.setBackground(box(accent, 2, 0, 0));
             bar.addView(miniFill, new FrameLayout.LayoutParams(0, -1));
-            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(px(280), px(3));
-            bp.topMargin = px(7);
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, px(4));
+            bp.topMargin = px(6);
             tx.addView(bar, bp);
             miniBar = bar;
-            miniArtist = null;
         }
-        m.addView(tx, new LinearLayout.LayoutParams(-2, -2));
-        if (style == 2) {   // little level meter, like the mockup
-            LinearLayout eq = row(this);
-            eq.setGravity(Gravity.BOTTOM);
-            for (int h : new int[]{8, 16, 11, 19, 7}) {
-                View b = new View(this);
-                b.setBackground(box(accent, 2, 0, 0));
-                LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(px(4), px(h));
-                ep.rightMargin = px(3);
-                eq.addView(b, ep);
-            }
-            m.addView(eq, new LinearLayout.LayoutParams(-2, px(20)));
-            m.addView(gap(this, 10));
-        }
-        m.addView(miniButton(R.drawable.ms_skip_previous_f, 34, WHITE, KeyEvent.KEYCODE_MEDIA_PREVIOUS));
-        m.addView(gap(this, 8));
-        if (style == 1) {
-            FrameLayout play = roundButton(this, R.drawable.ms_play_arrow_f, 0xFF06242D, accent, 0, 44, "Lecture / pause");
-            miniPlay = (ImageView) play.getChildAt(0);
-            play.setOnClickListener(v -> miniMedia(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
-            m.addView(play, lp(44, 44));
-        } else {
-            miniPlay = miniButton(R.drawable.ms_play_arrow_f, 40, accent, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
-            m.addView(miniPlay);
-        }
-        m.addView(gap(this, 8));
-        m.addView(miniButton(R.drawable.ms_skip_next_f, 34, WHITE, KeyEvent.KEYCODE_MEDIA_NEXT));
+        m.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
+        m.addView(miniButton(R.drawable.ms_skip_previous_f, 60, WHITE, KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Précédent"));
+        m.addView(miniButton(R.drawable.ms_play_arrow_f, 76, accent, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, "Lecture / pause"));
+        miniPlay = (ImageView) ((ViewGroup) m.getChildAt(m.getChildCount() - 1)).getChildAt(0);
+        m.addView(miniButton(R.drawable.ms_skip_next_f, 60, WHITE, KeyEvent.KEYCODE_MEDIA_NEXT, "Suivant"));
         m.setOnClickListener(v -> { if (!open(playingApp())) chooseFor("media"); });   // tap: open the app that is playing
         mini = m;
         m.setVisibility(homePage == 1 ? View.VISIBLE : View.INVISIBLE);
@@ -1300,12 +1257,8 @@ public class MainActivity extends Activity {
         boolean playing = cur != null && cur.playing;
         Object[] src = source(cur == null ? mediaPackage() : cur.pkg);
         int color = (Integer) src[1];
-        if (miniArtist == null) {   // style A: one line
-            miniTitle.setText(title == null ? "Aucune lecture" : artist == null ? title : title + "  ·  " + artist);
-        } else {
-            miniTitle.setText(title == null ? "Aucune lecture" : title);
-            miniArtist.setText(artist == null ? "" : artist);
-        }
+        miniTitle.setText(title == null ? "Aucune lecture" : title);
+        miniArtist.setText(artist == null ? "" : artist);
         if (miniIcon != null) {
             miniIcon.setImageResource((Integer) src[2]);
             if (miniSrc == null) { miniIcon.setBackground(new GradientDrawable() {{ setShape(OVAL); setColor(color); }}); miniIcon.setColorFilter(0xFF000000); }
@@ -1567,7 +1520,7 @@ public class MainActivity extends Activity {
         updateMiniProgress();
         if (mediaBar == null) return;
         View row = (View) mediaBar.getParent();
-        if (cur == null || cur.dur <= 0) { row.setVisibility(View.INVISIBLE); return; }
+        if (cur == null || cur.dur <= 0) { row.setVisibility(View.GONE); return; }
         long pos = cur.position(), dur = cur.dur;
         row.setVisibility(View.VISIBLE);
         int w = mediaBar.getWidth();
@@ -1598,13 +1551,6 @@ public class MainActivity extends Activity {
         w.screenBrightness = tw.lights == 1 && prefs.getBoolean("night_dim", true) ? prefs.getInt("night_level", 35) / 100f : -1f;
         getWindow().setAttributes(w);
         rebuild(); // night map colours
-    }
-
-    /** Real volume of the unit, as reported by its command service. */
-    private void showVolume() {
-        if (volText == null) return;
-        volText.setText(tw.volume < 0 ? "–" : String.valueOf(tw.volume));
-        volText.setTextColor(tw.muted ? 0xFFFF3048 : WHITE);
     }
 
     /** Cover embedded in the file the stock Music app plays, read once per file off the UI thread. */
@@ -1653,7 +1599,7 @@ public class MainActivity extends Activity {
         if (mediaTitle == null) return;
         if (!listenerEnabled()) {
             showMedia();   // radio, music and Bluetooth of the unit need no permission
-            if (cur == null) mediaArtist.setText("Activer « titre en cours » dans les réglages");
+            if (cur == null) fit(mediaArtist, "Activer « titre en cours » dans les réglages", 20, 15, 2);
             return;
         }
         ComponentName me = new ComponentName(this, MediaListener.class);
@@ -1662,7 +1608,7 @@ public class MainActivity extends Activity {
             msm.addOnActiveSessionsChangedListener(sessionsCb, me, ui);
             pickController(msm.getActiveSessions(me));
         } catch (SecurityException e) {
-            mediaArtist.setText("Accès refusé");
+            fit(mediaArtist, "Accès refusé", 20, 15, 1);
         }
     }
 
@@ -1740,8 +1686,8 @@ public class MainActivity extends Activity {
             cur.playing = wantPlaying;
         }
         String title = cur == null ? null : cur.title, artist = cur == null ? null : cur.artist;
-        mediaTitle.setText(title == null ? "Aucune lecture" : title);
-        mediaArtist.setText(artist == null ? "" : artist);
+        fit(mediaTitle, title == null ? "Aucune lecture" : title, 26, 17, 2);
+        fit(mediaArtist, artist == null ? "" : artist, 20, 15, 1);
         Object[] look = source(cur == null ? mediaPackage() : cur.pkg);
         mediaSource.setText((String) look[0]);
         mediaHeadIcon.setImageResource((Integer) look[2]);
@@ -1761,6 +1707,21 @@ public class MainActivity extends Activity {
         playIcon.setImageResource(playing ? R.drawable.ms_pause_f : R.drawable.ms_play_arrow_f);
         updateMini();
         updateProgress();
+    }
+
+    /** Largest size that shows the whole text of the music tile in that many lines. */
+    private void fit(TextView v, String s, int max, int min, int lines) {
+        if (s.contentEquals(v.getText()) && v.getTag() != null) return;
+        v.setTag(s);
+        v.setText(s);
+        android.text.TextPaint p = new android.text.TextPaint(v.getPaint());
+        int w = px(278);   // tile 452 - borders 40 - cover 118 - gap 16
+        for (int size = max; ; size--) {
+            p.setTextSize(px(size));
+            if (size > min && android.text.StaticLayout.Builder.obtain(s, 0, s.length(), p, w).build().getLineCount() > lines) continue;
+            v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px(size));
+            return;
+        }
     }
 
     /** The stock source (radio, music, Bluetooth) when it is the one heard, else the Android app playing. */

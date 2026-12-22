@@ -49,7 +49,7 @@ final class Tw implements ServiceConnection {
             CB = "com.tw.service.xt.aidl.ITWCommandCallbackAidl";
     // ITWCommandAidl transactions
     private static final int REGISTER = 1, UNREGISTER = 2, BAND = 18, BT_PLAY = 23, BT_PREV = 24, BT_NEXT = 25, MUSIC_PLAY = 33, MUSIC_PAUSE = 34,
-            VOL_UP = 40, VOL_DOWN = 41, VOL_MUTE = 42, GET_VOLUME = 46, MEDIA_NEXT = 55, MEDIA_PREV = 56, EXTENDED = 67;
+            VOL_MUTE = 42, GET_VOLUME = 46, MEDIA_NEXT = 55, MEDIA_PREV = 56, EXTENDED = 67;
     // TWUtil messages
     private static final int U_MUTE = 515, U_LIGHTS = 516, U_SOURCE = 769, U_RADIO = 1025, U_RDS = 1028;
 
@@ -326,8 +326,6 @@ final class Tw implements ServiceConnection {
     }
 
     void changeBand() { call(BAND); }
-    void volumeUp() { call(VOL_UP); call(GET_VOLUME); }
-    void volumeDown() { call(VOL_DOWN); call(GET_VOLUME); }
 
     /** Same intents as the Music app's own Android widget; they also work while it is closed. */
     boolean music(String action) {

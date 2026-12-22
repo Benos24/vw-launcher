@@ -71,8 +71,8 @@ final class Ui {
     static FrameLayout roundButton(Context c, int res, int glyph, int fill, int stroke, float size, String desc) {
         FrameLayout f = new FrameLayout(c);
         f.setBackground(circle(fill, stroke, stroke == 0 ? 0 : 1.5f));
-        ImageView i = icon(c, res, glyph, size * 0.5f);
-        f.addView(i, new FrameLayout.LayoutParams(px(size * 0.5f), px(size * 0.5f), Gravity.CENTER));
+        ImageView i = icon(c, res, glyph, size * 0.6f);
+        f.addView(i, new FrameLayout.LayoutParams(px(size * 0.6f), px(size * 0.6f), Gravity.CENTER));
         f.setLayoutParams(new LinearLayout.LayoutParams(px(size), px(size)));
         f.setContentDescription(desc);
         f.setClickable(true);
