@@ -1,0 +1,1 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.dofun.variety"><application android:label="Ancien"><activity android:name="com.dofun.overseasvariety.Launcher" android:exported="true"/></application></manifest>

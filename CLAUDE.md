@@ -23,3 +23,5 @@
 - Page voiture : le lecteur occupe la partie gauche de la barre du haut, les raccourcis de droite restent TOUJOURS visibles ; texte défilant. Radio : pas de bouton pause. Pas de boutons volume (retirés à sa demande).
 - Notre barre du haut recouvre celle du système : un glissement vers le bas dessus (`PullBar`) ouvre le panneau système ; ne jamais casser ce geste.
 - La page voiture reste préchargée hors écran (`Sheet.standBy`) et la barre du haut suit le doigt (`topAt`) : les deux doivent bouger ensemble.
+- Suite du travail prévue avec Claude Code sur le PC Windows de l'utilisateur. `build.sh` vise Linux (`/opt/android`) : adapter les chemins du SDK. Essais : `tools/simulateur/LISEZMOI.md`. Température voiture reportée : `tools/a_faire_plus_tard/Car.java.txt`.
+- La clé de signature (`release.keystore`) est à demander à l'utilisateur ; ne jamais la mettre dans le dépôt. ATTENTION : `build.sh` en crée une NOUVELLE si elle manque ; un APK signé avec elle serait refusé comme mise à jour. Certificat attendu : SHA-256 `d5b1fe85…`, à vérifier avant chaque publication.

@@ -1,0 +1,1 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.tw.service.xt"><uses-permission android:name="android.permission.FOREGROUND_SERVICE"/><application android:label="XT"><service android:name="com.tw.service.xt.CommandService" android:exported="true"/></application></manifest>
