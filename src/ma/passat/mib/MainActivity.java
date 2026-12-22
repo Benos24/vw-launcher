@@ -118,7 +118,7 @@ public class MainActivity extends Activity {
     private boolean navPaused;     // the window did not fit the tile: wait for a tap before trying again
     private String coverPath;     // file whose embedded cover is in coverArt
     private Bitmap coverArt;
-    private long lastWeather;
+    private long nextWeather;     // elapsedRealtime before which the weather is not asked again
 
     // ---------------------------------------------------------------- lifecycle
 
@@ -149,7 +149,7 @@ public class MainActivity extends Activity {
         home = this;
         HomeService.changed = () -> ui.post(this::rebuild);
         netCb = new ConnectivityManager.NetworkCallback() {
-            @Override public void onAvailable(Network n) { ui.post(MainActivity.this::updateIndicators); }
+            @Override public void onAvailable(Network n) { ui.post(() -> { updateIndicators(); nextWeather = 0; refreshWeather(); }); }
             @Override public void onCapabilitiesChanged(Network n, NetworkCapabilities c) { ui.post(MainActivity.this::updateIndicators); }
             @Override public void onLost(Network n) { ui.post(MainActivity.this::updateIndicators); }
         };
@@ -293,7 +293,8 @@ public class MainActivity extends Activity {
     private final BroadcastReceiver tick = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             updateClock();
-                updateIndicators();
+            updateIndicators();
+            refreshWeather();
         }
     };
 
@@ -737,21 +738,22 @@ public class MainActivity extends Activity {
         c.addView(rule, rp);
         LinearLayout w = row(this);
         w.setGravity(Gravity.CENTER_VERTICAL);
-        p2Icon = icon(this, R.drawable.ms_sunny_f, 0xFFFFC23D, 72);
+        p2Icon = icon(this, R.drawable.ms_sunny_f, 0xFFFFC23D, 50);
         w.addView(p2Icon);
-        p2Temp = text(this, "–", 76, WHITE, true);
-        p2Temp.setPadding(px(16), 0, px(16), 0);
+        p2Temp = text(this, "–", 52, WHITE, true);
+        p2Temp.setPadding(px(10), 0, px(14), 0);
         w.addView(p2Temp);
         LinearLayout wd = col(this);
-        p2Desc = text(this, "", 24, WHITE, false);
-        p2City = text(this, "", 20, GREY, false);
-        wd.addView(p2Desc);
+        p2Desc = text(this, "", 19, WHITE, false);
+        p2Desc.setAutoSizeTextTypeUniformWithConfiguration(px(14), px(19), 1, android.util.TypedValue.COMPLEX_UNIT_PX);
+        p2City = text(this, "", 16, GREY, false);
+        wd.addView(p2Desc, new LinearLayout.LayoutParams(-1, px(27)));
         wd.addView(p2City);
-        w.addView(wd);
-        c.addView(w);
+        w.addView(wd, new LinearLayout.LayoutParams(0, -2, 1));
+        c.addView(w, new LinearLayout.LayoutParams(px(380), -2));   // as wide as the line above, never into the car
         LinearLayout st = row(this);
         st.setGravity(Gravity.CENTER_VERTICAL);
-        st.setPadding(0, px(10), 0, 0);
+        st.setPadding(0, px(6), 0, 0);
         p2Hi = stat(st, R.drawable.ms_arrow_upward_f, 0xFFFF8A1E);
         p2Lo = stat(st, R.drawable.ms_arrow_downward_f, 0xFF5BC8E8);
         statSep(st);
@@ -770,9 +772,9 @@ public class MainActivity extends Activity {
     }
 
     private TextView stat(LinearLayout parent, int icon, int color) {
-        parent.addView(icon(this, icon, color, 22));
-        TextView t = text(this, "–", 20, 0xFFD8DADD, false);
-        t.setPadding(px(5), 0, px(12), 0);
+        parent.addView(icon(this, icon, color, 18));
+        TextView t = text(this, "–", 17, 0xFFD8DADD, false);
+        t.setPadding(px(4), 0, px(9), 0);
         parent.addView(t);
         return t;
     }
@@ -781,7 +783,7 @@ public class MainActivity extends Activity {
         View v = new View(this);
         v.setBackgroundColor(0xFF2A2D33);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px(1), px(22));
-        lp.setMargins(px(2), 0, px(14), 0);
+        lp.setMargins(0, 0, px(9), 0);
         parent.addView(v, lp);
     }
 
@@ -941,6 +943,8 @@ public class MainActivity extends Activity {
 
     /** App of the source shown in the music tile, else the app chosen for the tile. */
     private Apps.AppInfo playingApp() {
+        if (cur != null && cur.pkg.equals(Tw.PKG_RADIO)) return Apps.slot(this, "radio");
+        if (cur != null && cur.pkg.equals(Tw.PKG_BT)) return Apps.slot(this, "bt");
         if (cur != null) for (Apps.AppInfo x : Apps.all(this)) if (x.cn.getPackageName().equals(cur.pkg)) return x;
         return Apps.slot(this, "media");
     }
@@ -1341,6 +1345,7 @@ public class MainActivity extends Activity {
 
     private void openDrawer() {
         if (drawerSheet == null) hideNav();
+        page = 0;
         fillDrawer();
         drawer.setVisibility(View.VISIBLE);
         View panel = drawer.getChildAt(0);
@@ -1672,7 +1677,7 @@ public class MainActivity extends Activity {
         for (MediaController c : watched) c.unregisterCallback(mediaCb);
         watched.clear();
         if (list != null) for (MediaController c : list) { c.registerCallback(mediaCb, ui); watched.add(c); }
-        controller = pick(list, HomeService.lastApp, mediaPackage());
+        controller = pick(allowed(list), HomeService.lastApp, mediaPackage());
         showMedia();
     }
 
@@ -1680,6 +1685,28 @@ public class MainActivity extends Activity {
     private String mediaPackage() {
         Apps.AppInfo a = Apps.slot(this, "media");
         return a == null ? null : a.cn.getPackageName();
+    }
+
+    /** Default apps the music tile may show. */
+    private static final String[] PLAYERS = {"media", "radio", "bt", "carplay"};
+
+    private boolean isDefault(String pkg) {
+        for (String id : PLAYERS) { Apps.AppInfo a = Apps.slot(this, id); if (a != null && a.cn.getPackageName().equals(pkg)) return true; }
+        return false;
+    }
+
+    private List<MediaController> allowed(List<MediaController> all) {
+        List<MediaController> l = new java.util.ArrayList<>();
+        if (all != null) for (MediaController c : all) if (isDefault(c.getPackageName())) l.add(c);
+        return l;
+    }
+
+    /** Stock source: tuner and Bluetooth belong to whichever default app is chosen for them, stock music only to itself. */
+    private Tw.Now stock() {
+        Tw.Now n = tw.now();
+        if (n == null) return null;
+        if (n.pkg.equals(Tw.PKG_MUSIC)) return isDefault(n.pkg) ? n : null;
+        return Apps.slot(this, n.pkg.equals(Tw.PKG_RADIO) ? "radio" : "bt") != null ? n : null;
     }
 
     /** What is playing first, else the media app opened last, else the tile's app, else the most recent session. */
@@ -1738,7 +1765,7 @@ public class MainActivity extends Activity {
 
     /** The stock source (radio, music, Bluetooth) when it is the one heard, else the Android app playing. */
     private Tw.Now nowPlaying() {
-        Tw.Now n = tw.now();
+        Tw.Now n = stock();
         PlaybackState s = controller == null ? null : controller.getPlaybackState();
         boolean appPlays = s != null && s.getState() == PlaybackState.STATE_PLAYING && !controller.getPackageName().startsWith("com.tw.")
                 && !controller.getPackageName().equals("com.android.bluetooth");   // same sound as the stock Bluetooth source
@@ -1783,7 +1810,7 @@ public class MainActivity extends Activity {
             boolean want = !cur.playing;
             ui.post(() -> { wantPlaying = want; wantUntil = SystemClock.elapsedRealtime() + 6000; showMedia(); });   // after the order below has left
         }
-        if (cur != null && cur.pkg.startsWith("com.tw.") && tw.now() != null) {   // radio, music, Bluetooth of the unit
+        if (cur != null && cur.pkg.startsWith("com.tw.") && stock() != null) {   // radio, music, Bluetooth of the unit
             if (key == KeyEvent.KEYCODE_MEDIA_NEXT) tw.next();
             else if (key == KeyEvent.KEYCODE_MEDIA_PREVIOUS) tw.previous();
             else tw.playPause();
@@ -1834,7 +1861,8 @@ public class MainActivity extends Activity {
             showHeading(l.getBearing(), true);
         }
         if (altText != null && l.hasAltitude()) altText.setText("Altitude " + Math.round(l.getAltitude()) + " m");
-        if (System.currentTimeMillis() - lastWeather > 30 * 60_000L) fetchWeather(l);
+        prefs.edit().putFloat("w_lat", (float) l.getLatitude()).putFloat("w_lon", (float) l.getLongitude()).apply();
+        refreshWeather();
     };
 
     private void startLocation() {
@@ -1849,13 +1877,20 @@ public class MainActivity extends Activity {
                 loc.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 60_000, 0, locListener);
             Location last = loc.getLastKnownLocation(LocationManager.GPS_PROVIDER);
             if (last == null) last = loc.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
-            if (last != null && System.currentTimeMillis() - lastWeather > 30 * 60_000L) fetchWeather(last);
+            if (last != null) prefs.edit().putFloat("w_lat", (float) last.getLatitude()).putFloat("w_lon", (float) last.getLongitude()).apply();
+            refreshWeather();
         } catch (SecurityException ignored) { }
     }
 
-    private void fetchWeather(Location l) {
-        lastWeather = System.currentTimeMillis();
-        final double lat = l.getLatitude(), lon = l.getLongitude();
+    private static final long WEATHER_EVERY = 10 * 60_000L;
+    private String weatherState = "pas encore demandée";
+
+    /** Called every minute, on each position and when the Internet comes back; without a fix, uses the last known place. */
+    private void refreshWeather() {
+        long now = SystemClock.elapsedRealtime();
+        if (nextWeather > now || !prefs.contains("w_lat")) return;
+        nextWeather = now + 60_000;   // a failure is tried again a minute later
+        final double lat = prefs.getFloat("w_lat", 0), lon = prefs.getFloat("w_lon", 0);
         new Thread(() -> {
             try {
                 URL u = new URL(String.format(Locale.US, "https://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f&current=temperature_2m,weather_code,is_day,wind_speed_10m,relative_humidity_2m&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto", lat, lon));
@@ -1870,21 +1905,24 @@ public class MainActivity extends Activity {
                 JSONObject all = new JSONObject(b.toString());
                 JSONObject cur = all.getJSONObject("current");
                 JSONObject day = all.optJSONObject("daily");
-                String city = "Météo";
-                try {
-                    List<android.location.Address> ad = new android.location.Geocoder(this, Locale.FRANCE).getFromLocation(lat, lon, 1);
-                    if (ad != null && !ad.isEmpty() && ad.get(0).getLocality() != null) city = ad.get(0).getLocality();
-                } catch (Exception ignored) { }
                 prefs.edit().putFloat("w_temp", (float) cur.getDouble("temperature_2m"))
-                        .putInt("w_code", cur.getInt("weather_code")).putString("w_city", city)
+                        .putInt("w_code", cur.getInt("weather_code")).putLong("w_at", System.currentTimeMillis())
                         .putFloat("w_wind", (float) cur.optDouble("wind_speed_10m", Double.NaN))
                         .putFloat("w_hum", (float) cur.optDouble("relative_humidity_2m", Double.NaN))
                         .putFloat("w_min", day == null ? Float.NaN : (float) day.getJSONArray("temperature_2m_min").getDouble(0))
                         .putFloat("w_max", day == null ? Float.NaN : (float) day.getJSONArray("temperature_2m_max").getDouble(0)).apply();
-                ui.post(this::showCachedWeather);
+                ui.post(() -> { nextWeather = SystemClock.elapsedRealtime() + WEATHER_EVERY; weatherState = "à jour"; showCachedWeather(); });
             } catch (Exception e) {
-                lastWeather = 0; // retry on next location fix
+                ui.post(() -> weatherState = "échec : " + e);
+                return;
             }
+            // the town last: that search can hang for good on units without Google services
+            try {
+                List<android.location.Address> ad = new android.location.Geocoder(this, Locale.FRANCE).getFromLocation(lat, lon, 1);
+                if (ad == null || ad.isEmpty() || ad.get(0).getLocality() == null) return;
+                prefs.edit().putString("w_city", ad.get(0).getLocality()).apply();
+                ui.post(this::showCachedWeather);
+            } catch (Exception ignored) { }
         }).start();
     }
 
@@ -1905,13 +1943,17 @@ public class MainActivity extends Activity {
         weatherIcon.setColorFilter(color);
         float lo = prefs.getFloat("w_min", Float.NaN), hi = prefs.getFloat("w_max", Float.NaN);
         weatherDesc.setText(d);
+        String at = prefs.contains("w_at") ? new SimpleDateFormat("HH:mm", Locale.FRANCE).format(new Date(prefs.getLong("w_at", 0))) : "";
+        weatherCity.setText(at.isEmpty() ? "Météo" : "Météo · " + at);   // time of the last update
         weatherRange.setText(Float.isNaN(lo) ? "" : "↓ " + Math.round(lo) + "°    ↑ " + Math.round(hi) + "°");
         if (p2Temp != null) {
             p2Icon.setImageResource(ic);
             p2Icon.setColorFilter(color);
             p2Temp.setText(t + "°");
             p2Desc.setText(d);
-            p2City.setText(prefs.getString("w_city", ""));
+            String city = prefs.getString("w_city", "");
+            if (city.equals("Météo")) city = "";   // saved by 2.x when the town was unknown
+            p2City.setText(at + (at.isEmpty() || city.isEmpty() ? "" : " · ") + city);   // time first: a long town may be cut
             p2Hi.setText(Float.isNaN(hi) ? "–" : Math.round(hi) + "°");
             p2Lo.setText(Float.isNaN(lo) ? "–" : Math.round(lo) + "°");
             float wind = prefs.getFloat("w_wind", Float.NaN), hum = prefs.getFloat("w_hum", Float.NaN);
@@ -1923,7 +1965,7 @@ public class MainActivity extends Activity {
 
     /** Shown by the settings screen; kept in preferences because it lives in another activity. */
     private void saveReport() {
-        prefs.edit().putString("report", tw.report() + "\n\nNAVIGATION\n" + nav.report() + "\nFenêtres libres : " + freeformSupported()
+        prefs.edit().putString("report", tw.report() + "\n\nMétéo : " + weatherState + "\n\nNAVIGATION\n" + nav.report() + "\nFenêtres libres : " + freeformSupported()
                 + "\n\nÉcran : Android " + android.os.Build.VERSION.RELEASE + "  " + android.os.Build.DISPLAY).apply();
     }
 
@@ -2115,7 +2157,7 @@ public class MainActivity extends Activity {
                 .setNegativeButton("Plus tard", null).show();
     }
 
-    private static final String[][] SOURCES = {{"Radio", Tw.PKG_RADIO}, {"Musique", Tw.PKG_MUSIC}, {"Bluetooth", Tw.PKG_BT}};
+    private static final String[][] SOURCES = {{"Radio", "radio"}, {"Musique", "media"}, {"Bluetooth", "bt"}, {"CarPlay", "carplay"}};
 
     /** Long press on a tile: change the app it opens, or show an Android widget instead. */
     private void tileMenu(String slot) {
@@ -2126,7 +2168,7 @@ public class MainActivity extends Activity {
         items.add("Afficher un widget Android à la place");
         if (hasWidget) items.add("Remettre la tuile " + tileName(slot) + " d'origine");
         if (slot.equals("media")) {
-            for (String[] src : SOURCES) if (getPackageManager().getLaunchIntentForPackage(src[1]) != null) items.add("Écouter : " + src[0]);
+            for (String[] src : SOURCES) if (Apps.slot(this, src[1]) != null) items.add("Écouter : " + src[0]);
             if (tw.source == Tw.RADIO) items.add("Radio : changer de bande (FM / AM)");
         }
         if (slot.equals("nav")) {
@@ -2139,7 +2181,7 @@ public class MainActivity extends Activity {
                     String it = items.get(w);
                     if (w == 0) chooseFor(slot);
                     else if (w == 1) pickWidget(slot);
-                    else if (it.startsWith("Écouter")) { for (String[] src : SOURCES) if (it.endsWith(src[0])) safeStart(getPackageManager().getLaunchIntentForPackage(src[1])); }
+                    else if (it.startsWith("Écouter")) { for (String[] src : SOURCES) if (it.endsWith(src[0])) open(Apps.slot(this, src[1])); }
                     else if (it.startsWith("Radio :")) tw.changeBand();
                     else if (it.startsWith("Remettre")) { removeWidget(slot); rebuild(); }
                     else if (it.startsWith("Navigation dans la tuile")) {

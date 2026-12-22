@@ -31,8 +31,8 @@ public class SettingsActivity extends Activity {
     private SharedPreferences prefs;
     private LinearLayout list;
     private int section;
-    private static final String[] SECTIONS = {"Général", "Autorisations", "Apparence", "Raccourcis", "Menu des applis", "Mises à jour", "Système"};
-    private static final int[] SECTION_ICONS = {R.drawable.ms_settings, R.drawable.ms_verified_user, R.drawable.ms_palette, R.drawable.ms_apps, R.drawable.ms_edit, R.drawable.ms_download, R.drawable.ms_info};
+    private static final String[] SECTIONS = {"Général", "Autorisations", "Applis par défaut", "Apparence", "Raccourcis", "Menu des applis", "Mises à jour", "Système"};
+    private static final int[] SECTION_ICONS = {R.drawable.ms_settings, R.drawable.ms_verified_user, R.drawable.ms_check, R.drawable.ms_palette, R.drawable.ms_apps, R.drawable.ms_edit, R.drawable.ms_download, R.drawable.ms_info};
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -86,10 +86,11 @@ public class SettingsActivity extends Activity {
         switch (section) {
             case 0: general(); break;
             case 1: permissions(); break;
-            case 2: appearance(); break;
-            case 3: shortcuts(); break;
-            case 4: drawer(); break;
-            case 5: updates(); break;
+            case 2: defaults(); break;
+            case 3: appearance(); break;
+            case 4: shortcuts(); break;
+            case 5: drawer(); break;
+            case 6: updates(); break;
             default: system(); break;
         }
         setContentView(root);
@@ -264,8 +265,34 @@ public class SettingsActivity extends Activity {
             {"top0", "Barre du haut – icône 1"}, {"top1", "Barre du haut – icône 2"}, {"top2", "Barre du haut – icône 3"},
             {"top3", "Barre du haut – icône 4"}, {"top4", "Barre du haut – icône 5"}, {"top5", "Barre du haut – icône 6"},
             {"bot0", "Barre du bas – gauche 1"}, {"bot1", "Barre du bas – gauche 2"},
-            {"bot2", "Barre du bas – droite 1"}, {"bot3", "Barre du bas – droite 2"},
-            {"nav", "Tuile Navigation"}, {"speed", "Tuile Boussole"}, {"weather", "Tuile Météo"}, {"media", "Tuile Musique"}};
+            {"bot2", "Barre du bas – droite 1"}, {"bot3", "Barre du bas – droite 2"}};
+
+    private static final String[][] DEFAULT_APPS = {
+            {"nav", "GPS", "Seule appli affichée dans la tuile Navigation"},
+            {"radio", "Radio", "Ouverte par la tuile Musique quand la radio joue"},
+            {"media", "Musique", "Lancée par le bouton lecture"},
+            {"bt", "Bluetooth", "Ouverte par la tuile Musique quand le son vient du téléphone"},
+            {"carplay", "CarPlay / Android Auto", "Affiché dans la tuile Musique quand il joue"},
+            {"weather", "Météo", "Ouverte par la tuile Météo"},
+            {"speed", "Infos voiture", "Ouverte par la tuile Boussole"}};
+
+    private void defaults() {
+        TextView hint = text(this, "La tuile Musique n'affiche que la radio, la musique, le Bluetooth et CarPlay choisis ici : les autres applis qui jouent du son sont ignorées.", 18, GREY, false);
+        hint.setSingleLine(false);
+        hint.setPadding(0, 0, 0, px(10));
+        list.addView(hint);
+        for (String[] s : DEFAULT_APPS) slotRow(s[0], s[1], s[2]);
+    }
+
+    private void slotRow(String id, String title, String help) {
+        Apps.AppInfo a = Apps.slot(this, id);
+        String name = a == null ? "Aucune" : a.label;
+        item(title, help == null ? a == null ? "Vide" : a.label : name + " — " + help, v -> pickApp(this, title, true, app -> {
+            Apps.setSlot(this, id, app);
+            prefs.edit().putBoolean("dirty", true).apply();
+            build();
+        }));
+    }
 
     private void shortcuts() {
         TextView hint = text(this, "Astuce : appui long sur une icône pour changer son appli ; appui long sur une tuile pour changer son appli ou la remplacer par un widget Android.", 18, GREY, false);
@@ -283,14 +310,7 @@ public class SettingsActivity extends Activity {
                     (app == null ? "Appli introuvable" : "Ouvre " + app.label) + " — appuyez pour rendre son action d'origine",
                     v -> { prefs.edit().remove(k).apply(); build(); });
         }
-        for (String[] s : SLOTS) {
-            Apps.AppInfo a = Apps.slot(this, s[0]);
-            item(s[1], a == null ? "Vide" : a.label, v -> pickApp(this, s[1], true, app -> {
-                Apps.setSlot(this, s[0], app);
-                prefs.edit().putBoolean("dirty", true).apply();
-                build();
-            }));
-        }
+        for (String[] s : SLOTS) slotRow(s[0], s[1], null);
     }
 
     private void drawer() {

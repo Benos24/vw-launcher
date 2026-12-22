@@ -1,5 +1,5 @@
 {
-  "version": "2.9",
-  "apk": "releases/VW-Launcher-2.9.apk",
-  "notes": "• Barre du système : elle ne s'affiche plus par-dessus l'accueil et ne décale plus rien\n• Tuile GPS : Waze ne s'arrête plus et ne redémarre plus quand tu changes de page ou ouvres le menu\n• Waze s'ouvre en plein écran à chaque fois et revient dans sa tuile\n• Un balayage très rapide n'ouvre plus une appli par erreur\n• Retour ferme le menu\n• Mises à jour trouvées tout de suite\n• Important : « VW Launcher » doit être activé dans Réglages → Autorisations → 6. Fonctions de l'accueil"
+  "version": "3.0",
+  "apk": "releases/VW-Launcher-3.0.apk",
+  "notes": "• Menu des applis : s'ouvre toujours sur la première page\n• Page voiture : météo plus petite, entièrement sous le trait bleu\n• Nouveau : Réglages → Applis par défaut (GPS, Radio, Musique, Bluetooth, CarPlay, Météo, Infos voiture) ; les tuiles n'affichent que ces applis\n• Météo : actualisée toutes les 10 minutes, même sans GPS, avec l'heure de mise à jour\n• Barre du système : elle ne s'affiche plus par-dessus l'accueil et ne décale plus rien\n• Tuile GPS : Waze ne s'arrête plus quand tu changes de page ou ouvres le menu, et s'ouvre bien en plein écran\n• Important : « VW Launcher » doit être activé dans Réglages → Autorisations → 6. Fonctions de l'accueil"
 }

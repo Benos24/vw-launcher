@@ -100,7 +100,10 @@ final class Apps {
         DEFAULTS.put("bot2", "^color$");
         DEFAULTS.put("bot3", "^voice$");
         DEFAULTS.put("nav", "^maps$|waze");
-        DEFAULTS.put("media", "^music$|bluetooth");
+        DEFAULTS.put("media", "^music$|^musique$");
+        DEFAULTS.put("radio", "^radio$");
+        DEFAULTS.put("bt", "bluetooth");
+        DEFAULTS.put("carplay", "zlink|car ?play|android ?auto");
         DEFAULTS.put("weather", "weather|m[ée]t[ée]o");
         DEFAULTS.put("speed", "car ?info");
     }
@@ -145,10 +148,16 @@ final class Apps {
         return null;
     }
 
+    /** Icons of the top bar that follow a default app until the driver gives them another one. */
+    private static final Map<String, String> FOLLOWS = new LinkedHashMap<>();
+    static { FOLLOWS.put("top0", "bt"); FOLLOWS.put("top1", "media"); FOLLOWS.put("top2", "radio"); }
+
     /** App assigned to a slot; resolves the default the first time. Returns null for an emptied slot. */
     static AppInfo slot(Context c, String id) {
         SharedPreferences p = prefs(c);
         if (!p.contains("slot_" + id)) {
+            String same = FOLLOWS.get(id);
+            if (same != null && p.contains("slot_" + same)) return slot(c, same);
             String re = DEFAULTS.get(id);
             AppInfo a = re == null ? null : matchFirst(c, re);
             return a;

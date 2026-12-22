@@ -17,3 +17,5 @@
 - `HomeService.sees()` peut répondre faux à tort sur cet écran : ne s'en servir que quand il répond vrai.
 - `Sheet.java` : la page voiture et le menu sont des fenêtres au-dessus de la carte ; la carte ne bouge jamais quand on change de page. Ne pas revenir à cacher / remontrer la carte.
 - Barre système : Android 13 la force dès qu'une fenêtre libre est visible (`DisplayPolicy.mForceShowSystemBars`). Seule parade : notre barre du haut dans une fenêtre `TYPE_ACCESSIBILITY_OVERLAY` (service « VW Launcher » requis). Dans ce cas ne pas demander `SYSTEM_UI_FLAG_FULLSCREEN`, sinon Android redimensionne l'accueil à chaque fois.
+- Applis par défaut (`slot_nav`, `slot_radio`, `slot_media`, `slot_bt`, `slot_carplay`…) : la tuile Musique ignore toute autre appli (`isDefault`, `stock()`).
+- Température de la voiture : reportée par l'utilisateur. Piste vérifiée dans deux projets publics, jamais essayée sur l'écran : service `com.tw.carinfoservice` (action `.CarService.Bind`, permission `.permission.USE_AIDL`), rappel 18 = température extérieure (float, unité), lecture 21 = {connue, valeur, 0 °C / 1 °F}, rappel 24 = marche arrière.
