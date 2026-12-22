@@ -23,7 +23,7 @@ import java.util.List;
 /** View factory. Every size is given in "design pixels" of the 1280x720 mockup and scaled to the real screen. */
 final class Ui {
     static float scale = 1f;
-    static final int WHITE = Color.WHITE, GREY = 0xFFB8BBC0, DIM = 0xFF5A5D63, TILE = 0xFF050607, TILE_BORDER = 0xFF0E4A57;
+    static final int WHITE = Color.WHITE, GREY = 0xFFB8BBC0, DIM = 0xFF5A5D63, TILE = 0xFF050607;
 
     static void init(Activity a) {
         android.util.DisplayMetrics m = a.getResources().getDisplayMetrics();
@@ -117,13 +117,97 @@ final class Ui {
         return v;
     }
 
-    /** MIB4 tile: near-black with a glowing teal border. */
-    static void tile(View v) {
-        v.setBackground(box(TILE, 14, TILE_BORDER, 1.5f));
-        v.setElevation(px(6));
-        if (android.os.Build.VERSION.SDK_INT >= 28) {
-            v.setOutlineSpotShadowColor(0xFF1EAAC8);
-            v.setOutlineAmbientShadowColor(0xFF1EAAC8);
+    /** Tile: near-black, with a very dark blue bevel, lighter at the top and on the left; no blur around it. */
+    static void tile(View v) { v.setBackground(new Bevel()); }
+
+    private static final class Bevel extends android.graphics.drawable.Drawable {
+        private static final int[] SIDES = {0xFF1F6F94, 0xFF0A3244, 0xFF06212E, 0xFF14546F};   // top, right, bottom, left
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+
+        @Override public void draw(android.graphics.Canvas c) {
+            android.graphics.Rect b = getBounds();
+            float l = b.left, t = b.top, r = b.right, d = b.bottom, m = Math.min(b.width(), b.height()) / 2f, w = px(3), k = px(14);
+            p.setStyle(android.graphics.Paint.Style.FILL);
+            p.setColor(TILE);
+            c.drawRoundRect(l + 1, t + 1, r - 1, d - 1, k, k, p);
+            p.setStyle(android.graphics.Paint.Style.STROKE);
+            p.setStrokeWidth(w);
+            float[][] parts = {{l, t, r, t, r - m, t + m, l + m, t + m}, {r, t, r, d, r - m, d - m, r - m, t + m},
+                    {r, d, l, d, l + m, d - m, r - m, d - m}, {l, d, l, t, l + m, t + m, l + m, d - m}};
+            for (int i = 0; i < 4; i++) {   // each side in its colour, cut on the diagonal of the corners
+                android.graphics.Path side = new android.graphics.Path();
+                side.moveTo(parts[i][0], parts[i][1]);
+                for (int j = 2; j < 8; j += 2) side.lineTo(parts[i][j], parts[i][j + 1]);
+                side.close();
+                c.save();
+                c.clipPath(side);
+                p.setColor(SIDES[i]);
+                c.drawRoundRect(l + w / 2, t + w / 2, r - w / 2, d - w / 2, k - w / 2, k - w / 2, p);
+                c.restore();
+            }
+        }
+
+        @Override public void getOutline(android.graphics.Outline o) { o.setRoundRect(getBounds(), px(14)); }
+        @Override public void setAlpha(int a) { }
+        @Override public void setColorFilter(android.graphics.ColorFilter f) { }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
+    /**
+     * One centred line. Too long, it waits, leaves entirely on the left, then comes back from the right, for ever.
+     * Follows the clock, so a new layout (the progress line, every second) cannot disturb it, unlike the scrolling of a TextView.
+     */
+    static final class Ticker extends View {
+        private static final long WAIT = 2000;
+        private final android.text.TextPaint p = new android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private String s = "";
+        private float wide, gone;   // width of the text, distance already travelled
+        private long since;
+
+        Ticker(Context c, float size, int color, android.graphics.Typeface face) {
+            super(c);
+            p.setTextSize(px(size));
+            p.setTypeface(face);
+            p.setColor(color);
+            setHorizontalFadingEdgeEnabled(true);
+            setFadingEdgeLength(px(22));
+        }
+
+        void setText(String text) {
+            if (text.equals(s)) return;   // the same text again must not restart it
+            s = text;
+            wide = p.measureText(s);
+            since = android.os.SystemClock.uptimeMillis();
+            setContentDescription(s);
+            invalidate();
+        }
+
+        void setColor(int color) { p.setColor(color); invalidate(); }
+
+        @Override protected void onMeasure(int w, int h) {
+            android.graphics.Paint.FontMetrics f = p.getFontMetrics();
+            setMeasuredDimension(MeasureSpec.getSize(w), (int) Math.ceil(f.descent - f.ascent));
+        }
+
+        private boolean rolls() { return wide > getWidth(); }
+        @Override protected float getLeftFadingEdgeStrength() { return rolls() && gone > 0 ? 1 : 0; }
+        @Override protected float getRightFadingEdgeStrength() { return rolls() ? 1 : 0; }
+
+        @Override public void draw(android.graphics.Canvas c) {
+            gone = 0;
+            if (rolls()) {
+                float lap = wide + getWidth(), speed = px(80) / 1000f;
+                long t = (android.os.SystemClock.uptimeMillis() - since) % (WAIT + (long) (lap / speed));
+                if (t > WAIT) { gone = (t - WAIT) * speed; postInvalidateOnAnimation(); }
+                else postInvalidateDelayed(WAIT - t + 1);
+            }
+            super.draw(c);
+        }
+
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            float y = -p.getFontMetrics().ascent;
+            if (!rolls()) { c.drawText(s, (getWidth() - wide) / 2, y, p); return; }
+            c.drawText(s, gone < wide ? -gone : wide + getWidth() - gone, y, p);
         }
     }
 
