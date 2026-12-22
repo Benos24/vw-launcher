@@ -165,7 +165,7 @@ final class NavWindow {
     }
 
     String report() {
-        return "Fonctions de l'accueil : " + (HomeService.running ? "activées" : "DÉSACTIVÉES") + "  photo de la carte : " + HomeService.photoState + "\nAppli : " + pkg + "  numéros : " + tasks + "  affichée : " + shown
+        return "Fonctions de l'accueil : " + (HomeService.running ? "activées" : "DÉSACTIVÉES") + "\nAppli : " + pkg + "  numéros : " + tasks + "  affichée : " + shown
                 + "\nDernier ordre : " + last
                 + "\nVue par l'accessibilité : " + (pkg == null ? null : HomeService.sees(pkg));
     }

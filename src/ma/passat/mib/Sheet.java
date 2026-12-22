@@ -15,7 +15,8 @@ final class Sheet {
     private final WindowManager wm;
     private final View view;
     private final WindowManager.LayoutParams lp;
-    private boolean added;
+    private boolean added, parked;
+    private final Rect at = new Rect();
 
     /**
      * overBar: above the unit's own status bar too. Android 13 forces that bar on as long as a free window (the map) is visible,
@@ -35,16 +36,30 @@ final class Sheet {
 
     /** Same place on screen as the pages. */
     void place(Rect r) {
-        if (added && lp.x == r.left && lp.y == r.top && lp.width == r.width() && lp.height == r.height()) return;
-        lp.x = r.left;
-        lp.y = r.top;
-        lp.width = r.width();
-        lp.height = r.height();
+        if (added && at.equals(r)) return;
+        at.set(r);
+        apply();
+    }
+
+    private void apply() {
+        lp.x = parked ? at.right + at.width() : at.left;
+        lp.y = at.top;
+        lp.width = at.width();
+        lp.height = at.height();
         try { if (added) wm.updateViewLayout(view, lp); else { wm.addView(view, lp); added = true; } }
         catch (Exception ignored) { }   // "over other apps" taken back meanwhile: the next rebuild uses the plain pages
     }
 
-    void show(boolean on) { view.setVisibility(on ? View.VISIBLE : View.GONE); }
+    private void park(boolean on) {
+        if (parked == on) return;
+        parked = on;
+        if (added) apply();
+    }
+
+    void show(boolean on) { park(false); view.setVisibility(on ? View.VISIBLE : View.GONE); }
+
+    /** Drawn and ready, but beside the screen: showing it later only moves a window, instead of creating and drawing one in mid-swipe. */
+    void standBy() { park(true); view.setVisibility(View.VISIBLE); }
 
     void remove() {
         if (!added) return;

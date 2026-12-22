@@ -1,5 +1,5 @@
 {
-  "version": "3.1",
-  "apk": "releases/VW-Launcher-3.1.apk",
-  "notes": "• Page voiture : le lecteur prend toute la barre du haut, titre et boutons bien plus grands\n• Bouton de changement de page déplacé en bas à gauche, à la place du volume\n• Tuile Musique : jaquette toujours à gauche, titre et artiste centrés et ajustés à la place disponible, boutons refaits\n• Heure en haut à gauche plus grande et plus grasse"
+  "version": "3.2",
+  "apk": "releases/VW-Launcher-3.2.apk",
+  "notes": "• Glisser vers le bas depuis la barre du haut ouvre de nouveau le panneau (luminosité, Internet), sur les deux pages\n• Tuile GPS : plus d'image figée ; fond gris et icône du GPS pendant le chargement\n• Changement de page : le lecteur et la page voiture bougent ensemble\n• Page voiture : raccourcis de droite rétablis, lecteur agrandi à gauche, titre et artiste défilants\n• Radio : bouton pause retiré, seulement le changement de station"
 }

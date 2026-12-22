@@ -19,6 +19,30 @@ public class HomeService extends AccessibilityService {
     /** The home screen redraws itself when the service comes or goes (its top bar lives in one of our windows). */
     static Runnable changed;
 
+    /** Opens the unit's own panel (brightness, Internet, notifications). */
+    static boolean openPanel() {
+        HomeService s = me;
+        return s != null && (s.performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS) || s.performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS));
+    }
+
+    /** Is that panel down? A window of the system that covers more than half of the screen. */
+    static boolean panelOpen() {
+        HomeService s = me;
+        if (s == null) return false;
+        int h = s.getResources().getDisplayMetrics().heightPixels;
+        android.graphics.Rect r = new android.graphics.Rect();
+        try {
+            for (android.view.accessibility.AccessibilityWindowInfo w : s.getWindows()) {
+                if (w.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM) continue;
+                w.getBoundsInScreen(r);
+                if (r.height() <= h / 2) continue;
+                AccessibilityNodeInfo root = w.getRoot();   // our own pages are such windows too
+                if (root != null && !s.getPackageName().contentEquals(String.valueOf(root.getPackageName()))) return true;
+            }
+        } catch (Exception ignored) { }
+        return false;
+    }
+
     static android.view.WindowManager windows() { return me.getSystemService(android.view.WindowManager.class); }
     private int swallowUp = -1;
 
@@ -61,32 +85,6 @@ public class HomeService extends AccessibilityService {
             }, ms);
         }
     };
-
-    /** Picture of one part of the screen, or nothing (service off, Android 10 or older, asked too often). Given back on the main thread. */
-    static void photo(android.graphics.Rect area, java.util.function.Consumer<android.graphics.Bitmap> done) {
-        HomeService s = me;
-        if (s == null || android.os.Build.VERSION.SDK_INT < 30) { photoState = "service désactivé"; return; }
-        photoState = "demandée";
-        try {
-            s.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, SHOTS, new TakeScreenshotCallback() {
-                @Override public void onSuccess(ScreenshotResult r) {
-                    try (android.hardware.HardwareBuffer b = r.getHardwareBuffer()) {
-                        android.graphics.Bitmap all = android.graphics.Bitmap.wrapHardwareBuffer(b, r.getColorSpace());
-                        android.graphics.Rect in = new android.graphics.Rect(0, 0, all.getWidth(), all.getHeight());
-                        if (!in.contains(area)) return;
-                        android.graphics.Bitmap soft = all.copy(android.graphics.Bitmap.Config.ARGB_8888, false);
-                        android.graphics.Bitmap part = android.graphics.Bitmap.createBitmap(soft, area.left, area.top, area.width(), area.height());
-                        new android.os.Handler(s.getMainLooper()).post(() -> done.accept(part));
-                        photoState = "reçue";
-                    } catch (Exception | OutOfMemoryError e) { photoState = "illisible (" + e.getClass().getSimpleName() + ")"; }   // the previous picture stays
-                }
-                @Override public void onFailure(int code) { photoState = "refusée (" + code + ")"; }
-            });
-        } catch (Exception e) { photoState = "interdite (" + e.getClass().getSimpleName() + ")"; }   // right not granted yet: the service must be switched off and on once
-    }
-
-    static volatile String photoState = "jamais demandée";
-    private static final java.util.concurrent.Executor SHOTS = java.util.concurrent.Executors.newSingleThreadExecutor();
 
     /** Presses the "enlarge" button Android draws on the title strip of a free window. False when there is none. */
     static boolean maximize(String pkg) {

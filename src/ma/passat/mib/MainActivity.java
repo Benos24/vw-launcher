@@ -136,6 +136,7 @@ public class MainActivity extends Activity {
             @Override public void onMedia() { showMedia(); }
         });
         tw.open();
+        deleteFile("map.jpg");   // picture of the tile kept by 2.8 to 3.1
         rebuild();
         IntentFilter f = new IntentFilter(Intent.ACTION_TIME_TICK);
         f.addAction(Intent.ACTION_TIME_CHANGED);
@@ -194,7 +195,7 @@ public class MainActivity extends Activity {
         paused = false;
         ui.removeCallbacks(hideSheets);
         if (barSheet != null) barSheet.show(true);
-        if (carSheet != null && homePage == 1) { homePages[1].setTranslationX(0); carSheet.show(true); }
+        if (carSheet != null) { if (homePage == 1) { homePages[1].setTranslationX(0); carSheet.show(true); } else carSheet.standBy(); }
         tw.home();
         if (prefs.getBoolean("dirty", false)) { prefs.edit().putBoolean("dirty", false).apply(); Apps.invalidate(); rebuild(); }
         applyImmersive();
@@ -210,7 +211,7 @@ public class MainActivity extends Activity {
         askPermissionsOnce();
         if (prefs.getBoolean("nav_fail_pending", false)) navFailed();
         ui.removeCallbacks(showNavRunnable);
-        ui.postDelayed(showNavRunnable, 350);   // after the layout: the window goes exactly over the tile
+        ui.postDelayed(showNavRunnable, homePager.getWidth() > 0 ? 60 : 350);   // after the first layout: the window goes exactly over the tile
     }
 
     /** After an over-the-air update, tell the driver what changed (once per version). */
@@ -373,7 +374,9 @@ public class MainActivity extends Activity {
         }
         FrameLayout middle = new FrameLayout(this);
         middle.setPadding(px(28), px(6), px(24), px(10));
-        boolean sheets = navWindowOn() && Apps.slot(this, "nav") != null && Settings.canDrawOverlays(this);
+        boolean allowed = Settings.canDrawOverlays(this);
+        // shortcut: without "over other apps" the service's windows do the job, but they also cover dialogs; the permission is the better way
+        boolean sheets = navWindowOn() && Apps.slot(this, "nav") != null && (allowed || HomeService.running);
         View pager = home(sheets);
         middle.addView(pager, new FrameLayout.LayoutParams(-1, -1));
         View menu = drawer();
@@ -382,7 +385,7 @@ public class MainActivity extends Activity {
             homePages[1].setBackgroundColor(bgs[Math.min(2, prefs.getInt("bg", 0))]);   // the map must not show through
             carPager = new HomePager(this);
             carPager.addView(homePages[1], new FrameLayout.LayoutParams(-1, -1));
-            Sheet car = carSheet = new Sheet(this, carPager, false), apps = drawerSheet = new Sheet(this, menu, false);
+            Sheet car = carSheet = new Sheet(this, carPager, !allowed), apps = drawerSheet = new Sheet(this, menu, !allowed);
             pager.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
                 if (car != carSheet || pager.getWidth() == 0) return;   // an older screen
                 int[] at = new int[2];
@@ -438,9 +441,9 @@ public class MainActivity extends Activity {
     }
 
     private View topBar() {
-        FrameLayout bar = new FrameLayout(this);
-        LinearLayout r = row(this);
-        r.setPadding(px(28), 0, px(24), 0);
+        FrameLayout bar = new PullBar(this);
+        LinearLayout all = row(this), r = row(this);   // r: clock, icons, date; the player lies over it and they swap during the swipe
+        all.setPadding(px(28), 0, px(24), 0);
         clock = text(this, "", 34, WHITE, true);
         clock.setTypeface(montserrat(700));
         clock.setOnLongClickListener(v -> { openSettings(); return true; });
@@ -467,26 +470,25 @@ public class MainActivity extends Activity {
         c.addView(td, new LinearLayout.LayoutParams(-2, -2));
         FrameLayout centre = new FrameLayout(this);
         centre.addView(c, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
-        centre.addView(miniPlayer(), new FrameLayout.LayoutParams(-1, -1));
         r.addView(centre, new LinearLayout.LayoutParams(0, -1, 1));   // takes all the free space: content centred in it
-        LinearLayout apps = row(this);   // gone on the car page: the player takes their room
-        apps.addView(separator(this));
-        for (int i = 0; i < 5; i++) apps.addView(slot("top" + i, 48, 76));
-        apps.addView(separator(this));
-        apps.addView(slot("top5", 48, 76));
-        r.addView(apps, new LinearLayout.LayoutParams(-2, -1));
-        r.addView(separator(this));
-        r.addView(gridButton());
-        bar.addView(r, new FrameLayout.LayoutParams(-1, -1));
+        topInfo = r;
+        FrameLayout left = new FrameLayout(this);
+        left.addView(r, new FrameLayout.LayoutParams(-1, -1));
+        left.addView(miniPlayer(), new FrameLayout.LayoutParams(-1, -1));
+        all.addView(left, new LinearLayout.LayoutParams(0, -1, 1));
+        all.addView(separator(this));
+        for (int i = 0; i < 5; i++) all.addView(slot("top" + i, 48, 76));
+        all.addView(separator(this));
+        all.addView(slot("top5", 48, 76));
+        all.addView(separator(this));
+        all.addView(gridButton());
+        bar.addView(all, new FrameLayout.LayoutParams(-1, -1));
         View handle = new View(this);   // decorative MIB4 handle, at the exact centre of the screen
         handle.setBackground(box(GREY, 2, 0, 0));
         FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(px(64), px(3), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         hp.topMargin = px(8);
         bar.addView(handle, hp);
-        topInfo = new View[]{clock, netIcon, gpsIcon, apps, handle};
-        topCentre = c;
-        showTopInfo(homePage != 1);   // set before the first frame: no flash when the screen is rebuilt
-
+        topAt(homePage);   // set before the first frame: no flash when the screen is rebuilt
         return bar;
     }
 
@@ -579,26 +581,28 @@ public class MainActivity extends Activity {
     private void showHomePage(int target, boolean animate) {
         ui.removeCallbacks(showNavRunnable);
         homePage = target;
-        // The car page shows its own big clock and date: hide the small ones in the top bar there.
-        showTopInfo(target != 1);
         if (carSheet != null && !paused && (animate || target == 1)) carSheet.show(true);
         for (int i = 0; i < homePages.length; i++) {
             float x = pageAt(i, -target * homePager.getWidth());
             android.view.ViewPropertyAnimator an = homePages[i].animate();
             an.cancel();
+            an.setUpdateListener(null).withEndAction(null);
             if (animate) an.translationX(x).setDuration(220).setInterpolator(new android.view.animation.DecelerateInterpolator());
             else homePages[i].setTranslationX(x);
         }
         ui.removeCallbacks(pagesSettled);
-        ui.postDelayed(pagesSettled, animate ? 240 : 0);
+        // the top bar moves on the same frames as the page
+        if (animate) homePages[1].animate().setUpdateListener(v -> topFollowsPages()).withEndAction(pagesSettled);
+        else ui.post(pagesSettled);
     }
 
     /** Place of a page when the pair is shifted by "at". With sheets, the map page stays put and the car page slides over it. */
     private float pageAt(int i, float at) { return i == 0 && carSheet != null ? 0 : at + i * homePager.getWidth(); }
 
     private final Runnable pagesSettled = () -> {
+        topAt(homePage);
         if (carSheet != null) {
-            if (homePage == 0) carSheet.show(false);
+            if (homePage == 0 && !paused) carSheet.standBy();
             if (!nav.shown) showNav(false);
         } else if (homePage != 0) hideNav();
         else showNav(false);
@@ -633,6 +637,7 @@ public class MainActivity extends Activity {
                 case MotionEvent.ACTION_DOWN:
                     downX = e.getX(); downY = e.getY(); swiped = false;
                     touching = true;
+                    if (barSheet != null) { ui.removeCallbacks(panelWatch); barSheet.show(true); }   // the pages get the finger: no panel is in front
                     if (vt != null) vt.recycle();
                     vt = android.view.VelocityTracker.obtain();
                     break;
@@ -643,6 +648,7 @@ public class MainActivity extends Activity {
                         float at = -homePage * getWidth() + dx;   // page follows the finger, never past the first or last one
                         at = Math.max(-(homePages.length - 1) * getWidth(), Math.min(0, at));
                         for (int i = 0; i < homePages.length; i++) homePages[i].setTranslationX(pageAt(i, at));
+                        topFollowsPages();
                     }
                     break;
                 case MotionEvent.ACTION_UP:
@@ -800,7 +806,7 @@ public class MainActivity extends Activity {
     private View mapTile() {
         FrameLayout f = new FrameLayout(this);
         boolean night = tw.lights == 1 && prefs.getBoolean("night_dim", true);
-        f.setBackground(box(night ? 0xFF23262B : 0xFFE3E3E6, 10, 0, 0));
+        f.setBackground(box(navWindowOn() || night ? 0xFF23262B : 0xFFE3E3E6, 10, 0, 0));
         f.setClipToOutline(true);
         mapTileView = f;
         Apps.AppInfo nav = Apps.slot(this, "nav");
@@ -808,13 +814,17 @@ public class MainActivity extends Activity {
         if (navWindowOn()) {
             // Window mode: the nav app itself (live map) covers the whole tile. Full screen: its icon in the apps menu.
             FrameLayout area = new FrameLayout(this);
-            if (navPicture == null) navPicture = android.graphics.BitmapFactory.decodeFile(new java.io.File(getFilesDir(), "map.jpg").getPath());
-            navShot = new ImageView(this);
-            navShot.setScaleType(ImageView.ScaleType.FIT_XY);
-            navShot.setImageBitmap(navPicture);
-            area.addView(navShot, new FrameLayout.LayoutParams(-1, -1));
-            TextView wait = text(this, navPicture != null ? "" : nav == null ? "Appui long : choisir l'appli GPS" : "Ouverture de " + name + "…", 22, GREY, false);
-            area.addView(wait, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+            TextView wait = text(this, nav == null ? "Appui long : choisir l'appli GPS" : "Ouverture de " + name + "…", 22, GREY, false);
+            LinearLayout loading = col(this);   // seen only while the live map is not there: never a picture of the screen
+            loading.setGravity(Gravity.CENTER);
+            if (nav != null) {
+                ImageView logo = new ImageView(this);
+                logo.setImageDrawable(nav.fresh());
+                loading.addView(logo, lp(120, 120));
+                loading.addView(gap(this, 18));
+            }
+            loading.addView(wait, new LinearLayout.LayoutParams(-2, -2));
+            area.addView(loading, new FrameLayout.LayoutParams(-1, -1));
             area.setOnClickListener(v -> { if (Apps.slot(this, "nav") == null) chooseFor("nav"); else showNav(true); });
             area.setOnLongClickListener(v -> { tileMenu("nav"); return true; });
             navArea = area;
@@ -1150,13 +1160,13 @@ public class MainActivity extends Activity {
     }
 
     private ImageView mediaHeadIcon;
-    private View[] topInfo;
-    private View topCentre;
+    private View topInfo;
     private TextView topTemp;
     private View topSep;
     private View mini, miniFill, miniBar;
-    private ImageView miniArt, miniPlay, miniIcon;
-    private TextView miniTitle, miniArtist, miniSrc;
+    private ImageView miniArt, miniIcon;
+    private ViewGroup miniPlay;
+    private TextView miniTitle, miniSrc;
 
     /** Source of the sound, from the package playing it: label, colour, icon. */
     private static Object[] source(String pkg) {
@@ -1169,12 +1179,12 @@ public class MainActivity extends Activity {
         return new Object[]{"Musique", 0xFFFF3048, R.drawable.ms_music_note_f};
     }
 
-    /** 130 px wide and as high as the bar: the whole area answers, not only the glyph. */
+    /** 90 px wide and as high as the bar: the whole area answers, not only the glyph. */
     private View miniButton(int icon, float size, int color, int key, String desc) {
         FrameLayout f = new FrameLayout(this);
         f.addView(icon(this, icon, color, size), new FrameLayout.LayoutParams(px(size), px(size), Gravity.CENTER));
         f.setContentDescription(desc);
-        f.setLayoutParams(new LinearLayout.LayoutParams(px(130), -1));
+        f.setLayoutParams(new LinearLayout.LayoutParams(px(90), -1));
         f.setOnClickListener(v -> miniMedia(key));
         press(f, 12);
         return f;
@@ -1213,18 +1223,18 @@ public class MainActivity extends Activity {
         }
         LinearLayout tx = col(this);
         tx.setPadding(px(16), 0, px(8), 0);
-        miniTitle = text(this, "Aucune lecture", 34, WHITE, true);
+        miniTitle = text(this, "Aucune lecture", 32, WHITE, true);
+        miniTitle.setEllipsize(android.text.TextUtils.TruncateAt.MARQUEE);
+        miniTitle.setMarqueeRepeatLimit(-1);
+        miniTitle.setSelected(true);   // Android only scrolls a selected or focused text
         tx.addView(miniTitle, new LinearLayout.LayoutParams(-1, -2));
-        LinearLayout sub = row(this);
-        miniArtist = text(this, "", 22, 0xFFB4B7BD, false);
         if (style == 1) {
-            miniSrc = text(this, "", 14, WHITE, true);
+            miniSrc = text(this, "", 16, WHITE, true);
             miniSrc.setPadding(px(8), px(2), px(8), px(2));
-            sub.addView(miniSrc, new LinearLayout.LayoutParams(-2, -2));
-            sub.addView(gap(this, 10));
+            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2);
+            sp.topMargin = px(4);
+            tx.addView(miniSrc, sp);
         }
-        sub.addView(miniArtist, new LinearLayout.LayoutParams(0, -2, 1));
-        tx.addView(sub, new LinearLayout.LayoutParams(-1, -2));
         if (style == 0) {
             FrameLayout bar = new FrameLayout(this);
             bar.setBackground(box(0xFF26292E, 2, 0, 0));
@@ -1232,18 +1242,18 @@ public class MainActivity extends Activity {
             miniFill.setBackground(box(accent, 2, 0, 0));
             bar.addView(miniFill, new FrameLayout.LayoutParams(0, -1));
             LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, px(4));
-            bp.topMargin = px(6);
+            bp.topMargin = px(8);
             tx.addView(bar, bp);
             miniBar = bar;
         }
         m.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
-        m.addView(miniButton(R.drawable.ms_skip_previous_f, 60, WHITE, KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Précédent"));
-        m.addView(miniButton(R.drawable.ms_play_arrow_f, 76, accent, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, "Lecture / pause"));
-        miniPlay = (ImageView) ((ViewGroup) m.getChildAt(m.getChildCount() - 1)).getChildAt(0);
-        m.addView(miniButton(R.drawable.ms_skip_next_f, 60, WHITE, KeyEvent.KEYCODE_MEDIA_NEXT, "Suivant"));
+        m.addView(miniButton(R.drawable.ms_skip_previous_f, 56, WHITE, KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Précédent"));
+        m.addView(miniButton(R.drawable.ms_play_arrow_f, 72, accent, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, "Lecture / pause"));
+        miniPlay = (ViewGroup) m.getChildAt(m.getChildCount() - 1);
+        m.addView(miniButton(R.drawable.ms_skip_next_f, 56, WHITE, KeyEvent.KEYCODE_MEDIA_NEXT, "Suivant"));
         m.setOnClickListener(v -> { if (!open(playingApp())) chooseFor("media"); });   // tap: open the app that is playing
         mini = m;
-        m.setVisibility(homePage == 1 ? View.VISIBLE : View.INVISIBLE);
+        m.setVisibility(View.INVISIBLE);   // topAt decides
         updateMini();
         return m;
     }
@@ -1251,14 +1261,18 @@ public class MainActivity extends Activity {
     /** Buttons of the top-bar player act on the source actually playing. */
     private void miniMedia(int key) { media(key); }
 
+    /** FM cannot pause: with the radio only the station buttons are shown. */
+    private boolean radio() { return cur != null && source(cur.pkg)[0].equals("Radio"); }
+
     private void updateMini() {
         if (miniTitle == null) return;
         String title = cur == null ? null : cur.title, artist = cur == null ? null : cur.artist;
         boolean playing = cur != null && cur.playing;
         Object[] src = source(cur == null ? mediaPackage() : cur.pkg);
         int color = (Integer) src[1];
-        miniTitle.setText(title == null ? "Aucune lecture" : title);
-        miniArtist.setText(artist == null ? "" : artist);
+        String line = title == null ? "Aucune lecture" : artist == null || artist.isEmpty() ? title : title + "   ·   " + artist;
+        if (!line.contentEquals(miniTitle.getText())) miniTitle.setText(line);   // the same text again would restart the scrolling
+        miniPlay.setVisibility(radio() ? View.GONE : View.VISIBLE);
         if (miniIcon != null) {
             miniIcon.setImageResource((Integer) src[2]);
             if (miniSrc == null) { miniIcon.setBackground(new GradientDrawable() {{ setShape(OVAL); setColor(color); }}); miniIcon.setColorFilter(0xFF000000); }
@@ -1275,7 +1289,7 @@ public class MainActivity extends Activity {
             ((View) miniArt.getParent()).setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
                     new int[]{(color & 0x00FFFFFF) | 0x48000000, 0xE6050607, 0xE6050607}) {{ setCornerRadius(px(12)); setStroke(1, (color & 0x00FFFFFF) | 0x66000000); }});
         }
-        miniPlay.setImageResource(playing ? R.drawable.ms_pause_f : R.drawable.ms_play_arrow_f);
+        ((ImageView) miniPlay.getChildAt(0)).setImageResource(playing ? R.drawable.ms_pause_f : R.drawable.ms_play_arrow_f);
         updateMiniProgress();
     }
 
@@ -1288,13 +1302,50 @@ public class MainActivity extends Activity {
         lp.width = (int) (miniBar.getWidth() * (cur.position() / (double) cur.dur));
         miniFill.setLayoutParams(lp);
     }
-    private void showTopInfo(boolean show) {
+    /** Top bar during a swipe: 0 = tiles page (clock, date), 1 = car page (player); in between, one fades out, then the other in. */
+    private void topAt(float p) {
         if (topInfo == null) return;
-        // car page: left info removed entirely so the player gets the whole width, centred
-        for (View v : topInfo) v.setVisibility(show ? View.VISIBLE : View.GONE);
-        if (topCentre != null) topCentre.setVisibility(show ? View.VISIBLE : View.INVISIBLE);
-        if (mini != null) mini.setVisibility(show ? View.INVISIBLE : View.VISIBLE);
+        topInfo.setAlpha(Math.max(0, 1 - 2 * p));
+        topInfo.setVisibility(p < 0.5f ? View.VISIBLE : View.INVISIBLE);
+        mini.setAlpha(Math.max(0, 2 * p - 1));
+        mini.setVisibility(p > 0.5f ? View.VISIBLE : View.INVISIBLE);
     }
+
+    private void topFollowsPages() { topAt(1 - homePages[1].getTranslationX() / Math.max(1, homePager.getWidth())); }
+
+    /** Our bar lies over the unit's one: a finger going down on it opens the unit's panel, as it does on the system bar. */
+    private class PullBar extends FrameLayout {
+        private float downX, downY;
+        private boolean pulled;
+        PullBar(Context c) { super(c); }
+        @Override public boolean dispatchTouchEvent(MotionEvent e) {
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) { downX = e.getRawX(); downY = e.getRawY(); pulled = false; }
+            float dy = e.getRawY() - downY;
+            if (!pulled && a != MotionEvent.ACTION_DOWN && dy > px(30) && dy > Math.abs(e.getRawX() - downX) && HomeService.openPanel()) {
+                pulled = true;
+                MotionEvent cancel = MotionEvent.obtain(e);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
+                if (barSheet != null) { barSheet.show(false); panelSince = SystemClock.elapsedRealtime(); panelSeen = false; ui.postDelayed(panelWatch, 300); }
+            }
+            return pulled || super.dispatchTouchEvent(e) || a == MotionEvent.ACTION_DOWN;
+        }
+    }
+
+    private long panelSince;
+    private boolean panelSeen;
+
+    /** Our bar would cover the top of the panel: it comes back once the panel is closed (or after 10 s if the unit does not report it). */
+    private final Runnable panelWatch = new Runnable() {
+        @Override public void run() {
+            boolean open = HomeService.panelOpen();
+            panelSeen |= open;
+            if (open || !panelSeen && SystemClock.elapsedRealtime() - panelSince < 10_000) { ui.postDelayed(this, 250); return; }
+            if (barSheet != null && !paused) barSheet.show(true);
+        }
+    };
 
     private void openDrawer() {
         if (drawerSheet == null) hideNav();
@@ -1509,7 +1560,6 @@ public class MainActivity extends Activity {
             updateProgress();
             android.graphics.Rect tile = nav.shown ? navRect() : null;
             if (tile != null && !navHeld() && !touching && !tile.equals(navPlaced)) { nav.shown = false; showNav(true); }
-            shootNav();
             ui.postDelayed(this, 1000);
         }
     };
@@ -1704,6 +1754,7 @@ public class MainActivity extends Activity {
             mediaArt.setPadding(px(22), px(22), px(22), px(22));
         }
         boolean playing = cur != null && cur.playing;
+        ((View) playIcon.getParent()).setVisibility(radio() ? View.GONE : View.VISIBLE);
         playIcon.setImageResource(playing ? R.drawable.ms_pause_f : R.drawable.ms_play_arrow_f);
         updateMini();
         updateProgress();
@@ -1926,7 +1977,7 @@ public class MainActivity extends Activity {
 
     /** Shown by the settings screen; kept in preferences because it lives in another activity. */
     private void saveReport() {
-        prefs.edit().putString("report", tw.report() + "\n\nMétéo : " + weatherState + "\n\nNAVIGATION\n" + nav.report() + "\nFenêtres libres : " + freeformSupported()
+        prefs.edit().putString("report", tw.report() + "\n\nMétéo : " + weatherState + "\n\nNAVIGATION\n" + nav.report() + "\nFenêtres libres : " + freeformSupported() + "  pages au-dessus de la carte : " + (carSheet != null)
                 + "\n\nÉcran : Android " + android.os.Build.VERSION.RELEASE + "  " + android.os.Build.DISPLAY).apply();
     }
 
@@ -1980,40 +2031,6 @@ public class MainActivity extends Activity {
         try { startActivity(i, o); }
         catch (Exception e) { nav.shown = false; toast(this, "Impossible d'ouvrir le GPS"); }
         finally { launchingNav = false; }
-    }
-
-    private ImageView navShot;      // last picture of the real map, seen whenever the nav window itself is not there
-    private Bitmap navPicture;
-    private long navShotAt;
-
-    private long pictureSavedAt = -60_000;
-
-    /** Once a minute: the next start shows the map at once instead of an empty tile. */
-    private void savePicture(Bitmap b) {
-        if (SystemClock.elapsedRealtime() - pictureSavedAt < 60_000) return;
-        pictureSavedAt = SystemClock.elapsedRealtime();
-        new Thread(() -> {
-            try (java.io.FileOutputStream o = openFileOutput("map.jpg", MODE_PRIVATE)) { b.compress(Bitmap.CompressFormat.JPEG, 85, o); }
-            catch (Exception ignored) { }
-        }).start();
-    }
-
-    private boolean mapInSight() { return homePage == 0 && !touching && !Ui.dialogOpen() && drawer.getVisibility() != View.VISIBLE; }
-
-    /** Keeps the picture under the nav window fresh, so that hiding and showing the window cannot be noticed. */
-    private void shootNav() {
-        long now = SystemClock.elapsedRealtime();
-        android.graphics.Rect r = nav.shown ? navRect() : null;
-        if (r == null || !r.equals(navPlaced) || !mapInSight() || now - navLaunchAt < 2500 || now - navShotAt < 2500) return;
-        navShotAt = now;
-        HomeService.photo(r, b -> {
-            // the screen may have changed while the picture was being taken
-            if (!nav.shown || !mapInSight() || !r.equals(navRect())) return;
-            navPicture = b;
-            savePicture(b);
-            if (navShot != null) navShot.setImageBitmap(b);
-            navReady();
-        });
     }
 
     private long navHeldUntil;
