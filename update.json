@@ -1,5 +1,5 @@
 {
-  "version": "3.4",
-  "apk": "releases/VW-Launcher-3.4.apk",
-  "notes": "• Au démarrage, l'accueil a tout de suite la bonne taille\n• Fenêtres redessinées en cartes, menu en fondu\n• GPS : la tuile reste active si on renomme l'appli ; les fenêtres ne passent plus derrière la carte\n• Radio Marrakech reconnue ; la radio ne se bloque plus après une coupure de courant\n• Météo : messages plus clairs, position retrouvée quand le GPS est rallumé\n• Touches du volant, remise à zéro et mises à jour plus fiables"
+  "version": "3.5",
+  "apk": "releases/VW-Launcher-3.5.apk",
+  "notes": "• CarPlay : la tuile Musique montre CarPlay, plus la dernière station de radio\n• Titres, artistes et stations trop longs : plus de mots coupés, ils rétrécissent ou défilent\n• Météo, boussole et boutons de la musique affichés en entier\n• Infos voiture (page d'essai) : température, vitesse, régime et batterie lus dans l'écran, bouton pour exporter Car info"
 }

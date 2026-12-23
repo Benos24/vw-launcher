@@ -44,6 +44,7 @@ public class SettingsActivity extends Activity {
     private View chooser;           // list of apps lying over the page
     private int section, look, apps;   // page shown, tab of Affichage, tab of Applis
     private Car car;               // while the car data page (in Système) is shown
+    private CarLink link;          // the same, through TWUtil
     private boolean carPage, light;
     private int bg, rail, ink, soft, card, edge, track, ok, warn, acc, onAcc;
 
@@ -933,14 +934,38 @@ public class SettingsActivity extends Activity {
         page.addView(r, at(-1, -2, 0, 16));
     }
 
-    private void closeCar() { if (car != null) car.close(); car = null; }
+    private void closeCar() {
+        if (car != null) car.close();
+        if (link != null) link.close();
+        car = null;
+        link = null;
+    }
+
+    /** Trial: the unit's Car info app and what was heard, for the PC. */
+    private void copyCarInfo(Car from, CarLink heard, View key) {
+        key.setEnabled(false);   // one copy at a time
+        StringBuilder s = new StringBuilder("VW Launcher " + Updater.currentVersion(this) + "\n" + from.programs() + "\n\n" + from.state());
+        for (Car.Info x : from.infos) s.append("\n").append(x.name).append(" : envoyé ").append(x.sent).append(", lu ").append(x.read);
+        String log = s.append("\n\n").append(heard.log()).toString();
+        new Thread(() -> {
+            String done = CarLink.export(getApplicationContext(), log);
+            runOnUiThread(() -> {
+                key.setEnabled(true);
+                if (!isFinishing() && !isDestroyed()) new Dlg(this, "Export de Car info").message(done).mainKey("Fermer", null).show();
+            });
+        }).start();
+    }
 
     /** Trial page: everything the car's service can give, as it comes, on one screen to photograph. */
     private void carData() {
         Car mine = car = new Car(this);
+        CarLink direct = link = new CarLink(this);
         LinearLayout r = row(this);
         TextView state = say("", 22, 800, ink);
         r.addView(state);
+        View copy = button(R.drawable.ms_download, "Exporter Car info", true);
+        copy.setOnClickListener(v -> copyCarInfo(mine, direct, copy));
+        r.addView(copy, at(-2, 54, 20, 0));
         View out = button(R.drawable.ms_arrow_back, "Système", false);
         out.setOnClickListener(v -> { carPage = false; refresh(); });
         r.addView(out, at(-2, 54, 20, 0));
@@ -966,19 +991,26 @@ public class SettingsActivity extends Activity {
         LinearLayout key = row(this);
         key.addView(say("Vert : envoyé par la voiture", 17, 700, ok));
         key.addView(say("Orange : lu, à vérifier", 17, 700, warn), at(-2, -2, 30, 0));
+        int blue = light ? 0xFF0A50E0 : 0xFF5FA0FF;
+        TextView utilState = say("", 17, 700, blue);
+        key.addView(utilState, at(-2, -2, 30, 0));
         page.addView(key, at(-1, -2, 0, 7));
         mine.open();
+        direct.open();
         page.post(new Runnable() {
             @Override public void run() {
                 if (car != mine) return;
                 int got = 0;
                 for (int i = 0; i < n; i++) {
                     Car.Info x = mine.infos[i];
-                    String s = x.sent != null ? x.sent : x.read;
+                    String unit = x.name.equals("Extérieur") ? direct.outside : x.name.equals("Vitesse") ? direct.speed
+                            : x.name.equals("Régime") ? direct.rpm : x.name.equals("Batterie") ? direct.battery : null;
+                    String s = unit != null ? unit : x.sent != null ? x.sent : x.read;
                     if (s != null) got++;
                     values[i].setText(s == null ? "–" : s);
-                    values[i].setTextColor(s == null ? ink : x.sent != null ? ok : warn);
+                    values[i].setTextColor(s == null ? ink : unit != null ? blue : x.sent != null ? ok : warn);
                 }
+                utilState.setText("Bleu : " + direct.state());
                 state.setText(mine.connected() ? "Connecté, " + got + " sur " + n : mine.state());
                 state.setTextColor(mine.connected() ? ok : warn);
                 page.postDelayed(this, 250);
@@ -998,7 +1030,7 @@ public class SettingsActivity extends Activity {
         }
         d.body(both, 1220)
                 .key("Effacer la mémoire GPS", () -> {
-                    prefs.edit().remove("nav_task").remove("nav_tasks").remove("nav_window_failed").remove("nav_fails").remove("tw_opening").remove("tw_crashes").putBoolean("dirty", true).apply();
+                    prefs.edit().remove("nav_task").remove("nav_tasks").remove("nav_window_failed").remove("nav_fails").remove("tw_opening").remove("tw_crashes").remove(CarLink.MARK).putBoolean("dirty", true).apply();
                     MainActivity.forget();
                     toast(this, "Mémoire effacée. Fermez aussi le GPS une fois dans les applis récentes.");
                 })

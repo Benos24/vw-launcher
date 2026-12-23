@@ -408,20 +408,28 @@ final class Ui {
     }
 
     /**
-     * One centred line. Too long, it waits, leaves entirely on the left, then comes back from the right, for ever.
+     * One centred line. Too long, it shrinks down to its smallest size; still too long, it waits, leaves entirely on the left, then comes back from the right, for ever.
      * Follows the clock, so a new layout (the progress line, every second) cannot disturb it, unlike the scrolling of a TextView.
      */
     static final class Ticker extends View {
         private static final long WAIT = 2000;
         private final android.text.TextPaint p = new android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         private String s = "";
+        private final float max, min;   // sizes of the text
+        private final int high;
         private float wide, gone;   // width of the text, distance already travelled
         private long since;
 
-        Ticker(Context c, float size, int color, android.graphics.Typeface face) {
+        Ticker(Context c, float size, int color, android.graphics.Typeface face) { this(c, size, size, color, face); }
+
+        Ticker(Context c, float size, float smallest, int color, android.graphics.Typeface face) {
             super(c);
-            p.setTextSize(px(size));
+            max = px(size);
+            min = px(smallest);
+            p.setTextSize(max);
             p.setTypeface(face);
+            android.graphics.Paint.FontMetrics f = p.getFontMetrics();
+            high = (int) Math.ceil(f.descent - f.ascent);   // the same at every size: nothing moves around it
             p.setColor(color);
             setHorizontalFadingEdgeEnabled(true);
             setFadingEdgeLength(px(22));
@@ -430,18 +438,25 @@ final class Ui {
         void setText(String text) {
             if (text.equals(s)) return;   // the same text again must not restart it
             s = text;
-            wide = p.measureText(s);
+            size();
             since = android.os.SystemClock.uptimeMillis();
             setContentDescription(s);
             invalidate();
         }
 
+        private void size() {
+            p.setTextSize(max);
+            wide = p.measureText(s);
+            if (getWidth() == 0 || wide <= getWidth()) return;
+            p.setTextSize(Math.max(min, max * getWidth() / wide * .99f));   // a hair less: rounding must not make it roll
+            wide = p.measureText(s);
+        }
+
+        @Override protected void onSizeChanged(int w, int h, int ow, int oh) { size(); }
+
         void setColor(int color) { p.setColor(color); invalidate(); }
 
-        @Override protected void onMeasure(int w, int h) {
-            android.graphics.Paint.FontMetrics f = p.getFontMetrics();
-            setMeasuredDimension(MeasureSpec.getSize(w), (int) Math.ceil(f.descent - f.ascent));
-        }
+        @Override protected void onMeasure(int w, int h) { setMeasuredDimension(MeasureSpec.getSize(w), high); }
 
         private boolean rolls() { return wide > getWidth(); }
         @Override protected float getLeftFadingEdgeStrength() { return rolls() && gone > 0 ? 1 : 0; }
@@ -459,7 +474,7 @@ final class Ui {
         }
 
         @Override protected void onDraw(android.graphics.Canvas c) {
-            float y = -p.getFontMetrics().ascent;
+            float y = (high - p.ascent() - p.descent()) / 2;
             if (!rolls()) { c.drawText(s, (getWidth() - wide) / 2, y, p); return; }
             c.drawText(s, gone < wide ? -gone : wide + getWidth() - gone, y, p);
         }

@@ -140,7 +140,7 @@ public class MainActivity extends Activity {
         nav = new NavWindow(this);
         tw = new Tw(this, new Tw.Listener() {
             @Override public void onCar() { showCar(); }
-            @Override public void onMedia() { showMedia(); }
+            @Override public void onMedia() { if (tw.source != pickedSource || tw.phone != pickedPhone) refreshController(); showMedia(); }
             @Override public void onReverse(boolean on) { MainActivity.this.onReverse(on); }
             @Override public void onIgnition(boolean on) { MainActivity.this.onIgnition(on); }
         });
@@ -1184,6 +1184,7 @@ public class MainActivity extends Activity {
     /** Compass tile: large rotating rose under a fixed marker; heading and altitude side by side below. */
     private View speedTile() {
         LinearLayout t = tileBox("speed");
+        t.setClipToPadding(false);   // the line at the bottom goes over the side margins
         t.addView(tileHeader(text(this, "Boussole", 20, 0xFFD8DADD, false), "speed"));
         compass = new CompassView(this, montserrat(800));
         live(compass, o -> ((View) o).invalidate());
@@ -1193,23 +1194,33 @@ public class MainActivity extends Activity {
         LinearLayout line = row(this);   // two equal halves: the rule stays under the middle of the dial
         line.setGravity(Gravity.CENTER_VERTICAL);
         compassText = text(this, "– · –°", 24, INK, true);
-        compassText.setTypeface(narrow());
+        shrinks(compassText, 24);
         compassText.setGravity(Gravity.CENTER);
-        line.addView(compassText, new LinearLayout.LayoutParams(0, -2, 1));
+        line.addView(compassText, new LinearLayout.LayoutParams(0, -1, 1));
         line.addView(separator(this));
         LinearLayout alt = row(this);   // a mountain stands for the word "Altitude"
         alt.setGravity(Gravity.CENTER_VERTICAL);   // against the rule: room for four figures
-        alt.addView(icon(this, R.drawable.altitude, ACCENT, 28));
+        alt.addView(icon(this, R.drawable.altitude, ACCENT, 26));
         altText = text(this, altText == null ? "–" : altText.getText().toString(), 24, ACCENT, true);   // kept when the screen is rebuilt
-        altText.setTypeface(narrow());
+        shrinks(altText, 24);
+        altText.setGravity(Gravity.CENTER_VERTICAL);
         altText.setPadding(px(3), 0, 0, 0);
-        alt.addView(altText);
-        line.addView(alt, new LinearLayout.LayoutParams(0, -2, 1));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, px(28));
-        lp.setMargins(-px(8), 0, -px(8), 0);
+        alt.addView(altText, new LinearLayout.LayoutParams(0, -1, 1));
+        line.addView(alt, new LinearLayout.LayoutParams(0, -1, 1));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, px(30));
+        lp.setMargins(-px(12), 0, -px(12), 0);
         t.addView(line, lp);
         if (!Float.isNaN(heading) || prefs.contains("heading")) showHeading(Float.isNaN(heading) ? prefs.getFloat("heading", 0) : heading, false);
         return t;
+    }
+
+    /** One line of the bottom of a tile: too long for its place, it gets smaller instead of being cut. */
+    private static void shrinks(TextView v, float max) {
+        v.setTypeface(narrow());
+        v.setSingleLine(false);   // a single-line text is cut instead of shrinking
+        v.setMaxLines(1);
+        v.setEllipsize(null);
+        v.setAutoSizeTextTypeUniformWithConfiguration(px(13), px(max), 1, android.util.TypedValue.COMPLEX_UNIT_PX);
     }
 
     /** Face of the line at the bottom of the tiles: narrow and bold, not the one of the titles. */
@@ -1349,33 +1360,29 @@ public class MainActivity extends Activity {
         weatherTemp.setTypeface(montserrat(700));
         weatherTemp.setPadding(px(10), 0, 0, 0);
         r.addView(weatherTemp, new LinearLayout.LayoutParams(-2, -2));
-        LinearLayout.LayoutParams now = new LinearLayout.LayoutParams(-2, -2);
-        now.topMargin = px(7);   // clear of the title
+        LinearLayout.LayoutParams now = new LinearLayout.LayoutParams(-2, px(64));   // the figures, without the empty room of the font: the words at the bottom need it
+        now.topMargin = px(2);   // clear of the title
         mid.addView(r, now);
         mid.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
         LinearLayout range = col(this);   // highest above lowest, arrows one under the other
         weatherHi = extreme(range, R.drawable.arrow_up_bold, HI);
-        range.addView(gap(this, 5));
+        range.addView(gap(this, 2));
         weatherLo = extreme(range, R.drawable.arrow_down_bold, LO);
         range.setVisibility(View.GONE);
         weatherRange = range;
         mid.addView(range, new LinearLayout.LayoutParams(-2, -2));
         mid.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
         weatherDesc = text(this, "En attente de position", 22, INK, false);
-        weatherDesc.setTypeface(narrow());
-        weatherDesc.setSingleLine(false);   // a single-line text is cut instead of shrinking
-        weatherDesc.setMaxLines(1);
-        weatherDesc.setEllipsize(null);
+        shrinks(weatherDesc, 22);
         weatherDesc.setGravity(Gravity.CENTER);
-        weatherDesc.setAutoSizeTextTypeUniformWithConfiguration(px(13), px(22), 1, android.util.TypedValue.COMPLEX_UNIT_PX);
-        mid.addView(weatherDesc, new LinearLayout.LayoutParams(-1, px(28)));
+        mid.addView(weatherDesc, new LinearLayout.LayoutParams(-1, px(30)));
         t.addView(mid, new LinearLayout.LayoutParams(-1, 0, 1));
         return t;
     }
 
     private View mediaTile() {
         LinearLayout t = tileBox("media");
-        t.setPadding(px(20), px(16), px(20), px(16));
+        t.setPadding(px(TILE_LEFT), px(16), px(TILE_RIGHT), px(16));
         mediaTileView = t;
         tileTint = 0;
         t.setOutlineProvider(new android.view.ViewOutlineProvider() {
@@ -1445,14 +1452,14 @@ public class MainActivity extends Activity {
         tx.addView(prog, gp);
         LinearLayout ctl = row(this);
         ctl.setGravity(Gravity.CENTER);
-        View prev = roundButton(this, R.drawable.ms_skip_previous_f, OVER, ROUND, 0, 58, "Précédent");
+        View prev = roundButton(this, R.drawable.ms_skip_previous_f, OVER, ROUND, 0, 50, "Précédent");
         prev.setOnClickListener(v -> media(KeyEvent.KEYCODE_MEDIA_PREVIOUS));
-        FrameLayout play = roundButton(this, R.drawable.ms_play_arrow_f, 0xFF06242D, WHITE, 0, 70, "Lecture / pause");
+        FrameLayout play = roundButton(this, R.drawable.ms_play_arrow_f, 0xFF06242D, WHITE, 0, 64, "Lecture / pause");
         playIcon = (ImageView) play.getChildAt(0);
         play.setOnClickListener(v -> media(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
-        View next = roundButton(this, R.drawable.ms_skip_next_f, OVER, ROUND, 0, 58, "Suivant");
+        View next = roundButton(this, R.drawable.ms_skip_next_f, OVER, ROUND, 0, 50, "Suivant");
         next.setOnClickListener(v -> media(KeyEvent.KEYCODE_MEDIA_NEXT));
-        ctl.addView(prev); ctl.addView(gap(this, 14)); ctl.addView(play); ctl.addView(gap(this, 14)); ctl.addView(next);
+        ctl.addView(prev); ctl.addView(gap(this, 10)); ctl.addView(play); ctl.addView(gap(this, 10)); ctl.addView(next);   // 184 in all: must stay within RADIO_TEXT
         tx.addView(ctl);
         LinearLayout.LayoutParams xp = new LinearLayout.LayoutParams(0, -1, 1);
         xp.leftMargin = px(RADIO_GAP);
@@ -1478,6 +1485,7 @@ public class MainActivity extends Activity {
         radioName.setGravity(Gravity.CENTER);
         radioFreq = text(this, "", 24, OVER2, false);
         radioFreq.setTypeface(montserrat(500));
+        radioFreq.setSingleLine(false);
         inkBold(radioFreq, OVER2, .02f);
         radioFreq.setGravity(Gravity.CENTER);
         LinearLayout words = col(this);
@@ -1501,7 +1509,7 @@ public class MainActivity extends Activity {
         return r;
     }
 
-    private static final int RADIO_GAP = 18, RADIO_TEXT = 452 - 4 - 216 - RADIO_GAP;   // width left for the name
+    private static final int TILE_LEFT = 20, TILE_RIGHT = 12, RADIO_GAP = 16, RADIO_TEXT = 452 - TILE_LEFT - TILE_RIGHT - 216 - RADIO_GAP;   // width left for the name
 
     private void showRadio() {
         boolean on = radio();
@@ -1523,7 +1531,7 @@ public class MainActivity extends Activity {
             }
             radioName.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px(size));
         }
-        radioFreq.setText(cur.artist == null ? "" : cur.artist);
+        fit(radioFreq, cur.artist == null ? "" : cur.artist, 24, 16, 2);   // a radio app can give the name of the programme here
         logoCard(radioLogo, cur.art, 18, 46);
         paintTile(stationColor(cur.art));
     }
@@ -1686,7 +1694,7 @@ public class MainActivity extends Activity {
     private View mini, miniFill, miniBar;
     private View miniPlain, miniRadio, miniGlow;   // usual player, radio player, station colour behind the bar
     private ImageView miniLogo;
-    private TextView miniName, miniFreq;
+    private Ui.Ticker miniName, miniFreq;
     private int miniTint;
     private ImageView miniArt, miniIcon;
     private ViewGroup miniPlay;
@@ -1824,17 +1832,12 @@ public class MainActivity extends Activity {
         LinearLayout tx = col(this);
         tx.setGravity(Gravity.CENTER);
         tx.setPadding(px(MINI_GAP), 0, 0, 0);
-        miniName = text(this, "", 34, OVER, true);
-        miniName.setTypeface(montserrat(800));
-        miniName.setGravity(Gravity.CENTER);
-        miniName.setIncludeFontPadding(false);
+        miniName = new Ui.Ticker(this, 34, 26, col(OVER), montserrat(800));   // long names: smaller, then rolling
+        live(miniName, o -> ((Ui.Ticker) o).setColor(col(OVER)));
         tx.addView(miniName, new LinearLayout.LayoutParams(-1, -2));
-        miniFreq = text(this, "", 22, OVER, false);
-        miniFreq.setTypeface(montserrat(600));
-        miniFreq.setGravity(Gravity.CENTER);
-        miniFreq.setIncludeFontPadding(false);
+        miniFreq = new Ui.Ticker(this, 22, 19, col(OVER), montserrat(600));
+        live(miniFreq, o -> ((Ui.Ticker) o).setColor(col(OVER)));
         LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-1, -2);
-        fp.topMargin = px(5);
         tx.addView(miniFreq, fp);
         r.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
         r.addView(miniRound(R.drawable.ms_skip_previous_f, KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Station précédente"));
@@ -1844,7 +1847,7 @@ public class MainActivity extends Activity {
         return r;
     }
 
-    private static final int MINI_GAP = 18, MINI_TEXT = 683 - MINI_GAP - 2 * 80 - 10;   // width left for the logo and the name
+    private static final int MINI_GAP = 18;
 
     /** Round button in an 80 px area as high as the bar. */
     private View miniRound(int icon, int key, String desc) {
@@ -1872,14 +1875,7 @@ public class MainActivity extends Activity {
             ViewGroup.LayoutParams lp = miniLogo.getLayoutParams();   // a wide logo gets a wide card
             if (lp.width != wide || lp.height != high) { lp.width = wide; lp.height = high; miniLogo.setLayoutParams(lp); }
         }
-        String name = cur.title == null ? "RADIO" : cur.title;
-        if (!name.contentEquals(miniName.getText())) {
-            miniName.setText(name);
-            int size = 34;
-            android.text.TextPaint p = new android.text.TextPaint(miniName.getPaint());
-            for (p.setTextSize(px(size)); size > 20 && p.measureText(name) > px(MINI_TEXT) - wide; p.setTextSize(px(size))) size--;
-            miniName.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px(size));
-        }
+        miniName.setText(cur.title == null ? "RADIO" : cur.title);
         miniFreq.setText(cur.artist == null ? "" : cur.artist);
         if (miniStyle == 0) paintMini(stationColor(cur.art));
     }
@@ -1889,7 +1885,7 @@ public class MainActivity extends Activity {
         if (color == miniTint || miniGlow == null) return;
         miniTint = color;
         int soft = 0xFF000000 | mix(color >> 16) << 16 | mix(color >> 8) << 8 | mix(color);
-        live(miniFreq, o -> ((TextView) o).setTextColor(blend(soft, DARK)));
+        live(miniFreq, o -> ((Ui.Ticker) o).setColor(blend(soft, DARK)));
         if (miniFill != null) {
             live(miniArtist, o -> ((Ui.Ticker) o).setColor(blend(soft, DARK)));
             miniFill.setBackground(box(WHITE, deep(color), 2));
@@ -2257,6 +2253,7 @@ public class MainActivity extends Activity {
             if (n != null && cur != null && n.pkg.equals(cur.pkg)) {
                 if (n.playing != cur.playing || wantUntil > 0 && SystemClock.elapsedRealtime() > wantUntil) { if (SystemClock.elapsedRealtime() > wantUntil) wantUntil = 0; showMedia(); } else { cur.pos = n.pos; cur.dur = n.dur; cur.at = n.at; }
             }
+            if (cur != null && cur.unnamed && cur.playing != audio.isMusicActive()) showMedia();
             updateProgress();
             android.graphics.Rect tile = nav.shown ? navRect() : null;
             if (tile != null && !navHeld() && !touching && !tile.equals(navPlaced)) { nav.shown = false; showNav(true); }
@@ -2369,8 +2366,49 @@ public class MainActivity extends Activity {
         for (MediaController c : watched) c.unregisterCallback(mediaCb);
         watched.clear();
         if (list != null) for (MediaController c : list) { c.registerCallback(mediaCb, ui); watched.add(c); }
-        controller = pick(allowed(list), HomeService.lastApp, mediaPackage());
+        pickedSource = tw.source;
+        pickedPhone = tw.phone;
+        List<MediaController> usable = allowed(list);
+        controller = pick(usable, HomeService.lastApp, mediaPackage());
+        if (phoneLinked() && !plays(controller)) for (MediaController c : usable) if (isPhone(c.getPackageName())) { controller = c; break; }
         showMedia();
+    }
+
+    private int pickedSource = -1;   // state of the unit when the player was chosen
+    private boolean pickedPhone;
+
+    private static boolean plays(MediaController c) {
+        PlaybackState s = c == null ? null : c.getPlaybackState();
+        return s != null && s.getState() == PlaybackState.STATE_PLAYING;
+    }
+
+    private static boolean isPhone(String pkg) { return source(pkg)[0].equals("CarPlay"); }
+
+    /** A phone is on CarPlay: ZLINK said so, or left a session (the launcher can start after it). */
+    private boolean phoneLinked() {
+        if (tw.phone) return true;
+        for (MediaController c : watched) if (isPhone(c.getPackageName())) return true;
+        return false;
+    }
+
+    /** The radio app keeps its last station in its session: worth nothing once the unit has left the tuner, above all with CarPlay on. */
+    private boolean oldStation(MediaController c) {
+        if (tw.source < 0 || tw.source == Tw.RADIO) return false;
+        if (Tw.PKG_RADIO.equals(c.getPackageName())) return true;   // the tuner of the unit is only heard on its own source, whatever its session says
+        Apps.AppInfo r = Apps.slot(this, "radio");
+        return r != null && r.cn.getPackageName().equals(c.getPackageName()) && (tw.source != Tw.APP || phoneLinked() || !plays(c));
+    }
+
+    /** CarPlay without a usable session: at least its name and its colour, rather than another source. */
+    private Tw.Now phoneNow() {
+        Apps.AppInfo a = Apps.slot(this, "carplay");
+        if (a == null) return null;
+        Tw.Now n = new Tw.Now();
+        n.pkg = a.cn.getPackageName();
+        n.title = "CarPlay";
+        n.playing = audio.isMusicActive();
+        n.unnamed = true;
+        return n;
     }
 
     /** Package of the app chosen for the music tile (long press on the tile). */
@@ -2389,7 +2427,7 @@ public class MainActivity extends Activity {
 
     private List<MediaController> allowed(List<MediaController> all) {
         List<MediaController> l = new java.util.ArrayList<>();
-        if (all != null) for (MediaController c : all) if (isDefault(c.getPackageName())) l.add(c);
+        if (all != null) for (MediaController c : all) if (isDefault(c.getPackageName()) && !oldStation(c)) l.add(c);
         return l;
     }
 
@@ -2433,7 +2471,7 @@ public class MainActivity extends Activity {
         }
         String title = cur == null ? null : cur.title, artist = cur == null ? null : cur.artist;
         fit(mediaTitle, title == null ? "Aucune lecture" : title, 30, 17, 3);
-        fit(mediaArtist, artist == null ? "" : artist, 20, 18, 1);
+        fit(mediaArtist, artist == null ? "" : artist, 20, 16, 2);
         Object[] look = source(cur == null ? mediaPackage() : cur.pkg);
         Bitmap art = cur == null ? null : cur.art;
         showRadio();
@@ -2481,14 +2519,20 @@ public class MainActivity extends Activity {
             if (n.pkg.equals(Tw.PKG_MUSIC)) n.art = fileCover();
             return n;
         }
+        if (!appPlays && tw.phone && (controller == null || !isPhone(controller.getPackageName()))) {
+            Tw.Now p = phoneNow();
+            if (p != null) return p;
+        }
         if (controller == null) return null;
         MediaMetadata m = controller.getMetadata();
         n = new Tw.Now();
         n.pkg = controller.getPackageName();
         n.playing = s != null && s.getState() == PlaybackState.STATE_PLAYING;
         if (s != null) { n.pos = s.getPosition(); n.at = s.getLastPositionUpdateTime(); n.speed = s.getPlaybackSpeed(); }
+        if (isPhone(n.pkg)) n.title = "CarPlay";   // until it gives a title
         if (m == null) return n;
-        n.title = m.getString(MediaMetadata.METADATA_KEY_TITLE);
+        String name = m.getString(MediaMetadata.METADATA_KEY_TITLE);
+        if (name != null && !name.trim().isEmpty()) n.title = name;
         n.artist = m.getString(MediaMetadata.METADATA_KEY_ARTIST);
         n.dur = s == null ? 0 : m.getLong(MediaMetadata.METADATA_KEY_DURATION);
         n.art = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
@@ -2527,8 +2571,9 @@ public class MainActivity extends Activity {
             else tw.playPause();
             return;
         }
-        if (controller == null && key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && startChosenPlayer()) return;
-        if (controller != null) {
+        boolean unnamed = cur != null && cur.unnamed;   // the session at hand belongs to another app: Android sends the key to whoever plays
+        if (!unnamed && controller == null && key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && startChosenPlayer()) return;
+        if (!unnamed && controller != null) {
             PlaybackState s = controller.getPlaybackState();
             int k = key;
             if (key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && s != null)   // explicit key: no double toggle
@@ -2707,9 +2752,20 @@ public class MainActivity extends Activity {
         updateClock();
     }
 
+    /** Every player Android knows, and its state (3 = playing): tells why the tile shows this one. */
+    private String players() {
+        StringBuilder s = new StringBuilder("\nLecteurs :");
+        for (MediaController c : watched) {
+            PlaybackState p = c.getPlaybackState();
+            MediaMetadata m = c.getMetadata();
+            s.append("\n  ").append(c.getPackageName()).append(" (").append(p == null ? "–" : p.getState()).append(") ").append(m == null ? "" : m.getString(MediaMetadata.METADATA_KEY_TITLE));
+        }
+        return s.append("\nAffiché : ").append(cur == null ? "–" : cur.pkg).toString();
+    }
+
     /** Shown by the settings screen; kept in preferences because it lives in another activity. */
     private void saveReport() {
-        prefs.edit().putString("report", tw.report() + "\n\nMétéo : " + weatherState + "\n\nNAVIGATION\n" + nav.report() + "\nFenêtres libres : " + freeformSupported() + "  pages au-dessus de la carte : " + (carSheet != null)
+        prefs.edit().putString("report", tw.report() + players() + "\n\nMétéo : " + weatherState + "\n\nNAVIGATION\n" + nav.report() + "\nFenêtres libres : " + freeformSupported() + "  pages au-dessus de la carte : " + (carSheet != null)
                 + "\n\nÉcran : Android " + android.os.Build.VERSION.RELEASE + " (niveau " + android.os.Build.VERSION.SDK_INT + ")  " + android.os.Build.DISPLAY).apply();
     }
 

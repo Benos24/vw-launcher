@@ -40,6 +40,7 @@ final class Tw implements ServiceConnection {
         long dur, pos, at;   // at = elapsedRealtime of pos
         float speed = 1;
         boolean playing;
+        boolean unnamed;     // CarPlay heard, but it gives neither title nor buttons
         long position() {
             long p = playing ? pos + (long) ((SystemClock.elapsedRealtime() - at) * speed) : pos;
             return Math.max(0, Math.min(dur, p));
@@ -86,6 +87,7 @@ final class Tw implements ServiceConnection {
         f.addAction("com.unisound.intent.action.SEND_ID3_INFO");
         f.addAction("com.zjinnova.zlink.action.OUT_DARK_START");
         f.addAction("com.zjinnova.zlink.action.OUT_DARK_STOP");
+        f.addAction(ZLINK);
         f.addAction(ACC_ON);
         f.addAction(ACC_OFF);
         if (android.os.Build.VERSION.SDK_INT >= 33) c.registerReceiver(info, f, Context.RECEIVER_EXPORTED); else c.registerReceiver(info, f);
@@ -93,7 +95,10 @@ final class Tw implements ServiceConnection {
     }
 
     private static final String ACC_ON = "com.unisound.intent.action.ACC_ON", ACC_OFF = "com.unisound.intent.action.ACC_OFF";
+    private static final String ZLINK = "com.zjinnova.zlink";   // CarPlay app: says when a phone comes and goes
     boolean reversing;
+    boolean phone;   // linked through ZLINK
+    private String zlink = "rien reçu";
 
     private void setReverse(boolean on) {
         if (on == reversing) return;
@@ -274,6 +279,13 @@ final class Tw implements ServiceConnection {
                 break;
             case "com.zjinnova.zlink.action.OUT_DARK_START": lights = 1; l.onCar(); break;
             case "com.zjinnova.zlink.action.OUT_DARK_STOP": lights = 0; l.onCar(); break;
+            case ZLINK:
+                String st = i.getStringExtra("status");
+                if (st == null) break;   // an order for ZLINK, not news from it
+                zlink = st + " " + i.getStringExtra("phoneMode");
+                if (st.equals("CONNECTED")) phone = true; else if (st.equals("DISCONNECT")) phone = false; else break;
+                l.onMedia();
+                break;
             case ACC_OFF: l.onIgnition(false); break;
             case ACC_ON:   // the unit closes apps while it sleeps: ask everything again
                 if (xt == null) lost(null); else { call(GET_VOLUME); call(GET_REVERSE); }
@@ -424,6 +436,7 @@ final class Tw implements ServiceConnection {
                 + "\nRadio : " + frequency(band, freq) + "  " + station
                 + "\nMusique : " + title + "  " + musicPos / 1000 + "/" + musicDur / 1000 + " s"
                 + "\nBluetooth : " + btTitle + "  lecture : " + btPlaying
+                + "\nZLINK : " + zlink + "  relié : " + phone
                 + "\nSon gardé au retour : " + kept + "\nPhares : " + lights + "  marche arrière : " + reversing;
     }
 }
