@@ -6,7 +6,7 @@ public class StyleCheck {
         m.setAccessible(true);
         String[][] cases = {{"Car info","2BB5C9"},{"Car Settings","FF7A1A"},{"Settings","B8BBC0"},{"Bluetooth","4CD964"},
             {"Radio","FF7A1A"},{"Music","FF3048"},{"Spotify","3DDC84"},{"Maps","5BC8E8"},{"ZLINK","4C8DF6"},{"D3Dview","8C96FF"},
-            {"DSP","FF8A1E"},{"Ambient","B07CFF"},{"Weather","FFC23D"},{"Steering Wheel","E8E8EA"},{"Fan","5BC8E8"},{"Offline Map navigation","5BC8E8"},{"AUX","E8E8EA"}};
+            {"DSP","FF8A1E"},{"Ambient","B07CFF"},{"Weather","FFC23D"},{"Steering Wheel","E8E8EA"},{"Fan","5BC8E8"},{"Offline Map navigation","5BC8E8"},{"AUX","E8E8EA"},{"Launcher","B07CFF"},{"Réglages","B8BBC0"}};
         int bad = 0;
         for (String[] c : cases) {
             Object s = m.invoke(null, c[0]);

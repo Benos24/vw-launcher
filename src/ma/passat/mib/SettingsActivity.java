@@ -340,7 +340,7 @@ public class SettingsActivity extends Activity {
     private void closeChooser() { root.removeView(chooser); chooser = null; }
 
     /** All the apps as a grid. empty: the place may be left without an app. */
-    private void choose(String title, boolean empty, Picked cb) {
+    private void choose(String title, boolean empty, String place, Picked cb) {
         if (chooser != null) closeChooser();
         FrameLayout over = new FrameLayout(this);
         over.setBackgroundColor(0xB8000000);
@@ -361,9 +361,10 @@ public class SettingsActivity extends Activity {
         h.addView(no, at(-2, 60, 14, 0));
         box.addView(h, lp(-1, 70));
         ScrollView sv = new ScrollView(this);
-        sv.addView(grid(sorted(), 6, (a, cell) -> {
+        sv.addView(grid(Apps.choices(this, place), 6, (a, cell) -> {
             cell.addView(app(a, 88), lp(88, 88));
-            TextView t = say(a.label, 18, 700, ink);
+            TextView t = lines(say(a.label, 18, 700, ink));
+            t.setMaxLines(2);
             t.setGravity(Gravity.CENTER);
             cell.addView(t, at(-1, -2, 0, 10));
             press(cell, 16);
@@ -400,7 +401,7 @@ public class SettingsActivity extends Activity {
     }
 
     private void chooseFor(String slot, String title) {
-        choose(title, true, a -> { Apps.setSlot(this, slot, a); set(prefs.edit()); });
+        choose(title, true, slot, a -> { Apps.setSlot(this, slot, a); set(prefs.edit()); });
     }
 
     // ---------------------------------------------------------------- pages
@@ -748,7 +749,7 @@ public class SettingsActivity extends Activity {
         HomeService.learn = code -> {
             d.dismiss();
             if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_HOME) { toast(this, "Cette touche ne peut pas être réaffectée"); return; }
-            choose(keyName(code), false, app -> { Apps.setSlot(this, HomeService.swcSlot(code), app); refresh(); });
+            choose(keyName(code), false, null, app -> { Apps.setSlot(this, HomeService.swcSlot(code), app); refresh(); });
         };
         d.show();
     }

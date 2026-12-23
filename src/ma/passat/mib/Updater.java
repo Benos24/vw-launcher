@@ -105,7 +105,7 @@ final class Updater {
                 String url = apk.startsWith("http") ? apk : base + apk;
                 Apps.prefs(c).edit().putString("update_notes", rel.optString("notes", "")).apply();
                 if (!manual && !Apps.prefs(c).getBoolean("update_install", true)) {
-                    post(status, "Mise à jour " + tag + " disponible : Réglages du launcher → Système");
+                    post(status, "Mise à jour " + tag + " disponible : Launcher → Système");
                     return;
                 }
                 if (Build.VERSION.SDK_INT >= 26 && !c.getPackageManager().canRequestPackageInstalls()) {

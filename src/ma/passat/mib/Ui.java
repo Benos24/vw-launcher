@@ -492,10 +492,9 @@ final class Ui {
     interface Picked { void on(Apps.AppInfo app); }
 
     /** App chooser used by every long press. "Aucune" clears the slot. */
-    static void pickApp(Context c, String title, boolean allowNone, Picked cb) {
-        final List<Apps.AppInfo> all = new ArrayList<>(Apps.all(c));
-        java.util.Collections.sort(all, (x, y) -> x.label.compareToIgnoreCase(y.label));
-        if (allowNone) all.add(0, null);
+    static void pickApp(Context c, String title, String place, Picked cb) {
+        final List<Apps.AppInfo> all = Apps.choices(c, place);
+        all.add(0, null);
         BaseAdapter ad = new BaseAdapter() {
             public int getCount() { return all.size(); }
             public Object getItem(int p) { return all.get(p); }

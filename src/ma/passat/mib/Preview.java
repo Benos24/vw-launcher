@@ -15,7 +15,7 @@ final class Preview extends View {
 
     /** Places of the bar icons (centre) and of the tiles (left, top, right, bottom), also used by the zones to touch. */
     static final Object[][] BAR = {{"top0", 750, 44}, {"top1", 823, 44}, {"top2", 896, 44}, {"top3", 970, 44}, {"top4", 1042, 44}, {"top5", 1129, 44},
-            {"bot0", 248, 676}, {"bot1", 337, 676}, {"bot2", 1016, 676}, {"bot3", 1105, 676}};
+            {"bot0", 62, 676}, {"bot1", 154, 676}, {"bot2", 246, 676}, {"bot3", 338, 676}};
     static final Object[][] TILES = {{"nav", 28, 96, 752, 624}, {"weather", 768, 96, 1004, 338}, {"speed", 1020, 96, 1256, 338}, {"media", 768, 352, 1256, 624}};
 
     private final int what;
@@ -65,8 +65,9 @@ final class Preview extends View {
             if (day) box(0, y, w, 88, 0, 0xFFC3D4DF); else shade(0, y, 0, 88, y == 0 ? 0xFF000000 : 0xFF071C24, 0xFF000000, y == 0 ? 0xFF071C24 : 0xFF000000);
         box(0, 86, w, 2, 0, day ? 0xFF8FA9B8 : 0xFF0F3547);
         box(0, 632, w, 2, 0, day ? 0xFF8FA9B8 : 0xFF0F3547);
-        glyph(R.drawable.ms_view_carousel_f, 58, 676, 56, accent);
-        glyph(day ? R.drawable.ms_dark_mode_f : R.drawable.ms_sunny_f, 147, 676, 52, accent);
+        glyph(R.drawable.ms_view_carousel_f, 1002, 676, 56, accent);
+        glyph(day ? R.drawable.ms_dark_mode_f : R.drawable.ms_sunny_f, 1094, 676, 52, accent);
+        for (int x = 948; x <= 1148; x += 200) box(x, 662, 2, 28, 0, day ? 0xFF1F3542 : 0xFF5A5D63);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(4);
         p.setColor(accent);

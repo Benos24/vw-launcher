@@ -515,12 +515,13 @@ public class MainActivity extends Activity {
 
     /** Opens an app; the nav app already in its tile grows to the whole screen, same route. */
     private boolean open(Apps.AppInfo a) {
+        if (Apps.isOwn(this, a)) { closeDrawer(); openSettings(); return true; }
         if (a != null && a.cn.getPackageName().equals(navPackage()) && nav.full(navPackage())) return true;
         return Apps.launch(this, a);
     }
 
     private void chooseFor(String id) {
-        pickApp(this, "Choisir l'appli pour cet emplacement", true, a -> {
+        pickApp(this, "Choisir l'appli pour cet emplacement", id, a -> {
             Apps.setSlot(this, id, a);
             toast(this, a == null ? "Emplacement vidé" : "Ouvrira désormais : " + a.label);
             rebuild();
@@ -637,6 +638,9 @@ public class MainActivity extends Activity {
         // Every button takes the full height of the bar: easy to hit while driving.
         LinearLayout r = row(this);
         r.setPadding(px(16), 0, px(20), 0);
+        for (int i = 0; i < 4; i++) r.addView(slot("bot" + i, 48, 92));   // the driver's shortcuts on the left, the launcher's own buttons on the right
+        r.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        r.addView(separator(this));
         r.addView(barIcon(R.drawable.ms_view_carousel_f, 64, "Changer d'affichage d'accueil", v -> { closeDrawer(); showHomePage((homePage + 1) % homePages.length, true); }));
         ViewGroup mode = (ViewGroup) barIcon(R.drawable.ms_sunny_f, 52, "", v -> setDay(!day));
         sign = () -> {
@@ -645,12 +649,6 @@ public class MainActivity extends Activity {
         };
         sign.run();
         r.addView(mode);
-        r.addView(separator(this));
-        r.addView(slot("bot0", 48, 92));
-        r.addView(slot("bot1", 48, 92));
-        r.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
-        r.addView(slot("bot2", 48, 92));
-        r.addView(slot("bot3", 48, 92));
         r.addView(separator(this));
         r.addView(icon(this, R.drawable.ms_thermometer, ORANGE, 34));
         temp = text(this, "--°", 42, INK, true);
@@ -1960,7 +1958,7 @@ public class MainActivity extends Activity {
 
     private void fillDrawer() {
         List<Apps.AppInfo> apps = Apps.ordered(this);
-        int total = apps.size() + 1; // + the "Launcher settings" icon at the very end
+        int total = apps.size() + 1; // + the "Launcher" icon (its settings) at the very end
         int pages = Math.max(1, (total + PAGE - 1) / PAGE);
         page = Math.max(0, Math.min(page, pages - 1));
         drawerGrid.removeAllViews();
@@ -2029,14 +2027,14 @@ public class MainActivity extends Activity {
         FrameLayout ic = new FrameLayout(this);
         ic.setBackground(box(0xFF08090A, 12, 0xFF1E2024, 1));
         live(ic, o -> ((View) o).setElevation(px(4) * (1 - light)));
-        ic.addView(icon(this, R.drawable.ms_settings_f, accent, 58), new FrameLayout.LayoutParams(px(58), px(58), Gravity.CENTER));
+        ic.addView(icon(this, R.drawable.sliders, 0xFFB07CFF, 58), new FrameLayout.LayoutParams(px(58), px(58), Gravity.CENTER));
         cell.addView(ic, lp(112, 112));
-        TextView l = text(this, "Launcher settings", 22, INK, false);
+        TextView l = text(this, "Launcher", 22, INK, false);
         l.setGravity(Gravity.CENTER);
         l.setPadding(px(4), px(12), px(4), 0);
         l.setMaxWidth(cellW - px(8));
         cell.addView(l, new LinearLayout.LayoutParams(-2, -2));
-        cell.setContentDescription("Réglages du launcher");
+        cell.setContentDescription("Launcher");
         cell.setOnClickListener(v -> { closeDrawer(); openSettings(); });
         press(cell, 12);
         return cell;
@@ -2057,7 +2055,7 @@ public class MainActivity extends Activity {
                         case 2: apps.add(0, apps.remove(i)); save(apps); break;
                         case 3: apps.add(apps.remove(i)); save(apps); break;
                         case 4: rename(a); break;
-                        case 5: Apps.setHidden(this, a.key(), true); fillDrawer(); toast(this, "Visible à nouveau via Réglages du launcher"); break;
+                        case 5: Apps.setHidden(this, a.key(), true); fillDrawer(); toast(this, "Visible à nouveau via Launcher → Applis"); break;
                         case 6: safeStart(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + a.cn.getPackageName()))); break;
                         case 7: safeStart(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + a.cn.getPackageName()))); break;
                     }

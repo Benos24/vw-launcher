@@ -41,6 +41,7 @@ final class Apps {
 
     // Order matters: the first pattern that matches the app's label wins ("car settings" before "settings").
     private static final Object[][] STYLES = {
+            {"^launcher$", R.drawable.sliders, 0xFFB07CFF},   // its own settings: sliders, not the gear of the other settings
             {"car ?info|infos? voiture", R.drawable.ms_directions_car_f, 0xFF2BB5C9},
             {"car ?settings|r[ée]glages voiture", R.drawable.ms_car_gear_f, 0xFFFF7A1A},
             {"carmate", R.drawable.ms_car_repair_f, 0xFFFF7A1A},
@@ -136,8 +137,24 @@ final class Apps {
         return out;
     }
 
+    /** The launcher's own settings, as a shortcut for the places of the two bars. */
+    static AppInfo own(Context c) {
+        return new AppInfo("Launcher", new ComponentName(c, SettingsActivity.class), c.getDrawable(R.drawable.sliders_violet));
+    }
+
+    static boolean isOwn(Context c, AppInfo a) { return a != null && a.cn.getPackageName().equals(c.getPackageName()); }
+
+    /** Apps offered for a place, by name; the launcher's settings come first for the icons of the bars. */
+    static List<AppInfo> choices(Context c, String place) {
+        List<AppInfo> l = new ArrayList<>(all(c));
+        Collections.sort(l, (x, y) -> x.label.compareToIgnoreCase(y.label));
+        if (place != null && (place.startsWith("top") || place.startsWith("bot"))) l.add(0, own(c));
+        return l;
+    }
+
     static AppInfo find(Context c, String key) {
         if (key == null || key.isEmpty()) return null;
+        if (key.equals(own(c).key())) return own(c);
         for (AppInfo a : all(c)) if (a.key().equals(key)) return a;
         return null;
     }
