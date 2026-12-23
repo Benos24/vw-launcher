@@ -21,8 +21,8 @@ public class R1 extends BroadcastReceiver {
             TextView t = new TextView(c.getApplicationContext());
             android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
             g.setColor(Color.BLACK); g.setStroke(3, Color.WHITE); g.setCornerRadius(8);
-            t.setBackground(g); t.setTextColor(Color.WHITE); t.setTextSize(40); t.setGravity(Gravity.CENTER);
-            WindowManager.LayoutParams p = new WindowManager.LayoutParams(700, 103, 0, 0, 2002, 40, 1);
+            t.setBackground(new android.graphics.drawable.InsetDrawable(g, 9, 14, 8, 18)); /* bord transparent, mesure sur la photo de l ecran */ t.setTextColor(Color.WHITE); t.setTextSize(40); t.setGravity(Gravity.CENTER);
+            WindowManager.LayoutParams p = new WindowManager.LayoutParams(700, 153, 0, 0, 2002, 40, 1);
             p.gravity = Gravity.TOP;
             w.addView(shown = t, p);
         }

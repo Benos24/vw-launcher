@@ -33,6 +33,7 @@ final class Tw implements ServiceConnection {
     /** What is playing, whatever the source. */
     static final class Now {
         String pkg, title, artist;
+        String show;         // radio: programme on air, null = not said
         Bitmap art;
         Bitmap small;        // station logo for the top bar: the symbol alone when the whole logo would be unreadable
         boolean square;      // logo filling a square: looks as large as the others with less height
@@ -42,6 +43,7 @@ final class Tw implements ServiceConnection {
         boolean playing;
         boolean unnamed;     // CarPlay heard, but it gives neither title nor buttons
         boolean lent;        // CarPlay with the title the Bluetooth app is giving at this very moment
+        long until;          // CarPlay with a title that is only believed until then, 0 = always
         long position() {
             long p = playing ? pos + (long) ((SystemClock.elapsedRealtime() - at) * speed) : pos;
             return Math.max(0, Math.min(dur, p));
@@ -76,6 +78,21 @@ final class Tw implements ServiceConnection {
     private long outsideAt;
     int band, freq;
     String station = "";
+    final Programme programme = new Programme();
+    private String[] named;                       // station recognised by its RDS name on this frequency: the next texts can be a programme
+    private final java.util.ArrayDeque<String> texts = new java.util.ArrayDeque<>();   // last RDS texts, for the diagnostic
+
+    /** The station has said something: its name, or a piece of the programme. */
+    private void onRds(String s, int kind) {
+        station = s.trim();
+        if (named == null) named = Stations.byName(station);
+        programme.rds(s, stationName(), SystemClock.elapsedRealtime());
+        String seen = station + (kind > 255 ? "/" + (kind >> 8) : "");
+        if (!station.isEmpty() && !texts.contains(seen)) { texts.add(seen); if (texts.size() > 14) texts.remove(); }
+    }
+
+    /** Null when neither the frequency nor the RDS tells which station it is. */
+    String stationName() { String[] s = known(); return s == null ? null : s[2]; }
     String title, artist, path;
     private long musicPos, musicDur, musicAt;
     String btTitle, btArtist;
@@ -88,6 +105,9 @@ final class Tw implements ServiceConnection {
     boolean btFresh() {
         return btTitle != null && !btTitle.trim().isEmpty() && id3At > linkAt && SystemClock.elapsedRealtime() - id3At < Math.max(5000, btDur - btPos + 3000);
     }
+
+    /** Said since CarPlay is on, or just before: Bluetooth links up a few seconds ahead of it. */
+    boolean sinceLink(long at) { return at > linkAt - 60_000; }
 
     void lend(Now n) { n.title = btTitle; n.artist = btArtist; n.dur = btDur; n.pos = btPos; n.at = btAt; n.lent = true; }
 
@@ -410,8 +430,8 @@ final class Tw implements ServiceConnection {
         else if (what == U_LIGHTS) { lights = a1 == 1 ? 1 : 0; l.onCar(); }
         else if (what == U_SOURCE) setSource(a1 & 255);
         else if (what == U_RADIO && a1 == 1) { band = a2; l.onMedia(); }
-        else if (what == U_RADIO && a1 == 2) { if (a2 != freq) station = ""; freq = a2; if (o instanceof String) station = ((String) o).trim(); l.onMedia(); }
-        else if (what == U_RDS && o instanceof String) { station = ((String) o).trim(); l.onMedia(); }
+        else if (what == U_RADIO && a1 == 2) { if (a2 != freq) { station = ""; named = null; texts.clear(); programme.tuned(freq, a2, SystemClock.elapsedRealtime()); } freq = a2; if (o instanceof String && !((String) o).trim().isEmpty()) onRds((String) o, 0); l.onMedia(); }
+        else if (what == U_RDS && o instanceof String) { onRds((String) o, a2); l.onMedia(); }
         else if (what == U_BOX && a1 == BOX_CAR && o instanceof byte[]) {   // several times a second
             float t = outside((byte[]) o);
             if (Float.isNaN(t)) return;
@@ -447,6 +467,7 @@ final class Tw implements ServiceConnection {
 
     private String[] known() {
         if (band == 2) return null;
+        if (named != null) return named;
         try {
             if (stations == null) stations = new Stations(c.getAssets().open("radios.txt"));
             SharedPreferences p = Apps.prefs(c);
@@ -467,6 +488,24 @@ final class Tw implements ServiceConnection {
 
     // ---------------------------------------------------------------- what the launcher uses
 
+    private void dress(Now n, String[] s) {
+        n.art = s == null ? null : logo(s[1]);
+        n.small = n.art == null ? null : logoSmall;
+        n.square = s != null && Stations.square(s[1]);
+        n.tint = s == null ? 0 : Stations.tint(s[1]);
+    }
+
+    /** Session of a radio app: it only gives « HITRADIO » and the programme. Same name, logo and frequency as with the tuner. */
+    void dressApp(Now n) {
+        String[] s = Stations.byName(n.title);
+        if (s == null) return;
+        n.title = s[2].toUpperCase(Locale.FRANCE);
+        if (n.art == null) dress(n, s);
+        String[] here = known();
+        if (freq > 0 && (here == null || here == s)) n.artist = frequency(band, freq);   // otherwise the tuner is not on this station
+        else if (n.show != null) n.artist = "";
+    }
+
     /** The stock source being heard, or null when it is an Android app (or nothing). */
     Now now() {
         Now n = new Now();
@@ -474,13 +513,10 @@ final class Tw implements ServiceConnection {
         if (source == RADIO) {
             n.pkg = PKG_RADIO;
             String[] s = known();
+            dress(n, s);
             String name = s == null && station.isEmpty() ? null : (s != null ? s[2] : station).toUpperCase(Locale.FRANCE);
             n.title = name != null ? name : frequency(band, freq);   // the name in large, the frequency under it
             n.artist = name != null && freq > 0 ? frequency(band, freq) : band == 2 ? "AM" : "FM";
-            n.art = s == null ? null : logo(s[1]);
-            n.small = n.art == null ? null : logoSmall;
-            n.square = s != null && Stations.square(s[1]);
-            n.tint = s == null ? 0 : Stations.tint(s[1]);
             n.playing = !muted;
         } else if (source == MUSIC) {
             n.pkg = PKG_MUSIC;
@@ -522,7 +558,7 @@ final class Tw implements ServiceConnection {
         return "Service de commandes : " + (xt != null ? "connecté" : bound ? "en attente" : "absent")
                 + "\nTWUtil : " + utilState
                 + "\nSource : " + source + "  volume : " + volume + "  muet : " + muted
-                + "\nRadio : " + frequency(band, freq) + "  " + station
+                + "\nRadio : " + frequency(band, freq) + "  " + station + "\n  textes reçus : " + texts
                 + "\nMusique : " + title + "  " + musicPos / 1000 + "/" + musicDur / 1000 + " s"
                 + "\nBluetooth : " + btTitle + "  lecture : " + btPlaying
                 + "\nTempérature de la voiture : " + (Float.isNaN(outside()) ? "rien reçu" : outside + " °C") + "\nCarPlay : " + zlink + "  relié : " + phone + "\n  messages : " + heard

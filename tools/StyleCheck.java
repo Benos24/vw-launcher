@@ -119,5 +119,62 @@ class StationCheck {
         for (String l : java.nio.file.Files.readAllLines(f.toPath())) if (!l.startsWith("#")) for (String w : l.split(" "))
             if (w.contains("=") && !ids.contains(w.substring(0, w.indexOf('=')))) throw new AssertionError("station inconnue : " + w);
         System.out.println("stations OK");
+        ProgrammeCheck.main(a);
+    }
+}
+
+/** Programme on air, put together from the RDS texts of 8 letters and from what the radio app says. */
+class ProgrammeCheck {
+    static Class<?> k;
+    static Object p;
+    static long t;
+    static Object call(String m, Class<?>[] c, Object... a) throws Exception { java.lang.reflect.Method x = k.getDeclaredMethod(m, c); x.setAccessible(true); return x.invoke(p, a); }
+    static void fresh() throws Exception { java.lang.reflect.Constructor<?> c = k.getDeclaredConstructor(); c.setAccessible(true); p = c.newInstance(); }
+    static void rds(String... s) throws Exception { for (String x : s) { t += 2000; call("rds", new Class<?>[]{String.class, String.class, long.class}, x, "Hit Radio", t); now(); } }
+    static void app(String... s) throws Exception { t += 1000; call("app", new Class<?>[]{java.util.List.class, String.class, long.class}, java.util.Arrays.asList(s), "Hit Radio", t); }
+    static void tuned(int from, int to) throws Exception { call("tuned", new Class<?>[]{int.class, int.class, long.class}, from, to, t); }
+    static Object now() throws Exception { return call("now", new Class<?>[]{long.class}, t); }
+    static void clean(String in, String out) throws Exception { TopwayCheck.eq(call("clean", new Class<?>[]{String.class, String.class}, in, "Hit Radio"), out); }
+    public static void main(String[] a) throws Exception {
+        k = Class.forName("ma.passat.mib.Programme");
+        t = 1_000_000;
+        fresh();
+        for (String s : new String[]{"HITRADIO", "Hit Radio", "HIT RADI", "100.3", "100,3 MHz", "FM", "FM1", "RADIO", "NavRadio+", " ", "P3", "www.hitradio.ma"}) clean(s, null);
+        clean("HIT RADIO - Momo Morning Show", "Momo Morning Show");
+        clean("Momo Morning Show | HIT RADIO 100.3", "Momo Morning Show");
+        clean("MOMO MORNING SHOW / 0530 30 30 30", "MOMO MORNING SHOW");   // as sent by NavRadio in the car
+        clean("MOMO MORNING SHOW / 0530303030", "MOMO MORNING SHOW");
+        clean("Top 50 2026", "Top 50 2026");
+        clean("Le Morning de Momo", "Le Morning de Momo");
+        clean("HITS DU MOMENT", "HITS DU MOMENT");
+        clean("\u0635\u0628\u0627\u062D \u0627\u0644\u062E\u064A\u0631", "\u0635\u0628\u0627\u062D \u0627\u0644\u062E\u064A\u0631");
+        rds("SHOW", "HITRADIO");                                   // tuned in the middle: a piece alone is not shown
+        TopwayCheck.eq(now(), null);
+        rds("MOMO", "MORNING", "SHOW"); TopwayCheck.eq(now(), null);
+        rds("HITRADIO"); TopwayCheck.eq(now(), "MOMO MORNING SHOW");
+        rds("LE", "DRIVE"); TopwayCheck.eq(now(), "MOMO MORNING SHOW");
+        rds("HITRADIO"); TopwayCheck.eq(now(), "LE DRIVE");         // next programme
+        t += 100_000; TopwayCheck.eq(now(), null);                  // only its name for a while
+        rds("MORNING"); t += 7000; TopwayCheck.eq(now(), "MORNING"); // a text that stays
+        tuned(10030, 8810); TopwayCheck.eq(now(), null);
+        fresh();
+        String roll = "MOMO MORNING SHOW  HIT RADIO  ";
+        for (int i = 0; i < 45; i++) rds((roll + roll + roll).substring(i, i + 8));
+        TopwayCheck.eq(now(), "MOMO MORNING SHOW");                // letter by letter
+        fresh();
+        rds("HIT RADIO : Momo Morning Show"); TopwayCheck.eq(now(), "Momo Morning Show");
+        fresh();
+        app("HITRADIO", "FM"); TopwayCheck.eq(now(), null);
+        app("Momo Morning Show", "HITRADIO"); TopwayCheck.eq(now(), "Momo Morning Show");
+        t += 5000; tuned(10030, 8810);
+        app("Momo Morning Show", "HITRADIO"); TopwayCheck.eq(now(), null);   // still the text of the station before
+        app("Le Drive de 17 h", "HITRADIO"); TopwayCheck.eq(now(), "Le Drive de 17 h");
+        fresh();
+        app("Momo Morning Show"); t += 5000; tuned(0, 10030); app("Momo Morning Show");
+        TopwayCheck.eq(now(), "Momo Morning Show");                // the frequency came later than the text
+        t += 5000; tuned(10030, 8810); app("Momo Morning Show"); TopwayCheck.eq(now(), null);
+        tuned(8810, 9000); app("Momo Morning Show"); TopwayCheck.eq(now(), null);
+        tuned(9000, 10030); app("Momo Morning Show"); TopwayCheck.eq(now(), "Momo Morning Show");   // back on its station
+        System.out.println("programme OK");
     }
 }

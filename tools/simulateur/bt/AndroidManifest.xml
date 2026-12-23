@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.tw.bt">
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="25" />
+    <application android:label="Faux Bluetooth">
+        <receiver android:name=".R" android:exported="true"><intent-filter><action android:name="faux.bt" /></intent-filter></receiver>
+    </application>
+</manifest>

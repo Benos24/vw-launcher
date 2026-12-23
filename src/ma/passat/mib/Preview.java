@@ -83,7 +83,8 @@ final class Preview extends View {
         text("Mardi 22 Décembre", 495, 54, 26, 700, ink);
         map(28, 96, 760, 528, 14);
         pair(ink);
-        if (day) shade(804, 334, 452, 290, 0xFFD39AA5, 0xFFD9A9B2, 0xFFDFB9C1); else shade(804, 334, 452, 290, 0xFF8D1828, 0xFF55101B, 0xFF22060B);
+        if (tiles == Ui.RAISED) { Drawable d = Ui.raised(0xFFA8202F, day); d.setBounds(804, 334, 1256, 624); d.draw(c); }
+        else if (day) shade(804, 334, 452, 290, 0xFFD39AA5, 0xFFD9A9B2, 0xFFDFB9C1); else shade(804, 334, 452, 290, 0xFF8D1828, 0xFF55101B, 0xFF22060B);
         box(824, 352, 136, 136, 18, day ? 0xFFEAF1F5 : 0xFF1A1C20);
         glyph(R.drawable.ms_music_note_f, 892, 420, 80, 0xFFFF3048);
         text("Titre", 1106, 416, 34, 800, ink);
@@ -146,7 +147,8 @@ final class Preview extends View {
         int ink = day ? Ui.DARK : Ui.WHITE, red = 0xFFFF3048;
         if (player == 1) { box(8, 4, 684, 80, 16, day ? 0xFF9DBCCD : 0xFF1C3A4A); box(10, 6, 680, 76, 14, day ? 0xFFEEF5F9 : 0xFF0B151C); }
         else if (player == 0) {
-            int a = day ? 0xFFD39AA5 : 0xFF8D1828;
+            boolean up = tiles == Ui.RAISED;
+            int a = day ? up ? 0xFFC98B95 : 0xFFD39AA5 : up ? 0xFFB52333 : 0xFF8D1828;
             p.setShader(new LinearGradient(0, 0, 700, 0, a, a & 0xFFFFFF, Shader.TileMode.CLAMP));
             c.drawRect(0, 0, 700, 88, p);
             p.setShader(null);

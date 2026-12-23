@@ -32,15 +32,16 @@ final class Ui {
             OVER = 11, OVER2 = 12, OVER3 = 13, ROUND = 14, TRACK = 15, CARD = 16,   // on the colour of the cover or of the station: text, small text, times, buttons, track, empty card
             ACCENT = 17, CAR_HI = 18, CAR_LO = 19, FOG = 20, RAIN = 21, SNOW = 22, WAIT = 23, PANEL = 24, DOT = 25, HAIR = 26, RIPPLE = 27, MAP_BOX = 28,
             STAT = 29, GLASS = 30, GLASS_EDGE = 31, RING = 32, RING_LOW = 33, TICK = 34, TICK_SMALL = 35, ICE = 36;
+    static final int PHONE = 37;   // CarPlay logo on its blue tile
     private static final int[] NIGHT = {0, WHITE, 0xFFD8DADD, 0xFF5A5D63, 0xFF5A5D63, 0xFFFF9A3C, 0xFF4FC3F0, 0xFFFFC23D, 0xFFFF8A1E, 0xFFFF3048, GREY,
             WHITE, 0xE6FFFFFF, 0xD0FFFFFF, 0x33FFFFFF, 0x38FFFFFF, 0xFF1A1C20,
             0xFF2ED0EE, 0xFFFF8A1E, 0xFF5BC8E8, GREY, 0xFF5BC8E8, WHITE, GREY, 0xFF1B1B1D, 0xFF6A6D72, 0x009DB6C4, 0x33FFFFFF, 0xFF23262B,
-            0xFF2A2D33, 0xFF0F3547, 0xFF050C11, 0xFF3C9DC6, 0xFF0A3244, 0xFFC9D6DC, 0xFF5F8494, 0xFF4DB4FF};
+            0xFF2A2D33, 0xFF0F3547, 0xFF050C11, 0xFF3C9DC6, 0xFF0A3244, 0xFFC9D6DC, 0xFF5F8494, 0xFF4DB4FF, WHITE};
     static final int DARK = 0xFF0C1A23;
     private static final int[] DAY = {0, DARK, DARK, 0xFF4D6675, 0xFF1F3542, 0xFF972F00, 0xFF004A80, 0xFFFFB000, 0xFFF26A00, 0xFFC80F28, 0xFF6D8593,
             DARK, DARK, DARK, 0x8CFFFFFF, 0x400C1A23, 0xFFEAF1F5,
             0xFF0074B8, 0xFF972F00, 0xFF004A80, 0xFF4A5A64, 0xFF00699E, 0xFF2F6F96, DARK, 0xFFD3DFE6, 0xFF8FA9B8, 0xFF9DB6C4, 0x2600364D, 0xFFB4C6D1,
-            0xFF1F3542, 0xFFF6FAFC, 0xFFC9DCE7, 0xFF8FB4C6, 0xFF1F5F7C, 0xFF486371, 0xFF93A9B5, 0xFF0069C8};
+            0xFF1F3542, 0xFFF6FAFC, 0xFFC9DCE7, 0xFF8FB4C6, 0xFF1F5F7C, 0xFF486371, 0xFF93A9B5, 0xFF0069C8, 0xFF0B2A5E};
 
     static boolean day;     // mode chosen
     static float light;     // where the colours are now: 0 night, 1 day
@@ -126,6 +127,35 @@ final class Ui {
     }
 
     static void tint(ImageView v, int c) { if (live(c)) live(v, o -> ((ImageView) o).setColorFilter(col(c))); else { still(v); v.setColorFilter(c); } }
+
+    /** CarPlay logo without its green square: the symbol alone, or smaller with the name below while a title is shown. Coloured by tint(). */
+    static final class PhoneLogo extends Drawable {
+        final boolean named;
+        private final boolean bar;   // top bar: smaller symbol, clear of the edge of the screen; same name
+        private final Drawable symbol;
+        private final android.graphics.Paint pen = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        PhoneLogo(Context c, boolean named, boolean bar) {
+            this.named = named;
+            this.bar = bar;
+            symbol = c.getDrawable(R.drawable.carplay).mutate();
+            pen.setColor(WHITE);
+            pen.setTypeface(montserrat(c, 800));
+            pen.setTextAlign(android.graphics.Paint.Align.CENTER);
+        }
+        @Override public void draw(android.graphics.Canvas c) {
+            android.graphics.Rect b = getBounds();
+            float h = b.height(), side = h * (named ? bar ? .6f : .72f : bar ? .8f : .96f), top = named ? bar ? h * .1f : 0 : (h - side) / 2;
+            int x = Math.round(b.exactCenterX() - side / 2), y = Math.round(b.top + top);
+            symbol.setBounds(x, y, x + Math.round(side), y + Math.round(side));
+            symbol.draw(c);
+            if (!named) return;
+            pen.setTextSize(h * .21f);
+            c.drawText("CarPlay", b.exactCenterX(), b.top + h * .95f, pen);
+        }
+        @Override public void setAlpha(int a) { }
+        @Override public void setColorFilter(android.graphics.ColorFilter f) { symbol.setColorFilter(f); pen.setColorFilter(f); invalidateSelf(); }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
 
     /** Two pictures of the same place, one for each mode. seeThrough: the day one is not opaque, so the night one has to leave. */
     static final class Duo extends Drawable {
@@ -291,14 +321,65 @@ final class Ui {
         return v;
     }
 
-    /** Looks of the weather and compass tiles (preference tile_style). The first one is the look of the bars, chosen by the user. */
-    static final int LIKE_BAR = 0, TWO_LINES = 1, OUTLINE = 2, BEVEL = 3;
+    /** Looks of the tiles (preference tile_look). RAISED is the usual one, chosen by the user; it also raises the music and radio tile. */
+    static final int LIKE_BAR = 0, TWO_LINES = 1, OUTLINE = 2, BEVEL = 3, RAISED = 4;
     static int tileStyle;
 
     static void tile(View v) { v.setBackground(new Duo(tileLook(tileStyle, false, NIGHT[ACCENT]), tileLook(tileStyle, true, DAY[ACCENT]), false)); }
 
     /** accent: already in the shade of the mode. */
-    static Drawable tileLook(int style, boolean light, int accent) { return style == BEVEL ? new Bevel(light) : new Sheen(style, light, accent); }
+    static Drawable tileLook(int style, boolean light, int accent) {
+        return style == RAISED ? light ? new Raised(0xFFE9F5FC, 0xFFA9CFE6, 0xFF6F9FBC) : new Raised(0xFF17415C, 0xFF0A2030, 0xFF061722)
+                : style == BEVEL ? new Bevel(light) : new Sheen(style, light, accent);
+    }
+
+    /** Same relief in the colour of the cover or of the station. Opaque by day too, or the thickness would show through. */
+    static Drawable raised(int c, boolean light) {
+        if (!light) return new Raised(scale(c, 1.08f), scale(c, .52f), scale(c, .25f));
+        int a = over(c, .5f);
+        return new Raised(a, over(c, .27f), scale(a, .66f));
+    }
+
+    static int scale(int c, float k) {
+        int o = 0xFF;
+        for (int s = 16; s >= 0; s -= 8) o = o << 8 | Math.min(255, Math.round((c >> s & 255) * k));
+        return o;
+    }
+
+    /** The colour laid over the pale background of the day. */
+    private static int over(int c, float k) {
+        int o = 0xFF;
+        for (int s = 16; s >= 0; s -= 8) o = o << 8 | Math.round((c >> s & 255) * k + (0xCAD8E1 >> s & 255) * (1 - k));
+        return o;
+    }
+
+    /** A big key lying on the screen: coloured face, light line at the top, thickness at the bottom. No blur, no glow, no outline. */
+    private static final class Raised extends Drawable {
+        private final int from, to, low;
+        private int alpha = 255;
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+
+        Raised(int from, int to, int low) { this.from = from; this.to = to; this.low = low; }
+
+        @Override public void draw(android.graphics.Canvas c) {
+            android.graphics.Rect b = getBounds();
+            float l = b.left, t = b.top, r = b.right, d = b.bottom, k = px(14), face = d - px(8), w = px(3);
+            p.setColor(low);
+            p.setAlpha(alpha);
+            c.drawRoundRect(l, t + px(4), r, d, k, k, p);
+            p.setShader(new android.graphics.LinearGradient(l, t, r, face, from, to, android.graphics.Shader.TileMode.CLAMP));
+            c.drawRoundRect(l, t, r, face, k, k, p);
+            p.setShader(null);
+            p.setColor(WHITE);
+            p.setAlpha(alpha * 140 / 255);
+            c.drawRoundRect(l + k, t, r - k, t + w, w / 2, w / 2, p);
+        }
+
+        @Override public void getOutline(android.graphics.Outline o) { o.setRoundRect(getBounds(), px(14)); }
+        @Override public void setAlpha(int a) { alpha = a; }
+        @Override public void setColorFilter(android.graphics.ColorFilter f) { }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
 
     /** Draws something of the home screen in the colours of a given mode, whatever the mode now. */
     static void inMode(boolean byDay, int accent, Runnable r) {

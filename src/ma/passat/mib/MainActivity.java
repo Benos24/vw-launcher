@@ -114,7 +114,8 @@ public class MainActivity extends Activity {
     private LinearLayout mediaTileView;
     private View radioBox;         // the music tile while the radio plays: logo, name, frequency, station buttons
     private ImageView radioLogo;
-    private TextView radioName, radioFreq;
+    private TextView radioName, radioFreq, radioShow;   // name, frequency, programme on air
+    private int radioWide = RADIO_TEXT;                  // width left for them: more when the programme is shown
     private int tileTint;          // colour painted behind the music tile (cover or station), 0 = none yet
     private Bitmap tintOf;
     private int tint;
@@ -417,6 +418,7 @@ public class MainActivity extends Activity {
     /** Our bar and pages lie above the camera's picture: they step aside at once and come back with the same state. */
     private void onReverse(boolean on) {
         if (on) { dropDrawer(); Ui.closeDialogs(); dropOld(); }
+        if (on) volumeHole(null);
         if (barSheet != null) barSheet.cover(on);
         if (carSheet != null) carSheet.cover(on);   // the menu is closed, and only a finger on this screen opens it
     }
@@ -440,6 +442,7 @@ public class MainActivity extends Activity {
     void hideSheets() {
         ui.removeCallbacks(hideSheets);
         dropOld();
+        volumeHole(null);
         if (barSheet != null) barSheet.show(false);
         if (carSheet != null) { carSheet.show(false); drawerSheet.show(false); }
     }
@@ -458,6 +461,7 @@ public class MainActivity extends Activity {
     private void removeSheets(boolean keep) {
         ui.removeCallbacks(hideSheets);
         dropOld();
+        volumeHole(null);
         // the window outlives each screen: what is not taken off it keeps every old screen in memory
         if (placeSheets != null) getWindow().getDecorView().getViewTreeObserver().removeOnGlobalLayoutListener(placeSheets);
         placeSheets = null;
@@ -473,7 +477,10 @@ public class MainActivity extends Activity {
         day = on;
         if (toDay != null) toDay.cancel();
         toDay = android.animation.ValueAnimator.ofFloat(light, on ? 1 : 0);
-        toDay.setDuration(200);
+        // the map follows by itself about 0.55 s later (filmed in the car, Waze): slide until then, so that everything changes together
+        boolean map = matchNight() && nav.shown && homePage == 0;
+        toDay.setDuration(map ? 540 : 200);
+        if (map) toDay.setInterpolator(new android.view.animation.AccelerateInterpolator(1.5f));
         View aside = carSheet != null && homePage == 0 ? carPager : null;   // ready beside the screen: coloured once, at the end
         toDay.addUpdateListener(a -> {
             float at = (float) a.getAnimatedValue();
@@ -481,17 +488,18 @@ public class MainActivity extends Activity {
         });
         toDay.start();
         sign.run();
-        matchNight();
     }
 
     private Boolean asked;   // day or night last asked from the unit
 
-    /** Maps and Waze follow Android's own day and night: it is made to follow ours. Asked once, the unit may refuse. */
-    private void matchNight() {
-        if (!prefs.getBoolean("gps_night", true)) { asked = null; return; }
-        if (asked != null && asked == day) return;
+    /** Maps and Waze follow Android's own day and night: it is made to follow ours. Asked once, the unit may refuse. True when asked now. */
+    private boolean matchNight() {
+        if (!prefs.getBoolean("gps_night", true)) { asked = null; return false; }
+        if (asked != null && asked == day) return false;
         asked = day;
-        if (androidNight() == day) Tw.night(this, !day);
+        if (androidNight() != day) return false;
+        Tw.night(this, !day);
+        return true;
     }
 
     private boolean androidNight() {
@@ -513,7 +521,7 @@ public class MainActivity extends Activity {
         theme(prefs.getBoolean("day", false), accent);
         shownApps = usedApps();
         vw = prefs.getBoolean("vw_icons", true);
-        tileStyle = prefs.getInt("tile_style", LIKE_BAR);
+        tileStyle = prefs.getInt("tile_look", Ui.RAISED);
         FrameLayout root = new FrameLayout(this);
         // Full screen: nothing is reserved. Only while Android really keeps its bar on, the home screen makes room for it.
         root.setOnApplyWindowInsetsListener((v, in) -> {
@@ -1410,7 +1418,7 @@ public class MainActivity extends Activity {
 
     private View mediaTile() {
         LinearLayout t = tileBox("media");
-        t.setPadding(px(TILE_LEFT), px(16), px(TILE_RIGHT), px(16));
+        t.setPadding(px(TILE_LEFT), px(16), px(TILE_RIGHT), px(tileStyle == Ui.RAISED ? 22 : 16));   // clear of the thickness at the bottom
         mediaTileView = t;
         tileTint = 0;
         t.setOutlineProvider(new android.view.ViewOutlineProvider() {
@@ -1515,7 +1523,10 @@ public class MainActivity extends Activity {
         radioLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         radioLogo.setClipToOutline(true);
         radioLogo.setElevation(px(16));
-        r.addView(radioLogo, lp(216, 216));
+        LinearLayout.LayoutParams gp = lp(216, 216);
+        gp.gravity = Gravity.CENTER_VERTICAL;
+        r.addView(radioLogo, gp);
+        radioWide = RADIO_TEXT;
         LinearLayout tx = col(this);
         tx.setGravity(Gravity.CENTER_HORIZONTAL);
         radioName = text(this, "", 34, OVER, true);
@@ -1533,6 +1544,15 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-1, -2);
         fp.topMargin = px(4);
         words.addView(radioFreq, fp);
+        radioShow = text(this, "", 26, OVER, true);
+        radioShow.setTypeface(montserrat(800));
+        radioShow.setSingleLine(false);
+        radioShow.setGravity(Gravity.CENTER);
+        radioShow.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        radioShow.setVisibility(View.GONE);
+        LinearLayout.LayoutParams op = new LinearLayout.LayoutParams(-1, -2);
+        op.topMargin = px(6);
+        words.addView(radioShow, op);
         tx.addView(words, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout ctl = row(this);
         ctl.setGravity(Gravity.CENTER);
@@ -1559,19 +1579,29 @@ public class MainActivity extends Activity {
         }
         if (!on) return;
         String name = cur.title == null ? "RADIO" : cur.title;
-        if (!name.contentEquals(radioName.getText())) {
+        boolean show = cur.show != null;
+        int side = show ? 164 : 216, wide = RADIO_TEXT + 216 - side;   // the programme needs room: smaller logo while there is one
+        if (!name.contentEquals(radioName.getText()) || wide != radioWide) {
+            radioWide = wide;
+            radioFreq.setTag(null);
+            ViewGroup.LayoutParams lp = radioLogo.getLayoutParams();
+            lp.width = lp.height = px(side);
+            radioLogo.setLayoutParams(lp);
             radioName.setText(name);
-            int size = 38;
+            int size = show ? 30 : 38;
             for (; size > 18; size--) {   // largest size without cutting a word, on three lines at most
                 android.text.TextPaint p = new android.text.TextPaint(radioName.getPaint());
                 p.setTextSize(px(size));
-                boolean fits = android.text.StaticLayout.Builder.obtain(name, 0, name.length(), p, px(RADIO_TEXT)).build().getLineCount() <= 3;
-                for (String w : name.split(" ")) fits &= p.measureText(w) <= px(RADIO_TEXT);
+                boolean fits = android.text.StaticLayout.Builder.obtain(name, 0, name.length(), p, px(wide)).build().getLineCount() <= (show ? 2 : 3);
+                for (String w : name.split(" ")) fits &= p.measureText(w) <= px(wide);
                 if (fits) break;
             }
             radioName.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px(size));
         }
-        fit(radioFreq, cur.artist == null ? "" : cur.artist, 24, 16, 2);   // a radio app can give the name of the programme here
+        fit(radioFreq, cur.artist == null ? "" : cur.artist, show ? 21 : 24, 16, show ? 1 : 2);
+        radioFreq.setVisibility(cur.artist == null || cur.artist.isEmpty() ? View.GONE : View.VISIBLE);
+        if (show) fit(radioShow, cur.show, 27, 17, 3);
+        radioShow.setVisibility(show ? View.VISIBLE : View.GONE);
         logoCard(radioLogo, cur.art, 18, 46);
         paintTile(stationColor(cur.art));
     }
@@ -1585,6 +1615,7 @@ public class MainActivity extends Activity {
         GradientDrawable knob = box(WHITE, deep(color), 0);
         knob.setShape(GradientDrawable.OVAL);
         mediaKnob.setBackground(knob);
+        if (tileStyle == Ui.RAISED) { mediaTileView.setBackground(new Duo(Ui.raised(color, false), Ui.raised(color, true), false)); return; }
         // by day the same colour, but see-through: the pale background of the screen shows behind it
         mediaTileView.setBackground(new Duo(
                 tilePaint(new int[]{shade(color, .62f), shade(color, .30f), shade(color, .12f)}, veil(color, 0xB0)),
@@ -1781,7 +1812,7 @@ public class MainActivity extends Activity {
             miniArt.setBackground(box(CARD, 13, 0, 0));
             miniArt.setClipToOutline(true);
             if (style == 0) miniArt.setElevation(px(10));
-            m.addView(miniArt, style == 0 ? lp(72, 72) : lp(66, 66));
+            m.addView(miniArt, style == 0 ? lp(72, 72) : lp(62, 62));
         }
         LinearLayout tx = col(this);
         tx.setPadding(px(MINI_GAP), 0, px(6), 0);
@@ -1823,8 +1854,9 @@ public class MainActivity extends Activity {
         for (View v : new View[]{m, miniRadio}) {
             FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-1, -1);
             if (style == 1) {
-                v.setBackground(new Duo(box(0xFF0B151C, 16, 0xFF1C3A4A, 2), box(0xFFEEF5F9, 16, 0xFF9DBCCD, 2), false));
-                v.setPadding(px(7), 0, 0, 0);
+                if (tileStyle == Ui.RAISED) tile(v);
+                else v.setBackground(new Duo(box(0xFF0B151C, 16, 0xFF1C3A4A, 2), box(0xFFEEF5F9, 16, 0xFF9DBCCD, 2), false));
+                v.setPadding(px(7), 0, 0, tileStyle == Ui.RAISED ? px(8) : 0);   // clear of the thickness
                 p.setMargins(0, px(4), px(8), px(4));
             }
             both.addView(v, p);
@@ -1836,6 +1868,25 @@ public class MainActivity extends Activity {
     }
 
     private int miniStyle;
+
+    /** The name goes below the logo as soon as the title is a real one; until then the title already says « CarPlay ». */
+    private void phoneLogo(ImageView v) {
+        boolean named = cur != null && cur.title != null && !cur.title.isEmpty() && !cur.title.equals("CarPlay");
+        android.graphics.drawable.Drawable d = v.getDrawable();
+        if (d instanceof Ui.PhoneLogo && ((Ui.PhoneLogo) d).named == named) return;
+        v.setImageDrawable(new Ui.PhoneLogo(this, named, v == miniArt));
+        tint(v, Ui.PHONE);
+    }
+
+    /** Neither colour nor day / night on this picture any more. */
+    private static void bare(ImageView v) { Ui.still(v); v.clearColorFilter(); }
+
+    /** The CarPlay logo stands alone: neither card nor shadow behind it. The card waits in the tag. */
+    private void frame(ImageView v, boolean bare, int height) {
+        if (v.getTag() == null) v.setTag(v.getBackground());
+        v.setBackground(bare ? null : (android.graphics.drawable.Drawable) v.getTag());
+        v.setElevation(bare ? 0 : px(height));
+    }
 
     /** Name of the source, on its colour. */
     private View miniTag() {
@@ -1909,14 +1960,15 @@ public class MainActivity extends Activity {
             return;
         }
         Bitmap logo = trimmed(cur.small);
-        int high = px(miniStyle == 1 ? 66 : logo == null || cur.square ? 72 : 80), wide = miniStyle == 2 ? px(150) : logo == null ? high : Math.max(px(72), Math.min(px(150), high * logo.getWidth() / logo.getHeight()));
+        int high = px(miniStyle == 1 ? 62 : logo == null || cur.square ? 72 : 80), wide = miniStyle == 2 ? px(150) : logo == null ? high : Math.max(px(72), Math.min(px(150), high * logo.getWidth() / logo.getHeight()));
         if (miniStyle != 2) {   // the banner has no logo
             logoCard(miniLogo, logo, 13, 14);
             ViewGroup.LayoutParams lp = miniLogo.getLayoutParams();   // a wide logo gets a wide card
             if (lp.width != wide || lp.height != high) { lp.width = wide; lp.height = high; miniLogo.setLayoutParams(lp); }
         }
         miniName.setText(cur.title == null ? "RADIO" : cur.title);
-        miniFreq.setText(cur.artist == null ? "" : cur.artist);
+        String freq = cur.artist == null ? "" : cur.artist;
+        miniFreq.setText(cur.show == null ? freq : freq.isEmpty() ? cur.show : freq + " - " + cur.show);
         if (miniStyle == 0) paintMini(stationColor(cur.art));
     }
 
@@ -1931,9 +1983,22 @@ public class MainActivity extends Activity {
             miniFill.setBackground(box(WHITE, deep(color), 2));
             ((ImageView) miniPlay.getChildAt(0)).setColorFilter(shade(color, .34f));
         }
-        miniGlow.setBackground(new Duo(miniPaint(new int[]{shade(color, .72f), shade(color, .36f), veil(color, 0)}, veil(color, 0xC0)),
+        if (tileStyle == Ui.RAISED) miniGlow.setBackground(new Duo(
+                miniRaised(new int[]{Ui.scale(color, 1.08f), shade(color, .52f), veil(color, 0)}, 0x8C),
+                miniRaised(new int[]{veil(color, 0xA0), veil(color, 0x66), veil(color, 0)}, 0xC0), true));
+        else miniGlow.setBackground(new Duo(miniPaint(new int[]{shade(color, .72f), shade(color, .36f), veil(color, 0)}, veil(color, 0xC0)),
                 miniPaint(new int[]{veil(color, 0x8C), veil(color, 0x59), veil(color, 0)}, veil(color, 0x40)), true));
         ((ViewGroup) miniGlow).getChildAt(0).setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{color, color, color & 0x00FFFFFF}));
+    }
+
+    /** Relief of the tiles, on the bar: light line at the top. No thickness at the bottom: above the coloured line of the bar, it looked like a black strip. */
+    private static android.graphics.drawable.Drawable miniRaised(int[] run, int shine) {
+        GradientDrawable.Orientation way = GradientDrawable.Orientation.LEFT_RIGHT;
+        android.graphics.drawable.LayerDrawable d = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{new GradientDrawable(way, run),
+                new GradientDrawable(way, new int[]{veil(WHITE, shine), veil(WHITE, shine), veil(WHITE, 0)})});
+        d.setLayerHeight(1, px(3));
+        d.setLayerGravity(1, Gravity.TOP | Gravity.FILL_HORIZONTAL);
+        return d;
     }
 
     private static android.graphics.drawable.Drawable miniPaint(int[] run, int halo) {
@@ -1987,20 +2052,25 @@ public class MainActivity extends Activity {
         boolean playing = cur != null && cur.playing;
         Object[] src = source(cur == null ? mediaPackage() : cur.pkg);
         int color = (Integer) src[1];
+        boolean phone = cur != null && isPhone(cur.pkg);
         boolean noArtist = title == null || artist == null || artist.isEmpty();
         miniTitle.setText(title == null ? "Aucune lecture" : title);
         miniArtist.setText(noArtist ? "" : artist);
         miniArtist.setVisibility(noArtist ? View.GONE : View.VISIBLE);
         miniPlay.setVisibility(radio() ? View.GONE : View.VISIBLE);
         if (miniIcon != null) {
-            miniIcon.setImageResource((Integer) src[2]);
+            miniIcon.setImageResource(phone ? R.drawable.carplay : (Integer) src[2]);
             miniSrc.setText((String) src[0]);
             ((View) miniIcon.getParent()).setBackground(box(color, 14, 0, 0));
         }
         if (miniArt != null) {
             Bitmap art = cur == null ? null : cur.art;
-            if (art != null) { miniArt.clearColorFilter(); miniArt.setPadding(0, 0, 0, 0); miniArt.setImageBitmap(art); }
-            else { miniArt.setImageResource((Integer) src[2]); miniArt.setColorFilter(color); miniArt.setPadding(px(12), px(12), px(12), px(12)); }
+            frame(miniArt, art == null && phone, miniStyle == 0 ? 10 : 0);
+            if (art != null || phone) {
+                miniArt.setPadding(0, 0, 0, 0);
+                if (art != null) { bare(miniArt); miniArt.setImageBitmap(art); } else phoneLogo(miniArt);
+            }
+            else { bare(miniArt); miniArt.setImageResource((Integer) src[2]); miniArt.setColorFilter(color); miniArt.setPadding(px(12), px(12), px(12), px(12)); }
         }
         ((ImageView) miniPlay.getChildAt(0)).setImageResource(playing ? R.drawable.ms_pause_f : R.drawable.ms_play_arrow_f);
         updateMiniProgress();
@@ -2089,19 +2159,55 @@ public class MainActivity extends Activity {
         ui.postDelayed(volumeOver, 2550);
         if (barSheet == null || paused) return;
         barSheet.standBy();
-        // size read in com.tw.service: 700 x 103 dp under the unit's bar; the true place as soon as Android tells it
-        float dp = getResources().getDisplayMetrics().density;
-        int w = getResources().getDisplayMetrics().widthPixels, id = getResources().getIdentifier("status_bar_height", "dimen", "android");
-        int top = id == 0 ? 0 : getResources().getDimensionPixelSize(id), half = (int) (350 * dp);
-        volumeHole(new android.graphics.Rect(w / 2 - half, top, w / 2 + half, top + (int) (103 * dp)));
-        ui.postDelayed(() -> {
-            android.graphics.Rect r = volumeUntil == 0 ? null : HomeService.atTop("com.tw.service", px(88));
-            if (r != null) volumeHole(r);
-        }, 150);
+        if (volumeAt != null) volumeHole(volumeAt);   // where it was last time, at once
+        volumeTries = 0;
+        ui.removeCallbacks(volumePlace);
+        ui.postDelayed(volumePlace, 60);
     }
 
+    private android.graphics.Rect volumeAt;
+    private int volumeTries;
+
+    /** The panel's true place, read from Android; never seen: there is no panel, nothing stays open on the map. */
+    private final Runnable volumePlace = new Runnable() {
+        @Override public void run() {
+            if (volumeUntil == 0) return;
+            android.graphics.Rect r = HomeService.atTop("com.tw.service", px(88));
+            if (r != null) volumeHole(volumeAt = r);
+            else if (++volumeTries < 10) ui.postDelayed(this, 60);
+            else volumeHole(null);
+        }
+    };
+
+    private Sheet volumeRim;
+    private android.graphics.Rect volumeOpen;   // open now
+
+    /**
+     * The panel's window is wider than the frame drawn in it: a hole of that size shows the map around the frame. So the pages are
+     * opened well inside the frame only, and its edge is drawn again by us, over the pages. null = whole again.
+     */
     private void volumeHole(android.graphics.Rect r) {
-        if (carSheet != null) { carSheet.hole(r); drawerSheet.hole(r); }
+        if (r != null && (barSheet == null || tw.reversing)) r = null;
+        if (java.util.Objects.equals(r, volumeOpen)) return;   // each notch of the knob comes here
+        volumeOpen = r;
+        if (volumeRim != null) { volumeRim.remove(); volumeRim = null; }
+        if (r == null) {
+            if (carSheet != null) { carSheet.hole(null); drawerSheet.hole(null); }
+            return;
+        }
+        float dp = getResources().getDisplayMetrics().density;
+        android.graphics.Rect in = new android.graphics.Rect(r.left + (int) (20 * dp), r.top + (int) (26 * dp), r.right - (int) (20 * dp), r.bottom - (int) (30 * dp));
+        if (carSheet != null) { carSheet.hole(in); drawerSheet.hole(in); }
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(0xFF000000);
+        g.setStroke(Math.round(2 * dp), WHITE);
+        g.setCornerRadius(10 * dp);
+        View rim = new View(this);
+        rim.setBackground(new android.graphics.drawable.InsetDrawable(g, (int) (5 * dp), (int) (10 * dp), (int) (5 * dp), (int) (14 * dp)));
+        volumeRim = new Sheet(this, rim, true).untouchable();
+        volumeRim.place(r);
+        volumeRim.hole(in);
+        volumeRim.show(true);
     }
 
     private final Runnable volumeOver = () -> {
@@ -2353,7 +2459,11 @@ public class MainActivity extends Activity {
             if (n != null && cur != null && n.pkg.equals(cur.pkg)) {
                 if (n.playing != cur.playing || wantUntil > 0 && SystemClock.elapsedRealtime() > wantUntil) { if (SystemClock.elapsedRealtime() > wantUntil) wantUntil = 0; showMedia(); } else { cur.pos = n.pos; cur.dur = n.dur; cur.at = n.at; }
             }
-            if (cur != null && (cur.unnamed && cur.playing != audio.isMusicActive() || cur.lent && !tw.btFresh())) showMedia();
+            if (cur != null && (cur.unnamed && cur.playing != audio.isMusicActive() || cur.lent && !tw.btFresh() || cur.until > 0 && SystemClock.elapsedRealtime() > cur.until)) showMedia();
+            if (radio()) {   // the programme changes without any other sign
+                listenToRadio(cur);
+                if (!java.util.Objects.equals(cur.show, tw.programme.now(SystemClock.elapsedRealtime()))) showMedia();
+            }
             updateProgress();
             android.graphics.Rect tile = nav.shown ? navRect() : null;
             if (tile != null && !navHeld() && !touching && !tile.equals(navPlaced)) { nav.shown = false; showNav(true); }
@@ -2438,7 +2548,7 @@ public class MainActivity extends Activity {
     }
 
     private final MediaController.Callback mediaCb = new MediaController.Callback() {
-        @Override public void onMetadataChanged(MediaMetadata m) { showMedia(); }
+        @Override public void onMetadataChanged(MediaMetadata m) { noteTitles(); showMedia(); }
         @Override public void onPlaybackStateChanged(PlaybackState s) {   // another source may have taken over
             int st = s == null ? -1 : s.getState();
             if (st == lastState) { if (playIcon != null) updateProgress(); return; }
@@ -2478,6 +2588,7 @@ public class MainActivity extends Activity {
         for (MediaController c : watched) c.unregisterCallback(mediaCb);
         watched.clear();
         if (list != null) for (MediaController c : list) { c.registerCallback(mediaCb, ui); watched.add(c); }
+        noteTitles();
         pickedSource = tw.source;
         pickedPhone = tw.phone;
         List<MediaController> usable = allowed(list);
@@ -2531,7 +2642,42 @@ public class MainActivity extends Activity {
             describe(n, c.getPlaybackState(), c.getMetadata());
             if (!"CarPlay".equals(n.title)) return;
         }
-        if (tw.btFresh()) tw.lend(n);
+        if (tw.btFresh()) { tw.lend(n); return; }
+        // seen in the car: the unit's Bluetooth app also keeps the phone's title in one of its sessions, marked paused since the sound goes through ZLINK
+        long now = SystemClock.elapsedRealtime(), best = 0;
+        MediaController from = null;
+        for (MediaController c : watched) {
+            Said t = said.get(c.getSessionToken());
+            if (t != null && !t.title.isEmpty() && t.at > best && tw.sinceLink(t.at) && now - t.at < TITLE_LIFE) { best = t.at; from = c; }
+        }
+        if (from == null) return;
+        describe(n, from.getPlaybackState(), from.getMetadata());
+        if (!plays(from)) n.dur = 0;   // its clock is stopped: no false progress
+        n.until = best + TITLE_LIFE;
+    }
+
+    private static final long TITLE_LIFE = 15 * 60_000;   // a title that never changes is no longer the one heard
+
+    /** What a session of the unit's Bluetooth app says, and since when. */
+    private static final class Said {
+        final String title; final long at;
+        Said(String title, long at) { this.title = title; this.at = at; }
+    }
+
+    private final java.util.Map<android.media.session.MediaSession.Token, Said> said = new java.util.HashMap<>();
+
+    /** Dates each title, always: one already there before the phone went on CarPlay is an old one. */
+    private void noteTitles() {
+        java.util.Map<android.media.session.MediaSession.Token, Said> old = new java.util.HashMap<>(said);
+        said.clear();
+        for (MediaController c : watched) {
+            if (!c.getPackageName().equals(Tw.PKG_BT)) continue;
+            String t = c.getMetadata() == null ? null : c.getMetadata().getString(MediaMetadata.METADATA_KEY_TITLE);
+            t = t == null ? "" : t.trim();
+            Said s = old.get(c.getSessionToken());
+            if (s == null) for (Said o : old.values()) if (o.title.equals(t)) s = o;   // same title in a new session: not news
+            said.put(c.getSessionToken(), s != null && s.title.equals(t) ? s : new Said(t, SystemClock.elapsedRealtime()));
+        }
     }
 
     private static final String ANDROID_BT = "com.android.bluetooth";
@@ -2597,6 +2743,7 @@ public class MainActivity extends Activity {
         if (mediaTitle == null) return;
         String before = cur == null ? null : cur.pkg;
         cur = nowPlaying();
+        if (radio()) onAir(cur);
         if (cur == null || before != null && !before.equals(cur.pkg) || cur.playing == wantPlaying) wantUntil = 0;
         if (SystemClock.elapsedRealtime() < wantUntil) {
             cur.pos = cur.position();   // the bar stops or restarts with the button
@@ -2610,11 +2757,13 @@ public class MainActivity extends Activity {
         Bitmap art = cur == null ? null : cur.art;
         showRadio();
         if (!radio()) paintTile(musicColor());
-        if (art != null) {
-            mediaArt.clearColorFilter();
+        boolean phone = cur != null && isPhone(cur.pkg);
+        frame(mediaArt, art == null && phone, 16);
+        if (art != null || phone) {
             mediaArt.setPadding(0, 0, 0, 0);
-            mediaArt.setImageBitmap(art);
+            if (art != null) { bare(mediaArt); mediaArt.setImageBitmap(art); } else phoneLogo(mediaArt);
         } else {   // no cover (radio, some Bluetooth phones): the source's own glyph and colour
+            bare(mediaArt);
             mediaArt.setImageResource((Integer) look[2]);
             mediaArt.setColorFilter((Integer) look[1]);
             mediaArt.setPadding(px(30), px(30), px(30), px(30));
@@ -2632,7 +2781,7 @@ public class MainActivity extends Activity {
         v.setMaxLines(lines);   // too long even at the smallest size: cut, never smaller
         v.setText(s);
         android.text.TextPaint p = new android.text.TextPaint(v.getPaint());
-        int w = px(v == radioFreq ? RADIO_TEXT : MUSIC_TEXT);
+        int w = px(v == radioFreq || v == radioShow ? radioWide : MUSIC_TEXT);
         for (int size = max; ; size--) {
             p.setTextSize(px(size));
             boolean fits = android.text.StaticLayout.Builder.obtain(s, 0, s.length(), p, w).build().getLineCount() <= (size > 22 ? Math.min(2, lines) : lines);
@@ -2709,6 +2858,8 @@ public class MainActivity extends Activity {
             boolean want = !cur.playing;
             ui.post(() -> { wantPlaying = want; wantUntil = SystemClock.elapsedRealtime() + 6000; showMedia(); });   // after the order below has left
         }
+        MediaController tuner = radio() && key != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ? otherRadio() : null;
+        if (tuner != null) { station(tuner, key, 0); return; }
         if (cur != null && cur.pkg.startsWith("com.tw.") && stock() != null) {   // radio, music, Bluetooth of the unit
             if (key == KeyEvent.KEYCODE_MEDIA_NEXT) tw.next();
             else if (key == KeyEvent.KEYCODE_MEDIA_PREVIOUS) tw.previous();
@@ -2737,6 +2888,78 @@ public class MainActivity extends Activity {
         // No session access: send a media key, the head unit routes it to the active source.
         audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, key));
         audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, key));
+    }
+
+    private static final String[] RADIO_SAYS = {MediaMetadata.METADATA_KEY_ARTIST, MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, MediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION,
+            MediaMetadata.METADATA_KEY_TITLE, MediaMetadata.METADATA_KEY_ALBUM, MediaMetadata.METADATA_KEY_DISPLAY_TITLE};
+
+    /** Everything the radio app says to Android: its session, then its notification. Nothing is asked of the radio itself. */
+    private List<String> radioSays() {
+        List<String> l = new java.util.ArrayList<>();
+        MediaController c = otherRadio();
+        if (c == null) return l;
+        MediaMetadata m = c.getMetadata();
+        if (m != null) for (String k : RADIO_SAYS) { CharSequence t = m.getText(k); if (t != null && t.toString().trim().length() > 0) l.add(t.toString()); }
+        List<String> n = MediaListener.radio.get(c.getPackageName());
+        if (n != null) l.addAll(n);
+        return l;
+    }
+
+    /** Name used to tell the station from the programme: the one of the tuner, else the title shown. */
+    private void listenToRadio(Tw.Now n) {
+        String name = tw.stationName();
+        tw.programme.app(radioSays(), name != null ? name : n.title, SystemClock.elapsedRealtime());
+    }
+
+    private void onAir(Tw.Now n) {
+        listenToRadio(n);
+        n.show = tw.programme.now(SystemClock.elapsedRealtime());
+        if (!n.pkg.equals(Tw.PKG_RADIO)) {
+            tw.dressApp(n);
+            if (n.show != null && n.artist != null && n.artist.contains(n.show)) n.artist = tw.freq > 0 ? Tw.frequency(tw.band, tw.freq) : "";   // the app says it there: not twice
+        }
+    }
+
+    /** Radio app of another maker (NavRadio) at the tuner: the unit only passes its station orders on to its own Radio app. */
+    private MediaController otherRadio() {
+        Apps.AppInfo a = Apps.slot(this, "radio");
+        MediaController chosen = null;
+        for (MediaController c : watched) {
+            String p = c.getPackageName();
+            if (p.equals(Tw.PKG_RADIO) || !source(p)[0].equals("Radio")) continue;
+            if (plays(c)) return c;
+            if (a != null && a.cn.getPackageName().equals(p)) chosen = c;
+        }
+        return chosen;
+    }
+
+    private Runnable stationCheck;
+    private String stationWays = "–";   // for the diagnostic
+
+    /** Three ways to ask for the next station, the one that worked last time first; if nothing has changed after 1.5 s, the next one. */
+    private void station(MediaController c, int key, int tried) {
+        ui.removeCallbacks(stationCheck);
+        boolean next = key == KeyEvent.KEYCODE_MEDIA_NEXT;
+        int way = (prefs.getInt("radio_way", 0) + tried) % 3;
+        String before = tuned(c);
+        if (way == 0) {
+            c.dispatchMediaButtonEvent(new KeyEvent(KeyEvent.ACTION_DOWN, key));
+            c.dispatchMediaButtonEvent(new KeyEvent(KeyEvent.ACTION_UP, key));
+        } else if (way == 1) { if (next) c.getTransportControls().skipToNext(); else c.getTransportControls().skipToPrevious(); }
+        else if (next) tw.next(); else tw.previous();
+        stationCheck = () -> {
+            boolean ok = !before.equals(tuned(c));
+            stationWays = c.getPackageName() + ", moyen " + way + (ok ? " : marche" : " : sans effet");
+            if (ok) prefs.edit().putInt("radio_way", way).apply();
+            else if (tried < 2) station(c, key, tried + 1);
+            showMedia();
+        };
+        ui.postDelayed(stationCheck, 1500);
+    }
+
+    private String tuned(MediaController c) {
+        MediaMetadata m = c.getMetadata();
+        return tw.band + " " + tw.freq + " " + (m == null ? "" : m.getString(MediaMetadata.METADATA_KEY_TITLE) + " " + m.getString(MediaMetadata.METADATA_KEY_ARTIST));
     }
 
     /** Chosen player has no session yet (closed): wake it with a play key, or open it. */
@@ -2903,8 +3126,11 @@ public class MainActivity extends Activity {
             MediaMetadata m = c.getMetadata();
             s.append("\n  ").append(c.getPackageName()).append(" (").append(p == null ? "–" : p.getState()).append(") ").append(m == null ? "" : m.getString(MediaMetadata.METADATA_KEY_TITLE));
             if (isPhone(c.getPackageName()) && m != null) s.append(" ").append(m.keySet());
+            Said t = said.get(c.getSessionToken());
+            if (t != null && !t.title.isEmpty()) s.append(", depuis ").append((SystemClock.elapsedRealtime() - t.at) / 1000).append(" s");
         }
-        s.append("\nAccès aux titres : ").append(listenerEnabled()).append("\nNotification ZLINK : ").append(MediaListener.zlink);
+        s.append("\nÉmission : ").append(tw.programme.now(SystemClock.elapsedRealtime())).append("  dit par l'appli radio : ").append(radioSays());
+        s.append("\nBoutons radio : ").append(stationWays).append("\nAccès aux titres : ").append(listenerEnabled()).append("\nNotification ZLINK : ").append(MediaListener.zlink);
         try { s.append("  version ").append(getPackageManager().getPackageInfo("com.zjinnova.zlink", 0).versionName); } catch (Exception ignored) { }
         return s.append("\nAffiché : ").append(cur == null ? "–" : cur.pkg).toString();
     }

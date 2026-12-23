@@ -285,7 +285,7 @@ public class SettingsActivity extends Activity {
         p.h24 = prefs.getBoolean("h24", true);
         p.vw = prefs.getBoolean("vw_icons", true);
         p.player = Math.min(2, prefs.getInt("mini_style", 0));
-        p.tiles = prefs.getInt("tile_style", LIKE_BAR);
+        p.tiles = prefs.getInt("tile_look", Ui.RAISED);
         p.title = prefs.getBoolean("car_title_on", true) ? prefs.getString("car_title", "Welcome Amine").trim() : "";
         return p;
     }
@@ -419,7 +419,7 @@ public class SettingsActivity extends Activity {
     /** The look the launcher was designed with. The day / night choice is left as it is. */
     private boolean original() {
         return prefs.getInt("accent", CYAN) == CYAN && prefs.getInt("bg", 0) == 0 && prefs.getInt("mini_style", 0) == 0
-                && prefs.getInt("tile_style", LIKE_BAR) == LIKE_BAR && prefs.getBoolean("vw_icons", true);
+                && prefs.getInt("tile_look", Ui.RAISED) == Ui.RAISED && prefs.getBoolean("vw_icons", true);
     }
 
     private void theme() {
@@ -453,7 +453,7 @@ public class SettingsActivity extends Activity {
         LinearLayout def = button(mine ? R.drawable.ms_check : R.drawable.ms_restart_alt, "Thème par défaut", false);
         if (mine) def.setBackground(box(card, 16, acc, 4));
         def.setOnClickListener(v -> {
-            prefs.edit().remove("accent").remove("bg").remove("mini_style").remove("tile_style").remove("vw_icons").putBoolean("dirty", true).apply();
+            prefs.edit().remove("accent").remove("bg").remove("mini_style").remove("tile_look").remove("vw_icons").putBoolean("dirty", true).apply();
             build();
         });
         left.addView(def, at(300, 58, 0, 10));
@@ -473,15 +473,17 @@ public class SettingsActivity extends Activity {
     }
 
     private void tiles() {
-        sub(page, "Style des tuiles Météo et Boussole", 14);
-        String[] names = {"Comme les barres", "Ligne en haut et en bas", "Contour fin", "Relief"};
+        sub(page, "Style des tuiles", 14);
+        String[] names = {"Comme les barres", "Deux lignes", "Contour fin", "Biseau", "Relief"};
+        int[] order = {Ui.RAISED, LIKE_BAR, TWO_LINES, OUTLINE, BEVEL};
         LinearLayout r = null;
-        for (int i = 0; i < 4; i++) {
-            final int n = i;
-            if (i % 2 == 0) page.addView(r = row(this), at(-1, -2, 0, i == 0 ? 12 : 14));
+        for (int i = 0; i < 6; i++) {
+            if (i % 3 == 0) page.addView(r = row(this), at(-1, -2, 0, i == 0 ? 12 : 14));
+            if (i == 5) { r.addView(new View(this), share(1, 14)); break; }
+            final int n = order[i];
             Preview p = preview(Preview.PAIR, light, ground());
-            p.tiles = i;
-            r.addView(pick(p, -2, names[i], 0, prefs.getInt("tile_style", LIKE_BAR) == i, () -> set(prefs.edit().putInt("tile_style", n))), share(-2, i % 2 * 18));
+            p.tiles = n;
+            r.addView(pick(p, -2, names[n], 0, prefs.getInt("tile_look", Ui.RAISED) == n, () -> set(prefs.edit().putInt("tile_look", n))), share(-2, i % 3 * 14 > 0 ? 14 : 0));
         }
     }
 

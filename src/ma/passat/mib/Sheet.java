@@ -35,6 +35,9 @@ final class Sheet {
         if (android.os.Build.VERSION.SDK_INT >= 30) lp.setFitInsetsTypes(0);   // screen coordinates, bar or no bar
     }
 
+    /** Only there to be seen: the finger reaches what lies under. */
+    Sheet untouchable() { lp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE; return this; }
+
     /** Same place on screen as the pages. */
     void place(Rect r) {
         if (added && at.equals(r)) return;
