@@ -43,6 +43,22 @@ public class HomeService extends AccessibilityService {
         return false;
     }
 
+    /** Place on screen of that app's window touching the top bar, null when Android does not tell. */
+    static android.graphics.Rect atTop(String pkg, int bar) {
+        HomeService s = me;
+        if (s == null) return null;
+        try {
+            for (android.view.accessibility.AccessibilityWindowInfo w : s.getWindows()) {
+                AccessibilityNodeInfo r = w.getRoot();
+                if (r == null || !pkg.contentEquals(String.valueOf(r.getPackageName()))) continue;
+                android.graphics.Rect at = new android.graphics.Rect();
+                w.getBoundsInScreen(at);
+                if (at.top < bar && at.height() < 3 * bar && !at.isEmpty()) return at;
+            }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
     static android.view.WindowManager windows() { return me.getSystemService(android.view.WindowManager.class); }
     private int swallowUp = -1;
 

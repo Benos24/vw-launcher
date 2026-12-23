@@ -143,6 +143,7 @@ public class MainActivity extends Activity {
             @Override public void onMedia() { if (tw.source != pickedSource || tw.phone != pickedPhone) refreshController(); showMedia(); }
             @Override public void onReverse(boolean on) { MainActivity.this.onReverse(on); }
             @Override public void onIgnition(boolean on) { MainActivity.this.onIgnition(on); }
+            @Override public void onVolume() { MainActivity.this.onVolume(); }
         });
         tw.open();
         deleteFile("map.jpg");   // picture of the tile kept by 2.8 to 3.1
@@ -319,8 +320,7 @@ public class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         if (i.getBooleanExtra("hide_nav", false)) return;   // we brought ourselves over the nav window
-        ui.removeCallbacks(panelWatch);   // Home closes the panel too: our bar at once
-        if (barSheet != null && !paused) barSheet.show(true);
+        barBack();   // Home closes the panel too: our bar at once
         dropDrawer(); // Home pressed: menu closed, the map goes back in its tile (onResume)
         nav.shown = false;
         navHeldUntil = 0;
@@ -527,7 +527,7 @@ public class MainActivity extends Activity {
         LinearLayout content = col(this);
         View top = topBar();
         boolean over = HomeService.running && navWindowOn() && Apps.slot(this, "nav") != null;
-        content.addView(over ? new View(this) : top, new LinearLayout.LayoutParams(-1, px(88)));   // taller: easier to hit while driving
+        content.addView(over ? new PullBar(this, true) : top, new LinearLayout.LayoutParams(-1, px(88)));   // taller: easier to hit while driving
         if (over) {
             barSheet = new Sheet(this, top, true);
             barSheet.place(new android.graphics.Rect(0, 0, getResources().getDisplayMetrics().widthPixels, px(88)));
@@ -633,7 +633,7 @@ public class MainActivity extends Activity {
     }
 
     private View topBar() {
-        FrameLayout bar = new PullBar(this);
+        FrameLayout bar = new PullBar(this, false);
         barLook(bar, Gravity.BOTTOM);
         LinearLayout all = row(this), r = row(this);   // r: clock, icons, date; the player lies over it and they swap during the swipe
         all.setPadding(px(28), 0, px(24), 0);
@@ -861,7 +861,7 @@ public class MainActivity extends Activity {
                 case MotionEvent.ACTION_DOWN:
                     downX = e.getX(); downY = e.getY(); swiped = false;
                     touching = true;
-                    if (barSheet != null) { ui.removeCallbacks(panelWatch); barSheet.show(true); }   // the pages get the finger: no panel is in front
+                    barBack();   // the pages get the finger: no panel is in front
                     if (tw.reversing) { tw.reversing = false; onReverse(false); }   // nor the camera: its end was missed
                     if (vt != null) vt.recycle();
                     vt = android.view.VelocityTracker.obtain();
@@ -1422,18 +1422,15 @@ public class MainActivity extends Activity {
 
     /** Music: same layout as the radio, with the cover on the left, the progress line and a pause button. */
     private View musicBox() {
-        LinearLayout r = row(this);
+        LinearLayout all = col(this), r = row(this);
+        for (LinearLayout l : new LinearLayout[]{all, r}) { l.setClipChildren(false); l.setClipToPadding(false); }   // the shadow of the cover spreads outside it
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setClipChildren(false);   // the shadow of the cover spreads outside it
-        r.setClipToPadding(false);
         mediaArt = new ImageView(this);
         mediaArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
         mediaArt.setBackground(box(CARD, 18, 0, 0));
         mediaArt.setClipToOutline(true);
         mediaArt.setElevation(px(16));
-        r.addView(mediaArt, lp(216, 216));
-        LinearLayout tx = col(this);
-        tx.setGravity(Gravity.CENTER_HORIZONTAL);
+        r.addView(mediaArt, lp(COVER, COVER));
         LinearLayout words = col(this);
         words.setGravity(Gravity.CENTER);
         mediaTitle = text(this, "Aucune lecture", 30, OVER, true);
@@ -1447,48 +1444,62 @@ public class MainActivity extends Activity {
         mediaArtist.setPadding(0, px(4), 0, 0);
         words.addView(mediaTitle, new LinearLayout.LayoutParams(-1, -2));
         words.addView(mediaArtist, new LinearLayout.LayoutParams(-1, -2));
-        tx.addView(words, new LinearLayout.LayoutParams(-1, 0, 1));
-        LinearLayout prog = col(this);
+        LinearLayout.LayoutParams xp = new LinearLayout.LayoutParams(0, -2, 1);
+        xp.leftMargin = px(RADIO_GAP);
+        r.addView(words, xp);
+        all.addView(r, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout prog = row(this);
         FrameLayout bar = new FrameLayout(this);
         View track = new View(this);
         track.setBackground(box(TRACK, 3, 0, 0));
-        bar.addView(track, new FrameLayout.LayoutParams(-1, px(6), Gravity.CENTER_VERTICAL));
+        bar.addView(track, new FrameLayout.LayoutParams(-1, px(8), Gravity.CENTER_VERTICAL));
         mediaFill = new View(this);
         mediaFill.setBackground(box(WHITE, 3, 0, 0));
-        bar.addView(mediaFill, new FrameLayout.LayoutParams(0, px(6), Gravity.CENTER_VERTICAL));
+        bar.addView(mediaFill, new FrameLayout.LayoutParams(0, px(8), Gravity.CENTER_VERTICAL));
         mediaKnob = new View(this);
         mediaKnob.setBackground(Ui.circle(WHITE, 0, 0));
-        bar.addView(mediaKnob, new FrameLayout.LayoutParams(px(14), px(14), Gravity.CENTER_VERTICAL));
+        bar.addView(mediaKnob, new FrameLayout.LayoutParams(px(18), px(18), Gravity.CENTER_VERTICAL));
+        bar.setOnTouchListener((v, e) -> {
+            if (e.getActionMasked() == MotionEvent.ACTION_UP) seek(e.getX() / Math.max(1, v.getWidth()));
+            return true;
+        });
         mediaBar = bar;
-        prog.addView(mediaBar, new LinearLayout.LayoutParams(-1, px(14)));
-        LinearLayout times = row(this);
-        mediaTime = text(this, "", 23, OVER, false);
-        mediaEnd = text(this, "", 23, OVER, false);
+        bar.addOnLayoutChangeListener((v, l, t, rr, b, ol, ot, or, ob) -> { if (rr - l != or - ol) v.post(this::updateProgress); });   // its length is only known now
+        mediaTime = text(this, "", 21, OVER, false);
+        mediaEnd = text(this, "", 21, OVER, false);
         mediaTime.setTypeface(montserrat(700));
         mediaEnd.setTypeface(montserrat(700));
-        times.addView(mediaTime);
-        times.addView(new View(this), weight(1));
-        times.addView(mediaEnd);
-        prog.addView(times, new LinearLayout.LayoutParams(-1, -2));
-        prog.setVisibility(View.GONE);   // unknown length: the texts take its place
-        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-1, -2);
-        gp.bottomMargin = px(6);
-        tx.addView(prog, gp);
+        for (TextView v : new TextView[]{mediaTime, mediaEnd}) { v.setMinWidth(px(58)); v.setGravity(Gravity.CENTER); }
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0, -1, 1);
+        bp.leftMargin = bp.rightMargin = px(10);
+        prog.addView(mediaTime);
+        prog.addView(mediaBar, bp);
+        prog.addView(mediaEnd);
+        prog.setVisibility(View.GONE);   // unknown length: the rest takes its place
+        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-1, px(36));   // higher than the line: easy to hit
+        gp.topMargin = px(6);
+        all.addView(prog, gp);
         LinearLayout ctl = row(this);
         ctl.setGravity(Gravity.CENTER);
-        View prev = roundButton(this, R.drawable.ms_skip_previous_f, OVER, ROUND, 0, 50, "Précédent");
+        View prev = roundButton(this, R.drawable.ms_skip_previous_f, OVER, ROUND, 0, 62, "Précédent");
         prev.setOnClickListener(v -> media(KeyEvent.KEYCODE_MEDIA_PREVIOUS));
-        FrameLayout play = roundButton(this, R.drawable.ms_play_arrow_f, 0xFF06242D, WHITE, 0, 64, "Lecture / pause");
+        FrameLayout play = roundButton(this, R.drawable.ms_play_arrow_f, 0xFF06242D, WHITE, 0, 72, "Lecture / pause");
         playIcon = (ImageView) play.getChildAt(0);
         play.setOnClickListener(v -> media(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
-        View next = roundButton(this, R.drawable.ms_skip_next_f, OVER, ROUND, 0, 50, "Suivant");
+        View next = roundButton(this, R.drawable.ms_skip_next_f, OVER, ROUND, 0, 62, "Suivant");
         next.setOnClickListener(v -> media(KeyEvent.KEYCODE_MEDIA_NEXT));
-        ctl.addView(prev); ctl.addView(gap(this, 10)); ctl.addView(play); ctl.addView(gap(this, 10)); ctl.addView(next);   // 184 in all: must stay within RADIO_TEXT
-        tx.addView(ctl);
-        LinearLayout.LayoutParams xp = new LinearLayout.LayoutParams(0, -1, 1);
-        xp.leftMargin = px(RADIO_GAP);
-        r.addView(tx, xp);
-        return r;
+        ctl.addView(prev); ctl.addView(gap(this, 34)); ctl.addView(play); ctl.addView(gap(this, 34)); ctl.addView(next);
+        LinearLayout.LayoutParams kp = new LinearLayout.LayoutParams(-1, -2);
+        kp.topMargin = px(4);
+        all.addView(ctl, kp);
+        return all;
+    }
+
+    /** Finger on the progress line. Only players that accept it: neither the unit's own apps nor CarPlay do. */
+    private void seek(float part) {
+        PlaybackState s = controller == null ? null : controller.getPlaybackState();
+        if (cur == null || cur.dur <= 0 || s == null || !controller.getPackageName().equals(cur.pkg) || (s.getActions() & PlaybackState.ACTION_SEEK_TO) == 0) return;
+        controller.getTransportControls().seekTo((long) (cur.dur * Math.max(0, Math.min(1, part))));
     }
 
     /** Radio: the logo as high as the tile on the left; name, frequency and station buttons centred in the space on its right. */
@@ -1534,6 +1545,7 @@ public class MainActivity extends Activity {
     }
 
     private static final int TILE_LEFT = 20, TILE_RIGHT = 12, RADIO_GAP = 16, RADIO_TEXT = 452 - TILE_LEFT - TILE_RIGHT - 216 - RADIO_GAP;   // width left for the name
+    private static final int COVER = 136, MUSIC_TEXT = 452 - TILE_LEFT - TILE_RIGHT - COVER - RADIO_GAP;
 
     private void showRadio() {
         boolean on = radio();
@@ -2011,37 +2023,96 @@ public class MainActivity extends Activity {
 
     private void topFollowsPages() { topAt(1 - homePages[1].getTranslationX() / Math.max(1, homePager.getWidth())); }
 
-    /** Our bar lies over the unit's one: a finger going down on it opens the unit's panel, as it does on the system bar. */
+    /**
+     * Our bar lies over the unit's one (close all, back, home). First finger going down: ours steps aside for a few seconds.
+     * Second one: the unit's bar opens its own panel, or the empty strip under ours does it (behind).
+     */
     private class PullBar extends FrameLayout {
         private float downX, downY;
         private boolean pulled;
-        PullBar(Context c) { super(c); }
+        private final boolean behind;
+        PullBar(Context c, boolean behind) { super(c); this.behind = behind; }
+        private boolean pull() {
+            long now = SystemClock.elapsedRealtime();
+            if (behind) return HomeService.openPanel();
+            if (barSheet == null) {   // plain full screen: Android shows its bar by itself at the first pull from the edge
+                boolean second = now - pulledAt < 5000;
+                pulledAt = now;
+                return second && HomeService.openPanel();
+            }
+            pulling = true;
+            panelSeen = false;
+            pulledAt = now;
+            pullUntil = now + 5000;
+            barSheet.standBy();
+            ui.removeCallbacks(panelWatch);
+            ui.postDelayed(panelWatch, 300);
+            return true;
+        }
         @Override public boolean dispatchTouchEvent(MotionEvent e) {
             int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_OUTSIDE) {   // the unit's bar or panel is being used: a little longer, 20 s at most
+                if (pulling) pullUntil = Math.min(pulledAt + 20_000, SystemClock.elapsedRealtime() + 5000);
+                return false;
+            }
             if (a == MotionEvent.ACTION_DOWN) { downX = e.getRawX(); downY = e.getRawY(); pulled = false; }
             float dy = e.getRawY() - downY;
-            if (!pulled && a != MotionEvent.ACTION_DOWN && dy > px(30) && dy > Math.abs(e.getRawX() - downX) && HomeService.openPanel()) {
+            if (!pulled && a != MotionEvent.ACTION_DOWN && dy > px(30) && dy > Math.abs(e.getRawX() - downX) && pull()) {
                 pulled = true;
                 MotionEvent cancel = MotionEvent.obtain(e);
                 cancel.setAction(MotionEvent.ACTION_CANCEL);
                 super.dispatchTouchEvent(cancel);
                 cancel.recycle();
-                if (barSheet != null) { barSheet.show(false); panelSince = SystemClock.elapsedRealtime(); panelSeen = false; ui.postDelayed(panelWatch, 300); }
             }
             return pulled || super.dispatchTouchEvent(e) || a == MotionEvent.ACTION_DOWN;
         }
     }
 
-    private long panelSince;
-    private boolean panelSeen;
+    private long pulledAt = -10_000, pullUntil, volumeUntil;
+    private boolean pulling, panelSeen;
 
-    /** Our bar would cover the top of the panel: it comes back once the panel is closed (or after 10 s if the unit does not report it). */
+    /** Our bar again, unless the volume panel is there. */
+    private void barBack() {
+        ui.removeCallbacks(panelWatch);
+        pulling = false;
+        if (barSheet != null && !paused && volumeUntil == 0) barSheet.show(true);
+    }
+
+    /** The unit shows its volume panel, always under our windows: the bar steps aside, the car page and the menu let it through. */
+    private void onVolume() {
+        ui.removeCallbacks(volumeOver);
+        volumeUntil = SystemClock.elapsedRealtime() + 2550;
+        ui.postDelayed(volumeOver, 2550);
+        if (barSheet == null || paused) return;
+        barSheet.standBy();
+        // size read in com.tw.service: 700 x 103 dp under the unit's bar; the true place as soon as Android tells it
+        float dp = getResources().getDisplayMetrics().density;
+        int w = getResources().getDisplayMetrics().widthPixels, id = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        int top = id == 0 ? 0 : getResources().getDimensionPixelSize(id), half = (int) (350 * dp);
+        volumeHole(new android.graphics.Rect(w / 2 - half, top, w / 2 + half, top + (int) (103 * dp)));
+        ui.postDelayed(() -> {
+            android.graphics.Rect r = volumeUntil == 0 ? null : HomeService.atTop("com.tw.service", px(88));
+            if (r != null) volumeHole(r);
+        }, 150);
+    }
+
+    private void volumeHole(android.graphics.Rect r) {
+        if (carSheet != null) { carSheet.hole(r); drawerSheet.hole(r); }
+    }
+
+    private final Runnable volumeOver = () -> {
+        volumeUntil = 0;
+        volumeHole(null);
+        if (!pulling) barBack();
+    };
+
+    /** Our bar would cover the top of the panel: it comes back once the panel is closed, or a few seconds after the last touch. */
     private final Runnable panelWatch = new Runnable() {
         @Override public void run() {
             boolean open = HomeService.panelOpen();
             panelSeen |= open;
-            if (open || !panelSeen && SystemClock.elapsedRealtime() - panelSince < 10_000) { ui.postDelayed(this, 250); return; }
-            if (barSheet != null && !paused) barSheet.show(true);
+            if (open || !panelSeen && SystemClock.elapsedRealtime() < pullUntil) { ui.postDelayed(this, 250); return; }
+            barBack();
         }
     };
 
@@ -2278,7 +2349,7 @@ public class MainActivity extends Activity {
             if (n != null && cur != null && n.pkg.equals(cur.pkg)) {
                 if (n.playing != cur.playing || wantUntil > 0 && SystemClock.elapsedRealtime() > wantUntil) { if (SystemClock.elapsedRealtime() > wantUntil) wantUntil = 0; showMedia(); } else { cur.pos = n.pos; cur.dur = n.dur; cur.at = n.at; }
             }
-            if (cur != null && cur.unnamed && cur.playing != audio.isMusicActive()) showMedia();
+            if (cur != null && (cur.unnamed && cur.playing != audio.isMusicActive() || cur.lent && !tw.btFresh())) showMedia();
             updateProgress();
             android.graphics.Rect tile = nav.shown ? navRect() : null;
             if (tile != null && !navHeld() && !touching && !tile.equals(navPlaced)) { nav.shown = false; showNav(true); }
@@ -2299,7 +2370,7 @@ public class MainActivity extends Activity {
         ViewGroup.LayoutParams lp = mediaFill.getLayoutParams();
         lp.width = (int) (w * (pos / (double) dur));
         mediaFill.setLayoutParams(lp);
-        mediaKnob.setTranslationX(Math.max(0, Math.min(w - px(14), lp.width - px(7))));
+        mediaKnob.setTranslationX(Math.max(0, Math.min(w - px(18), lp.width - px(9))));
         mediaTime.setText(mmss(pos));
         mediaEnd.setText(mmss(dur));
     }
@@ -2445,7 +2516,29 @@ public class MainActivity extends Activity {
         n.title = "CarPlay";
         n.playing = audio.isMusicActive();
         n.unnamed = true;
+        borrow(n);
         return n;
+    }
+
+    /** ZLINK gives no title: the phone may still say it over Bluetooth. Only what is being said right now, never an old title. */
+    private void borrow(Tw.Now n) {
+        for (MediaController c : watched) {
+            if (!isPhone(c.getPackageName()) && !c.getPackageName().equals("com.android.bluetooth") || !plays(c)) continue;
+            describe(n, c.getPlaybackState(), c.getMetadata());
+            if (!"CarPlay".equals(n.title)) return;
+        }
+        if (tw.btFresh()) tw.lend(n);
+    }
+
+    private static final String ANDROID_BT = "com.android.bluetooth";
+
+    /** The unit's Bluetooth app has no cover; Android's own session sometimes has it, for the same song. */
+    private Bitmap btCover(String title) {
+        for (MediaController c : watched) {
+            MediaMetadata m = c.getPackageName().equals(ANDROID_BT) ? c.getMetadata() : null;
+            if (m != null && title != null && title.equals(m.getString(MediaMetadata.METADATA_KEY_TITLE))) return art(m);
+        }
+        return null;
     }
 
     /** Package of the app chosen for the music tile (long press on the tile). */
@@ -2520,7 +2613,7 @@ public class MainActivity extends Activity {
         } else {   // no cover (radio, some Bluetooth phones): the source's own glyph and colour
             mediaArt.setImageResource((Integer) look[2]);
             mediaArt.setColorFilter((Integer) look[1]);
-            mediaArt.setPadding(px(46), px(46), px(46), px(46));
+            mediaArt.setPadding(px(30), px(30), px(30), px(30));
         }
         boolean playing = cur != null && cur.playing;
         playIcon.setImageResource(playing ? R.drawable.ms_pause_f : R.drawable.ms_play_arrow_f);
@@ -2535,7 +2628,7 @@ public class MainActivity extends Activity {
         v.setMaxLines(lines);   // too long even at the smallest size: cut, never smaller
         v.setText(s);
         android.text.TextPaint p = new android.text.TextPaint(v.getPaint());
-        int w = px(RADIO_TEXT);
+        int w = px(v == radioFreq ? RADIO_TEXT : MUSIC_TEXT);
         for (int size = max; ; size--) {
             p.setTextSize(px(size));
             boolean fits = android.text.StaticLayout.Builder.obtain(s, 0, s.length(), p, w).build().getLineCount() <= (size > 22 ? Math.min(2, lines) : lines);
@@ -2554,6 +2647,7 @@ public class MainActivity extends Activity {
                 && !controller.getPackageName().equals("com.android.bluetooth");   // same sound as the stock Bluetooth source
         if (n != null && (n.playing || !appPlays)) {
             if (n.pkg.equals(Tw.PKG_MUSIC)) n.art = fileCover();
+            else if (n.pkg.equals(Tw.PKG_BT)) n.art = btCover(n.title);
             return n;
         }
         if (!appPlays && tw.phone && (controller == null || !isPhone(controller.getPackageName()))) {
@@ -2561,22 +2655,31 @@ public class MainActivity extends Activity {
             if (p != null) return p;
         }
         if (controller == null) return null;
-        MediaMetadata m = controller.getMetadata();
         n = new Tw.Now();
         n.pkg = controller.getPackageName();
         n.playing = s != null && s.getState() == PlaybackState.STATE_PLAYING;
-        if (s != null) { n.pos = s.getPosition(); n.at = s.getLastPositionUpdateTime(); n.speed = s.getPlaybackSpeed(); }
         if (isPhone(n.pkg)) n.title = "CarPlay";   // until it gives a title
-        if (m == null) return n;
+        describe(n, s, controller.getMetadata());
+        if ("CarPlay".equals(n.title)) borrow(n);
+        return n;
+    }
+
+    private void describe(Tw.Now n, PlaybackState s, MediaMetadata m) {
+        if (s != null) { n.pos = s.getPosition(); n.at = s.getLastPositionUpdateTime(); n.speed = s.getPlaybackSpeed(); }
+        if (m == null) return;
         String name = m.getString(MediaMetadata.METADATA_KEY_TITLE);
         if (name != null && !name.trim().isEmpty()) n.title = name;
         n.artist = m.getString(MediaMetadata.METADATA_KEY_ARTIST);
         n.dur = s == null ? 0 : m.getLong(MediaMetadata.METADATA_KEY_DURATION);
-        n.art = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
-        if (n.art == null) n.art = m.getBitmap(MediaMetadata.METADATA_KEY_ART);
-        if (n.art == null) n.art = m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
-        if (n.art == null) n.art = artFromUri(m);
-        return n;
+        n.art = art(m);
+    }
+
+    private Bitmap art(MediaMetadata m) {
+        for (String k : new String[]{MediaMetadata.METADATA_KEY_ALBUM_ART, MediaMetadata.METADATA_KEY_ART, MediaMetadata.METADATA_KEY_DISPLAY_ICON}) {
+            Bitmap b = m.getBitmap(k);
+            if (b != null) return b;
+        }
+        return artFromUri(m);
     }
 
     /** Some players only give a content:// link to the cover. */
@@ -2795,7 +2898,10 @@ public class MainActivity extends Activity {
             PlaybackState p = c.getPlaybackState();
             MediaMetadata m = c.getMetadata();
             s.append("\n  ").append(c.getPackageName()).append(" (").append(p == null ? "–" : p.getState()).append(") ").append(m == null ? "" : m.getString(MediaMetadata.METADATA_KEY_TITLE));
+            if (isPhone(c.getPackageName()) && m != null) s.append(" ").append(m.keySet());
         }
+        s.append("\nAccès aux titres : ").append(listenerEnabled()).append("  notification ZLINK : ").append(MediaListener.zlink);
+        try { s.append("  version ").append(getPackageManager().getPackageInfo("com.zjinnova.zlink", 0).versionName); } catch (Exception ignored) { }
         return s.append("\nAffiché : ").append(cur == null ? "–" : cur.pkg).toString();
     }
 

@@ -28,7 +28,8 @@ final class Sheet {
         view.setVisibility(View.GONE);
         lp = new WindowManager.LayoutParams(1, 1, overBar ? WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY : WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED, PixelFormat.TRANSLUCENT);
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+                        | (overBar ? WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH : 0), PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.LEFT;
         lp.setTitle("VW Launcher");
         if (android.os.Build.VERSION.SDK_INT >= 30) lp.setFitInsetsTypes(0);   // screen coordinates, bar or no bar
@@ -65,6 +66,21 @@ final class Sheet {
 
     /** Drawn and ready, but beside the screen: showing it later only moves a window, instead of creating and drawing one in mid-swipe. */
     void standBy() { park(true); visible(true); }
+
+    /** Lets a window of the unit that lies under this one show through (its volume panel), null = whole again. Screen coordinates. */
+    void hole(Rect r) {
+        if (r == null) { view.setForeground(null); return; }
+        Rect in = new Rect(r);
+        in.offset(-at.left, -at.top);
+        android.graphics.Paint clear = new android.graphics.Paint();
+        clear.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR));
+        view.setForeground(new android.graphics.drawable.Drawable() {
+            @Override public void draw(android.graphics.Canvas c) { c.drawRect(in, clear); }
+            @Override public void setAlpha(int a) { }
+            @Override public void setColorFilter(android.graphics.ColorFilter f) { }
+            @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+        });
+    }
 
     void remove() {
         if (!added) return;

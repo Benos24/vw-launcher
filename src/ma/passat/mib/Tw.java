@@ -28,7 +28,7 @@ import java.util.concurrent.Executors;
  *    asked for current values (code, 255), and once told to give the sound back to the radio (keepPlaying).
  */
 final class Tw implements ServiceConnection {
-    interface Listener { void onCar(); void onMedia(); void onReverse(boolean on); void onIgnition(boolean on); }
+    interface Listener { void onCar(); void onMedia(); void onReverse(boolean on); void onIgnition(boolean on); void onVolume(); }
 
     /** What is playing, whatever the source. */
     static final class Now {
@@ -41,6 +41,7 @@ final class Tw implements ServiceConnection {
         float speed = 1;
         boolean playing;
         boolean unnamed;     // CarPlay heard, but it gives neither title nor buttons
+        boolean lent;        // CarPlay with the title the Bluetooth app is giving at this very moment
         long position() {
             long p = playing ? pos + (long) ((SystemClock.elapsedRealtime() - at) * speed) : pos;
             return Math.max(0, Math.min(dur, p));
@@ -79,7 +80,16 @@ final class Tw implements ServiceConnection {
     private long musicPos, musicDur, musicAt;
     String btTitle, btArtist;
     boolean btPlaying;
-    private long btPos, btDur, btAt;
+    private long btPos, btDur, btAt, id3At = -60_000;
+
+    private long linkAt;   // CarPlay on: what Bluetooth said before is worth nothing
+
+    /** Title said by the Bluetooth app since CarPlay is on, until the end of that song at most: later, the phone may be on another one. */
+    boolean btFresh() {
+        return btTitle != null && !btTitle.trim().isEmpty() && id3At > linkAt && SystemClock.elapsedRealtime() - id3At < Math.max(5000, btDur - btPos + 3000);
+    }
+
+    void lend(Now n) { n.title = btTitle; n.artist = btArtist; n.dur = btDur; n.pos = btPos; n.at = btAt; n.lent = true; }
 
     Tw(Context c, Listener l) { this.c = c; this.l = l; }
 
@@ -306,18 +316,20 @@ final class Tw implements ServiceConnection {
                 boolean changed = !java.util.Objects.equals(t, btTitle) || !java.util.Objects.equals(a, btArtist);
                 btTitle = t;
                 btArtist = a;
+                changed |= phone && !btFresh();
                 btPos = i.getIntExtra("musicProgress", 0);
                 btDur = i.getIntExtra("musicDuration", 0);
-                btAt = now;
+                btAt = id3At = now;
                 if (changed) l.onMedia();
                 break;
             case "com.zjinnova.zlink.action.OUT_DARK_START": lights = 1; l.onCar(); break;
             case "com.zjinnova.zlink.action.OUT_DARK_STOP": lights = 0; l.onCar(); break;
             case ZLINK:
+                hear(i.getExtras());
                 String st = i.getStringExtra("status");
                 if (st == null) break;   // an order for ZLINK, not news from it
                 zlink = st + " " + i.getStringExtra("phoneMode");
-                if (st.equals("CONNECTED")) phone = true; else if (st.equals("DISCONNECT")) phone = false; else break;
+                if (st.equals("CONNECTED")) { if (!phone) linkAt = now; phone = true; } else if (st.equals("DISCONNECT")) phone = false; else break;
                 l.onMedia();
                 break;
             case ACC_OFF: outside = Float.NaN; l.onCar(); l.onIgnition(false); break;
@@ -327,6 +339,15 @@ final class Tw implements ServiceConnection {
                 l.onIgnition(true);
                 break;
         }
+    }
+
+    private final java.util.LinkedHashSet<String> heard = new java.util.LinkedHashSet<>();   // what ZLINK says, for the diagnostic: it is documented nowhere
+
+    private void hear(Bundle b) {
+        StringBuilder s = new StringBuilder();
+        try { for (String k : b.keySet()) { String v = String.valueOf(b.get(k)); s.append(k).append('=').append(v.length() > 60 ? v.substring(0, 60) : v).append("  "); } }
+        catch (Exception e) { return; }
+        if (heard.size() < 12) heard.add(s.toString());
     }
 
     private boolean musicPlaying() { return musicAt > 0 && SystemClock.elapsedRealtime() - musicAt < 2600; }
@@ -365,13 +386,27 @@ final class Tw implements ServiceConnection {
     /** Memory erased in the diagnostic. */
     void retry() { utilTries = 0; openUtil(); }
 
+    private long volumeAsked, volumeUntil;
+
+    /**
+     * The unit draws its volume panel for 2.5 s at this message, unless the top bit of the second number is set: then it only
+     * refreshes a panel already there. Read in com.tw.service.
+     */
+    private void volumePanel(int max) {
+        long now = SystemClock.elapsedRealtime();
+        if (now - volumeAsked < 1000 || max < 0 && now > volumeUntil) return;
+        volumeUntil = now + 2500;
+        l.onVolume();
+    }
+
     private void ask(int code) {
         if (util == null) return;
+        if (code == U_MUTE) volumeAsked = SystemClock.elapsedRealtime();
         try { util.getClass().getMethod("write", int.class, int.class).invoke(util, code, 255); } catch (Throwable ignored) { }
     }
 
     void onUtil(int what, int a1, int a2, Object o) {
-        if (what == U_MUTE) { muted = a1 < 0; l.onCar(); l.onMedia(); }   // top bit = mute
+        if (what == U_MUTE) { muted = a1 < 0; volumePanel(a2); l.onCar(); l.onMedia(); }   // top bit = mute
         else if (what == U_LIGHTS) { lights = a1 == 1 ? 1 : 0; l.onCar(); }
         else if (what == U_SOURCE) setSource(a1 & 255);
         else if (what == U_RADIO && a1 == 1) { band = a2; l.onMedia(); }
@@ -490,7 +525,7 @@ final class Tw implements ServiceConnection {
                 + "\nRadio : " + frequency(band, freq) + "  " + station
                 + "\nMusique : " + title + "  " + musicPos / 1000 + "/" + musicDur / 1000 + " s"
                 + "\nBluetooth : " + btTitle + "  lecture : " + btPlaying
-                + "\nTempérature de la voiture : " + (Float.isNaN(outside()) ? "rien reçu" : outside + " °C") + zlink + "  relié : " + phone
+                + "\nTempérature de la voiture : " + (Float.isNaN(outside()) ? "rien reçu" : outside + " °C") + "\nCarPlay : " + zlink + "  relié : " + phone + "\n  messages : " + heard
                 + "\nSon gardé au retour : " + kept + "\nPhares : " + lights + "  marche arrière : " + reversing;
     }
 }

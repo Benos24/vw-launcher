@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.tw.service">
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="25" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <application android:label="Faux service">
+        <receiver android:name=".R1" android:exported="true"><intent-filter>
+            <action android:name="com.android.launcher.intent.action.DAY_NIGHT_CHANGED" /><action android:name="fausse.radio" />
+        </intent-filter></receiver>
+    </application>
+</manifest>
