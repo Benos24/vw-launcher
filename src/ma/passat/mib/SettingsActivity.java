@@ -44,14 +44,15 @@ public class SettingsActivity extends Activity {
     private LinearLayout page;
     private View chooser;           // list of apps lying over the page
     private int section, look, apps;   // page shown, tab of Affichage, tab of Applis
-    private boolean light;
+    private Car car;               // while the car data page (in Système) is shown
+    private boolean carPage, light;
     private int bg, rail, ink, soft, card, edge, track, ok, warn, acc, onAcc;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = Apps.prefs(this);
         Ui.init(this);
-        if (b != null) { section = b.getInt("section"); look = b.getInt("look"); apps = b.getInt("apps"); }
+        if (b != null) { section = b.getInt("section"); look = b.getInt("look"); apps = b.getInt("apps"); carPage = b.getBoolean("car"); }
     }
 
     @Override protected void onSaveInstanceState(Bundle b) {
@@ -59,13 +60,20 @@ public class SettingsActivity extends Activity {
         b.putInt("section", section);
         b.putInt("look", look);
         b.putInt("apps", apps);
+        b.putBoolean("car", carPage);
     }
 
     @Override protected void onResume() { super.onResume(); build(); }
 
+    @Override protected void onPause() { super.onPause(); closeCar(); }
+
     @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) fullScreen(); }
 
-    @Override public void onBackPressed() { if (chooser != null) closeChooser(); else super.onBackPressed(); }
+    @Override public void onBackPressed() { 
+        if (chooser != null) closeChooser();
+        else if (carPage) { carPage = false; build(); }
+        else super.onBackPressed();
+    }
 
     /** No closing animation: the picture of this screen once stayed over the home screen, under its bar, while the map was coming back. */
     @Override public void finish() { super.finish(); overridePendingTransition(0, 0); }
@@ -113,7 +121,7 @@ public class SettingsActivity extends Activity {
             final int s = i;
             FrameLayout f = new FrameLayout(this);
             LinearLayout it = railRow(PAGE_ICONS[i], PAGES[i], i == section);
-            it.setOnClickListener(v -> { section = s; build(); arrive(); });
+            it.setOnClickListener(v -> { section = s; carPage = false; build(); arrive(); });
             f.addView(it, new FrameLayout.LayoutParams(-1, -1));
             if (i == 4 && todo) {
                 View dot = new View(this);
@@ -160,13 +168,14 @@ public class SettingsActivity extends Activity {
     /** The page alone, after a choice. */
     private void refresh() {
         page.removeAllViews();
+        closeCar();
         switch (section) {
             case 0: display(); break;
             case 1: home(); break;
             case 2: navigation(); break;
             case 3: applications(); break;
             case 4: permissions(); break;
-            default: system();
+            default: if (carPage) carData(); else system();
         }
     }
 
@@ -886,11 +895,12 @@ public class SettingsActivity extends Activity {
                 line(R.drawable.ms_power_settings_new, "Ouvrir au démarrage", "Dès l'allumage", knob(prefs.getBoolean("boot_start", true)), () -> flip("boot_start")));
         two(line(R.drawable.ms_settings_f, "Réglages Android", "Ceux de l'écran", more(), () -> open(new Intent(Settings.ACTION_SETTINGS))),
                 line(R.drawable.ms_home_f, "Autre launcher", "Revenir à celui d'origine", more(), () -> { if (!open(new Intent(Settings.ACTION_HOME_SETTINGS))) open(new Intent(Settings.ACTION_SETTINGS)); }));
-        two(line(R.drawable.ms_car_repair_f, "Diagnostic", "À prendre en photo", more(), this::report),
-                line(R.drawable.ms_restart_alt, "Tout remettre à zéro", "Demande confirmation", more(), () -> new Dlg(this).setTitle("Tout remettre à zéro ?")
+        two(line(R.drawable.ms_speed_f, "Infos voiture", "Page d'essai, en direct", more(), () -> { carPage = true; refresh(); arrive(); }),
+                line(R.drawable.ms_car_repair_f, "Diagnostic", "À prendre en photo", more(), this::report));
+        two(line(R.drawable.ms_restart_alt, "Tout remettre à zéro", "Demande confirmation", more(), () -> new Dlg(this).setTitle("Tout remettre à zéro ?")
                         .setMessage("Raccourcis, applis choisies, adresses, couleurs et noms seront effacés.")
                         .setPositiveButton("Remettre à zéro", (d, w) -> { prefs.edit().clear().putBoolean("dirty", true).apply(); Apps.invalidate(); build(); })
-                        .setNegativeButton("Annuler", null).show()));
+                        .setNegativeButton("Annuler", null).show()), new View(this));
     }
 
     private void two(View a, View b) {
@@ -898,6 +908,59 @@ public class SettingsActivity extends Activity {
         r.addView(a, share(100, 0));
         r.addView(b, share(100, 16));
         page.addView(r, at(-1, -2, 0, 16));
+    }
+
+    private void closeCar() { if (car != null) car.close(); car = null; }
+
+    /** Trial page: everything the car's service can give, as it comes, on one screen to photograph. */
+    private void carData() {
+        Car mine = car = new Car(this);
+        LinearLayout r = row(this);
+        TextView state = say("", 22, 800, ink);
+        r.addView(state);
+        View out = button(R.drawable.ms_arrow_back, "Système", false);
+        out.setOnClickListener(v -> { carPage = false; refresh(); });
+        r.addView(out, at(-2, 54, 20, 0));
+        head("Infos voiture", r);
+        page.addView(say(mine.programs(), 17, 700, ink), at(-1, -2, 0, 2));
+        LinearLayout all = row(this);
+        all.setGravity(Gravity.TOP);
+        int n = mine.infos.length, rows = (n + 3) / 4;
+        TextView[] values = new TextView[n];
+        LinearLayout column = null;
+        for (int i = 0; i < n; i++) {
+            if (i % rows == 0) { column = col(this); all.addView(column, share(-2, i == 0 ? 0 : 10)); }
+            LinearLayout cell = row(this);
+            cell.setBackground(box(card, 10, edge, 1));
+            cell.setPadding(px(10), 0, px(10), 0);
+            cell.addView(say(mine.infos[i].name, 17, 600, ink));
+            values[i] = say("–", 18, 800, ink);
+            values[i].setGravity(Gravity.RIGHT);
+            cell.addView(values[i], new LinearLayout.LayoutParams(0, -2, 1));
+            column.addView(cell, at(-1, 42, 0, i % rows == 0 ? 0 : 5));
+        }
+        page.addView(all, at(-1, -2, 0, 8));
+        LinearLayout key = row(this);
+        key.addView(say("Vert : envoyé par la voiture", 17, 700, ok));
+        key.addView(say("Orange : lu, à vérifier", 17, 700, warn), at(-2, -2, 30, 0));
+        page.addView(key, at(-1, -2, 0, 7));
+        mine.open();
+        page.post(new Runnable() {
+            @Override public void run() {
+                if (car != mine) return;
+                int got = 0;
+                for (int i = 0; i < n; i++) {
+                    Car.Info x = mine.infos[i];
+                    String s = x.sent != null ? x.sent : x.read;
+                    if (s != null) got++;
+                    values[i].setText(s == null ? "–" : s);
+                    values[i].setTextColor(s == null ? ink : x.sent != null ? ok : warn);
+                }
+                state.setText(mine.connected() ? "Connecté, " + got + " sur " + n : mine.state());
+                state.setTextColor(mine.connected() ? ok : warn);
+                page.postDelayed(this, 250);
+            }
+        });
     }
 
     private void report() {

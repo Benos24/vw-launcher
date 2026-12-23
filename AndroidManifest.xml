@@ -22,6 +22,9 @@
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
+    <!-- the unit's car data service (Car.java), read only -->
+    <uses-permission android:name="com.tw.carinfoservice.permission.USE_AIDL" />
+
     <application
         android:label="VW Launcher"
         android:icon="@drawable/ic_launcher"
