@@ -39,9 +39,9 @@ final class Ui {
             0xFF2ED0EE, 0xFFFF8A1E, 0xFF5BC8E8, GREY, 0xFF5BC8E8, WHITE, GREY, 0xFF1B1B1D, 0xFF6A6D72, 0x009DB6C4, 0x33FFFFFF, 0xFF23262B,
             0xFF2A2D33, 0xFF0F3547, 0xFF050C11, 0xFF3C9DC6, 0xFF0A3244, 0xFFC9D6DC, 0xFF5F8494};
     static final int DARK = 0xFF0C1A23;
-    private static final int[] DAY = {0, DARK, DARK, 0xFF5B7482, 0xFF1F3542, 0xFF972F00, 0xFF004A80, 0xFFFFB000, 0xFFF26A00, 0xFFC80F28, 0xFF6D8593,
+    private static final int[] DAY = {0, DARK, DARK, 0xFF4D6675, 0xFF1F3542, 0xFF972F00, 0xFF004A80, 0xFFFFB000, 0xFFF26A00, 0xFFC80F28, 0xFF6D8593,
             DARK, DARK, DARK, 0x8CFFFFFF, 0x400C1A23, 0xFFEAF1F5,
-            0xFF00577A, 0xFF972F00, 0xFF004A80, 0xFF4A5A64, 0xFF00699E, 0xFF2F6F96, DARK, 0xFFD3DFE6, 0xFF8FA9B8, 0xFF9DB6C4, 0x2600364D, 0xFFB4C6D1,
+            0xFF0074B8, 0xFF972F00, 0xFF004A80, 0xFF4A5A64, 0xFF00699E, 0xFF2F6F96, DARK, 0xFFD3DFE6, 0xFF8FA9B8, 0xFF9DB6C4, 0x2600364D, 0xFFB4C6D1,
             0xFF1F3542, 0xFFF6FAFC, 0xFFC9DCE7, 0xFF8FB4C6, 0xFF1F5F7C, 0xFF486371, 0xFF93A9B5};
 
     static boolean day;     // mode chosen
@@ -80,7 +80,19 @@ final class Ui {
 
     static int dayAccent() { return DAY[ACCENT]; }
     /** Shade of the chosen colour that can be read on the pale bars of the day mode. */
-    static int deep(int accent) { return accent == 0xFF2ED0EE ? 0xFF00577A : darker(accent, .5f); }
+    static int deep(int accent) {
+        switch (accent) {   // the choices of the settings, one by one: only darkened, they looked faded
+            case 0xFF2ED0EE: return 0xFF0074B8;
+            case 0xFF3E7BFF: return 0xFF0A50E0;
+            case 0xFF19C2B0: return 0xFF007F73;
+            case 0xFF3DDC84: return 0xFF008A36;
+            case 0xFFFF8A1E: return 0xFFC85000;
+            case 0xFFFF3048: return 0xFFD60029;
+            case 0xFFB07CFF: return 0xFF7A1FE0;
+            case 0xFFE8E8EA: return 0xFF33444F;
+            default: return darker(accent, .5f);
+        }
+    }
 
     private static final java.util.Map<Integer, Typeface> FACES = new java.util.HashMap<>();
 
@@ -145,11 +157,15 @@ final class Ui {
     /** Day colour of a shortcut of the bars: they were chosen for a black bar. */
     static int onBar(int c) {
         switch (c) {
-            case 0xFFFF7A1A: case 0xFFFF8A1E: return 0xFFF26A00;
-            case 0xFFFF3048: return 0xFFF01F3C;
-            case 0xFF4CD964: case 0xFF3DDC84: return 0xFF12A03F;
-            case 0xFFB8BBC0: case 0xFFE8E8EA: return 0xFF4A5A64;
-            case 0xFFFFC23D: return 0xFFC07A00;
+            case 0xFFFF7A1A: case 0xFFFF8A1E: return 0xFFFF6200;
+            case 0xFFFF3048: return 0xFFFF1238;
+            case 0xFF4CD964: case 0xFF3DDC84: return 0xFF00A63E;
+            case 0xFFB8BBC0: case 0xFFE8E8EA: return 0xFF33444F;
+            case 0xFFFFC23D: return 0xFFF09A00;
+            case 0xFF4C8DF6: return 0xFF0A63FF;
+            case 0xFFB07CFF: return 0xFF8A26FF;
+            case 0xFF2ED0EE: case 0xFF5BC8E8: case 0xFF2BB5C9: return 0xFF0092C4;
+            case 0xFF8C96FF: return 0xFF4B45F5;
             default: return darker(c, .62f);
         }
     }

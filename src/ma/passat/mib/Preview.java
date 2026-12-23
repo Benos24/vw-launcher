@@ -210,7 +210,7 @@ final class Preview extends View {
     private void slot(String id, float x, float y) {
         Apps.AppInfo a = Apps.slot(getContext(), id);
         Apps.Style s = a != null && vw ? Apps.styleFor(a.label) : null;
-        if (a == null) glyph(R.drawable.ms_add, x, y, 40, day ? 0xFF5B7482 : 0xFF5A5D63);
+        if (a == null) glyph(R.drawable.ms_add, x, y, 40, day ? 0xFF4D6675 : 0xFF5A5D63);
         else if (s != null) glyph(s.icon, x, y, 48, day ? Ui.onBar(s.color) : s.color);
         else draw(a.fresh(), x, y, 48);
     }
