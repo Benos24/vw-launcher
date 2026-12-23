@@ -2,7 +2,6 @@ package ma.passat.mib;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.role.RoleManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -335,13 +334,9 @@ public class SettingsActivity extends Activity {
     }
 
     private void ask(String title, String key, String def) {
-        android.widget.EditText e = new android.widget.EditText(this);
-        e.setSingleLine(true);
-        e.setText(prefs.getString(key, def));
-        e.setSelection(e.length());
-        new Dlg(this).setTitle(title).setView(e)
-                .setPositiveButton("OK", (d, w) -> set(prefs.edit().putString(key, e.getText().toString().trim())))
-                .setNegativeButton("Annuler", null).show();
+        Dlg d = new Dlg(this, title);
+        d.field(prefs.getString(key, def), "", android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+                .key("Annuler", null).mainKey("OK", () -> set(prefs.edit().putString(key, d.typed()))).show();
     }
 
     // ---------------------------------------------------------------- list of apps
@@ -680,14 +675,14 @@ public class SettingsActivity extends Activity {
             prefs.edit().putBoolean("dirty", true).apply();
             toast(this, "Applis triées de A à Z");
         });
-        back.setOnClickListener(v -> new Dlg(this).setTitle("Remettre le menu d'origine ?").setMessage("L'ordre et les noms d'origine reviennent, et les applis masquées réapparaissent.")
-                .setPositiveButton("Remettre", (d, w) -> {
+        back.setOnClickListener(v -> new Dlg(this, "Remettre le menu d'origine ?").message("L'ordre et les noms d'origine reviennent, et les applis masquées réapparaissent.")
+                .key("Annuler", null).mainKey("Remettre", () -> {
                     SharedPreferences.Editor e = prefs.edit().remove("order").remove("hidden");
                     for (String k : prefs.getAll().keySet()) if (k.startsWith("rename_")) e.remove(k);
                     e.apply();
                     Apps.invalidate();
                     set(prefs.edit());
-                }).setNegativeButton("Annuler", null).show());
+                }).show());
         r.addView(az, lp(-2, 58));
         r.addView(back, at(-2, 58, 14, 0));
         page.addView(r, at(-1, -2, 0, 14));
@@ -752,9 +747,7 @@ public class SettingsActivity extends Activity {
             toast(this, "Activez d'abord « Fonctions de l'accueil » dans Autorisations");
             return;
         }
-        AlertDialog d = new Dlg(this)
-                .setTitle("Touche du volant").setMessage("Appuyez maintenant sur la touche du volant à utiliser…")
-                .setNegativeButton("Annuler", null).create();
+        Dlg d = new Dlg(this, "Touche du volant").message("Appuyez maintenant sur la touche du volant à utiliser…").key("Annuler", null);
         d.setOnDismissListener(x -> HomeService.learn = null);
         HomeService.learn = code -> {
             d.dismiss();
@@ -910,10 +903,9 @@ public class SettingsActivity extends Activity {
                 line(R.drawable.ms_home_f, "Autre launcher", "Revenir à celui d'origine", more(), () -> { if (!open(new Intent(Settings.ACTION_HOME_SETTINGS))) open(new Intent(Settings.ACTION_SETTINGS)); }));
         two(line(R.drawable.ms_speed_f, "Infos voiture", "Page d'essai, en direct", more(), () -> { carPage = true; refresh(); arrive(); }),
                 line(R.drawable.ms_car_repair_f, "Diagnostic", "À prendre en photo", more(), this::report));
-        two(line(R.drawable.ms_restart_alt, "Tout remettre à zéro", "Demande confirmation", more(), () -> new Dlg(this).setTitle("Tout remettre à zéro ?")
-                        .setMessage("Raccourcis, applis choisies, adresses, couleurs et noms seront effacés.")
-                        .setPositiveButton("Remettre à zéro", (d, w) -> { prefs.edit().clear().putBoolean("dirty", true).apply(); Apps.invalidate(); build(); })
-                        .setNegativeButton("Annuler", null).show()), new View(this));
+        two(line(R.drawable.ms_restart_alt, "Tout remettre à zéro", "Demande confirmation", more(), () -> new Dlg(this, "Tout remettre à zéro ?")
+                        .message("Raccourcis, applis choisies, adresses, couleurs et noms seront effacés.")
+                        .key("Annuler", null).redKey("Remettre à zéro", () -> { prefs.edit().clear().putBoolean("dirty", true).apply(); Apps.invalidate(); build(); }).show()), new View(this));
     }
 
     private void two(View a, View b) {
@@ -977,8 +969,17 @@ public class SettingsActivity extends Activity {
     }
 
     private void report() {
-        new Dlg(this).setTitle("Diagnostic " + Updater.currentVersion(this)).setMessage(prefs.getString("report", "Revenez à l'accueil puis réessayez"))
-                .setPositiveButton("Fermer", null).setNeutralButton("Effacer la mémoire GPS", (d, w) ->
-                prefs.edit().remove("nav_task").remove("nav_tasks").remove("nav_window_failed").remove("tw_opening").apply()).show();
+        Dlg d = new Dlg(this, "Diagnostic " + Updater.currentVersion(this));
+        LinearLayout both = row(this);   // side by side: everything on one photo
+        for (String part : prefs.getString("report", "Revenez à l'accueil puis réessayez").split("(?=NAVIGATION\n)")) {
+            TextView t = d.say(part.trim(), 20, 600, d.ink);
+            t.setSingleLine(false);
+            t.setLineSpacing(px(5), 1);
+            t.setPadding(0, 0, px(20), 0);
+            both.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        d.body(both, 1220)
+                .key("Effacer la mémoire GPS", () -> prefs.edit().remove("nav_task").remove("nav_tasks").remove("nav_window_failed").remove("tw_opening").apply())
+                .mainKey("Fermer", null).show();
     }
 }

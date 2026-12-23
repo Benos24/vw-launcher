@@ -127,7 +127,7 @@ final class Preview extends View {
         int w = 700, h = w * d.getIntrinsicHeight() / Math.max(1, d.getIntrinsicWidth());
         d.setBounds(525, 600 - h, 525 + w, 600);
         d.draw(c);
-        if (!title.isEmpty()) text(title, 875, 180, 40, 700, ink);
+        if (!title.isEmpty()) text(title, 875, 180, 40, 500, ink);
         text(h24 ? "13:50" : "1:50", 236, 330, 130, 700, ink);
         text("Mardi 22 décembre", 236, 396, 32, 700, ink);
         box(48, 412, 380, 3, 0, accent);
@@ -139,7 +139,7 @@ final class Preview extends View {
     /** The three styles of the player of the car page, 700x88 from the corner. */
     private void player() {
         int ink = day ? Ui.DARK : Ui.WHITE, red = 0xFFFF3048;
-        if (player == 1) { box(8, 4, 684, 80, 12, 0xFF1B3E66); box(10, 6, 680, 76, 11, Ui.TILE); ink = Ui.WHITE; }
+        if (player == 1) { box(8, 4, 684, 80, 16, day ? 0xFF9DBCCD : 0xFF1C3A4A); box(10, 6, 680, 76, 14, day ? 0xFFEEF5F9 : 0xFF0B151C); }
         else if (player == 0) {
             int a = day ? 0xFFD39AA5 : 0xFF8D1828;
             p.setShader(new LinearGradient(0, 0, 700, 0, a, a & 0xFFFFFF, Shader.TileMode.CLAMP));
@@ -147,25 +147,21 @@ final class Preview extends View {
             p.setShader(null);
         }
         if (player == 2) {
-            box(16, 22, 142, 44, 8, red);
-            glyph(R.drawable.ms_music_note_f, 36, 44, 28, 0xFF000000);
-            text("MUSIQUE", 102, 51, 19, 800, 0xFF000000);
+            box(16, 14, 146, 60, 14, red);
+            glyph(R.drawable.ms_music_note_f, 38, 44, 30, Ui.WHITE);
+            text("Musique", 104, 51, 21, 800, Ui.WHITE);
         } else {
-            box(16, 8, 72, 72, 13, player == 0 && day ? 0xFFEAF1F5 : 0xFF1A1C20);
+            box(16, 8, 72, 72, 13, day ? 0xFFEAF1F5 : 0xFF1A1C20);
             glyph(R.drawable.ms_music_note_f, 52, 44, 50, red);
         }
-        text("Titre du morceau", 320, player == 2 ? 55 : 38, 30, 800, ink);
+        text("Titre du morceau", 320, 38, 30, 800, ink);
+        text("Artiste", 320, 62, 20, 600, ink);
         if (player == 0) {
-            text("Artiste", 320, 62, 20, 600, ink);
             box(140, 72, 360, 4, 2, day ? 0x400C1A23 : 0x38FFFFFF);
             box(140, 72, 150, 4, 2, Ui.WHITE);
-            keys(600, 44, 64, ink);
-        } else {
-            if (player == 1) { box(262, 50, 116, 26, 5, red); text("MUSIQUE", 320, 69, 17, 800, 0xFF000000); }
-            glyph(R.drawable.ms_skip_previous_f, 530, 44, 42, ink);
-            glyph(R.drawable.ms_play_arrow_f, 596, 44, 58, accent);
-            glyph(R.drawable.ms_skip_next_f, 662, 44, 42, ink);
         }
+        keys(600, 44, 64, ink);
+        if (player == 1) { disc(600, 44, 32, accent); glyph(R.drawable.ms_play_arrow_f, 600, 44, 42, day ? Ui.WHITE : 0xFF04222B); }
     }
 
     private void keys(float x, float y, float size, int ink) {

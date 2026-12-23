@@ -44,3 +44,6 @@
 - Barre du bas (choix de l'utilisateur) : 4 raccourcis à gauche (`bot0` à `bot3`), accueil au centre, puis trait | changement de page, jour / nuit | température à droite.
 - `rebuild()` : la fenêtre survit à chaque écran, donc tout écouteur posé dessus se retire dans `removeSheets` (sinon l'ancien écran reste en mémoire). L'ancienne barre et l'ancienne page voiture restent 0,7 s (`leaving`) pour ne pas montrer les tuiles. Une appli installée ne reconstruit l'accueil que si elle y est affichée (`usedApps`).
 - Météo : plus rien après 2 h sans Internet (`weatherFresh`) ; la nuit, jamais de soleil (`w_day`).
+- Fenêtres (choix de l'utilisateur : « Cases ») : toujours `Ui.Dlg`, dessinée par nous (cartes avec icône, Montserrat, jour / nuit) ; jamais `AlertDialog` d'Android. Toute activité ouverte depuis l'accueil passe par `still()` (sans animation, sinon cadre noir du GPS).
+- Lecteur du haut : 3 styles gardés (`mini_style` : 0 Intégré, 1 Carte, 2 Bandeau), artiste toujours visible, la radio suit le style (pas de logo dans le Bandeau). Essayer musique ET radio dans les trois.
+- Menu : `closeDrawer()` = fondu ; `dropDrawer()` = tout de suite (marche arrière, accueil, ouverture d'une appli).

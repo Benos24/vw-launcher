@@ -1,7 +1,6 @@
 package ma.passat.mib;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -11,7 +10,6 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -509,31 +507,27 @@ final class Ui {
 
     /** App chooser used by every long press. "Aucune" clears the slot. */
     static void pickApp(Context c, String title, String place, Picked cb) {
-        final List<Apps.AppInfo> all = Apps.choices(c, place);
-        all.add(0, null);
-        BaseAdapter ad = new BaseAdapter() {
-            public int getCount() { return all.size(); }
-            public Object getItem(int p) { return all.get(p); }
-            public long getItemId(int p) { return p; }
-            public View getView(int p, View v, ViewGroup parent) {
-                LinearLayout r = row(c);
-                r.setPadding(px(20), px(12), px(20), px(12));
-                Apps.AppInfo a = all.get(p);
-                ImageView i = new ImageView(c);
-                if (a == null) { i.setImageResource(R.drawable.ms_close); i.setColorFilter(GREY); }
-                else i.setImageDrawable(a.fresh());
-                r.addView(i, lp(44, 44));
-                TextView t = text(c, a == null ? "Aucune (vider l'emplacement)" : a.label, 22, WHITE, false);
-                t.setPadding(px(20), 0, 0, 0);
-                r.addView(t);
-                return r;
-            }
-        };
-        new Ui.Dlg(c)
-                .setTitle(title)
-                .setAdapter(ad, (d, which) -> cb.on(all.get(which)))
-                .setNegativeButton("Annuler", null)
-                .show();
+        Dlg d = new Dlg(c, title);
+        LinearLayout g = col(c), r = null;
+        List<Apps.AppInfo> all = Apps.choices(c, place);
+        boolean vw = Apps.prefs(c).getBoolean("vw_icons", true);
+        for (int i = 0; i < (all.size() + 5) / 6 * 6; i++) {
+            if (i % 6 == 0) { g.addView(r = row(c), lp(-1, 160)); r.setGravity(Gravity.TOP); }
+            LinearLayout cell = col(c);
+            cell.setGravity(Gravity.CENTER);
+            r.addView(cell, new LinearLayout.LayoutParams(0, -1, 1));
+            if (i >= all.size()) continue;
+            Apps.AppInfo a = all.get(i);
+            cell.addView(appIcon(c, a, 92, vw), lp(92, 92));
+            TextView t = d.say(a.label, 19, 700, d.ink);
+            t.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams tp = lp(-1, -2);
+            tp.topMargin = px(10);
+            cell.addView(t, tp);
+            press(cell, 16);
+            cell.setOnClickListener(v -> { d.dismiss(); cb.on(a); });
+        }
+        d.corner(R.drawable.ms_close, "Aucune", () -> cb.on(null)).corner(0, "Annuler", null).body(g, 1000).show();
     }
 
     /** Soft ripple drawn over the view, white on black and dark by day, so presses show without changing its look. */
@@ -563,32 +557,204 @@ final class Ui {
     /** Height of the top bar when it lies above everything: tall dialogs stay below it. */
     static int dialogTop;
 
-    static boolean dialogOpen() { for (android.app.Dialog d : OPEN) if (d.isShowing()) return true; return false; }
+    static View dialogBar;   // that bar: darkened with the rest of the screen
 
-    static void closeDialogs() { for (android.app.Dialog d : new java.util.ArrayList<>(OPEN)) if (d.isShowing()) d.dismiss(); OPEN.clear(); }
+    static void closeDialogs() { for (android.app.Dialog d : new ArrayList<>(OPEN)) if (d.isShowing()) d.dismiss(); OPEN.clear(); }
 
-    /** Dialog of the home screen: drawn above the nav window when Android allows it ("over other apps"). */
-    static class Dlg extends android.app.AlertDialog.Builder {
-        Dlg(Context c) { super(c, android.R.style.Theme_DeviceDefault_Dialog_Alert); }
-        @Override public android.app.AlertDialog create() {
-            android.app.AlertDialog d = super.create();
-            if (getContext() instanceof android.view.ContextThemeWrapper && android.provider.Settings.canDrawOverlays(getContext())) {
-                d.getWindow().setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
-                OPEN.add(d);
-                android.view.View v = d.getWindow().getDecorView();
-                v.addOnLayoutChangeListener((w, l, t, r, b, ol, ot, or, ob) -> v.post(() -> {
-                    int room = getContext().getResources().getDisplayMetrics().heightPixels - dialogTop;
-                    int[] at = new int[2];
-                    v.getLocationOnScreen(at);
-                    if (dialogTop == 0 || !d.isShowing() || at[1] >= dialogTop) return;
-                    android.view.WindowManager.LayoutParams lp = d.getWindow().getAttributes();
-                    lp.gravity = android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL;
-                    lp.y = 0;
-                    lp.height = Math.min(v.getHeight(), room);
-                    d.getWindow().setAttributes(lp);
-                }));
-            }
-            return d;
+    /**
+     * Every window of the launcher, in the look of the settings and in the mode chosen: title, content, then large buttons.
+     * From the home screen it is drawn above the nav window when Android allows it ("over other apps").
+     */
+    static class Dlg extends android.app.Dialog {
+        private final Context c;
+        private final boolean home, light;
+        final int ink;
+        private final int bg, card, edge, soft, acc, onAcc;
+        private final LinearLayout box, head, keys;
+        private final List<View> cards = new ArrayList<>();
+        private android.widget.EditText field;
+        private float wide = 760;
+
+        Dlg(Context c, String title) {
+            super(c, android.R.style.Theme_Translucent_NoTitleBar);
+            this.c = c;
+            home = c instanceof MainActivity;
+            light = Apps.prefs(c).getBoolean("day", false);
+            int a = Apps.prefs(c).getInt("accent", 0xFF2ED0EE);
+            bg = light ? 0xFFD9E4EB : 0xFF060D12;
+            ink = light ? DARK : WHITE;
+            card = light ? 0xFFEEF5F9 : 0xFF0B151C;
+            edge = light ? 0xFF9DBCCD : 0xFF1C3A4A;
+            soft = light ? 0xFF2C4350 : 0xFFC9D6DC;
+            acc = light ? deep(a) : a;
+            onAcc = light ? WHITE : 0xFF04222B;
+            box = col(c);
+            box.setBackground(box(bg, 24, edge, 2));
+            box.setPadding(px(28), px(18), px(28), px(26));
+            box.setClickable(true);
+            head = row(c);
+            TextView t = say(title, 30, 800, ink);
+            t.setAutoSizeTextTypeUniformWithConfiguration(px(20), px(30), 1, TypedValue.COMPLEX_UNIT_PX);
+            t.setGravity(Gravity.CENTER_VERTICAL);
+            head.addView(t, new LinearLayout.LayoutParams(0, px(44), 1));
+            box.addView(head, lp(-1, 72));
+            keys = row(c);
         }
+
+        TextView say(String s, float size, int weight, int colour) {
+            TextView t = text(c, s, size, colour, false);
+            t.setTypeface(montserrat(c, weight));
+            return t;
+        }
+
+        Dlg body(View v, float width) {
+            wide = width;
+            android.widget.ScrollView sv = new android.widget.ScrollView(c);
+            sv.addView(v);
+            box.addView(sv, new LinearLayout.LayoutParams(-1, -2, 1));   // weight: it gives up height, and scrolls, when the screen is too low
+            return this;
+        }
+
+        Dlg message(String s) {
+            TextView t = say(s, 22, 600, ink);
+            t.setSingleLine(false);
+            t.setLineSpacing(px(5), 1);
+            return body(t, 800);
+        }
+
+        Dlg field(String s, String hint, int type) {
+            android.widget.EditText e = field = new android.widget.EditText(c);
+            e.setInputType(type);
+            e.setSingleLine(true);
+            e.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+            e.setText(s);
+            e.setSelection(e.length());
+            e.setHint(hint);
+            e.setTypeface(montserrat(c, 600));
+            e.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(26));
+            e.setTextColor(ink);
+            e.setHintTextColor(soft);
+            e.setBackground(box(card, 16, acc, 2));
+            e.setPadding(px(20), 0, px(20), 0);
+            box.addView(e, lp(-1, 76));
+            return this;
+        }
+
+        String typed() { return field.getText().toString().trim(); }
+
+        /** A choice with its icon; two on each line. */
+        Dlg card(int icon, String name, String detail, Runnable r) {
+            ImageView i = new ImageView(c);
+            i.setImageResource(icon);
+            i.setColorFilter(acc);
+            return card(i, name, detail, r);
+        }
+
+        Dlg card(ImageView icon, String name, String detail, Runnable r) {
+            LinearLayout k = row(c);
+            k.setBackground(box(card, 18, edge, 2));
+            k.setPadding(px(22), 0, px(14), 0);
+            k.addView(icon, lp(44, 44));
+            LinearLayout tx = col(c);
+            tx.setPadding(px(18), 0, 0, 0);
+            tx.addView(say(name, 23, 700, ink));
+            if (detail != null) {
+                TextView t = say(detail, 19, 600, soft);
+                t.setPadding(0, px(5), 0, 0);
+                tx.addView(t);
+            }
+            k.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
+            press(k, 18);
+            k.setOnClickListener(v -> { dismiss(); r.run(); });
+            cards.add(k);
+            return this;
+        }
+
+        /** Small button beside the title. */
+        Dlg corner(int icon, String name, Runnable r) {
+            LinearLayout.LayoutParams p = lp(-2, 58);
+            p.leftMargin = px(14);
+            head.addView(button(icon, name, card, ink, r), p);
+            return this;
+        }
+
+        Dlg key(String name, Runnable r) { return key(name, card, ink, r); }
+        Dlg mainKey(String name, Runnable r) { return key(name, acc, onAcc, r); }
+        /** For what cannot be undone. */
+        Dlg redKey(String name, Runnable r) { return key(name, light ? 0xFFC80F28 : 0xFFD8203A, WHITE, r); }
+
+        private Dlg key(String name, int fill, int colour, Runnable r) {
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, px(74), 1);
+            p.leftMargin = px(keys.getChildCount() == 0 ? 0 : 16);
+            keys.addView(button(0, name, fill, colour, r), p);
+            return this;
+        }
+
+        private View button(int icon, String name, int fill, int colour, Runnable r) {
+            LinearLayout b = row(c);
+            b.setGravity(Gravity.CENTER);
+            b.setPadding(px(20), 0, px(20), 0);
+            b.setBackground(box(fill, 16, fill == card ? edge : 0, fill == card ? 2 : 0));
+            if (icon != 0) { b.addView(icon(c, icon, colour, 26)); b.addView(gap(c, 10)); }
+            b.addView(say(name, 21, 700, colour));
+            press(b, 16);
+            b.setOnClickListener(v -> { dismiss(); if (r != null) r.run(); });
+            return b;
+        }
+
+        @Override public void show() {
+            if (!cards.isEmpty()) {
+                LinearLayout l = col(c), r = null;
+                for (int i = 0; i < (cards.size() + 1) / 2 * 2; i++) {
+                    if (i % 2 == 0) {
+                        LinearLayout.LayoutParams p = lp(-1, cards.size() > 4 ? 100 : 128);
+                        p.topMargin = px(i == 0 ? 0 : 14);
+                        l.addView(r = row(c), p);
+                    }
+                    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1);
+                    p.leftMargin = px(i % 2 * 14);
+                    r.addView(i < cards.size() ? cards.get(i) : new View(c), p);
+                }
+                corner(0, "Fermer", null).body(l, 880);
+            }
+            if (keys.getChildCount() > 0) {
+                LinearLayout.LayoutParams p = lp(-1, -2);
+                p.topMargin = px(24);
+                box.addView(keys, p);
+            }
+            FrameLayout all = new FrameLayout(c);
+            all.setBackgroundColor(SHADE);
+            all.setOnClickListener(v -> cancel());
+            FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(px(wide), -2, field == null ? Gravity.CENTER : Gravity.TOP | Gravity.CENTER_HORIZONTAL);   // text: above the keyboard
+            all.setPadding(0, (home ? dialogTop : 0) + px(12), 0, px(12));
+            all.addView(box, p);
+            setContentView(all);
+            android.view.Window w = getWindow();
+            android.view.WindowManager.LayoutParams a = w.getAttributes();
+            a.width = a.height = -1;
+            a.windowAnimations = 0;
+            a.softInputMode = android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+                    | (field == null ? 0 : android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+            a.flags |= android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS;   // else Android paints its bottom bar black
+            if (android.os.Build.VERSION.SDK_INT >= 30) a.setFitInsetsTypes(0);   // the whole screen, bar or no bar
+            if (home && android.provider.Settings.canDrawOverlays(c)) a.type = android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY;
+            w.setAttributes(a);
+            w.setStatusBarColor(0);
+            w.setNavigationBarColor(0);
+            if (android.os.Build.VERSION.SDK_INT >= 30) w.setDecorFitsSystemWindows(false);
+            // after the line above, which writes these flags too
+            w.getDecorView().setSystemUiVisibility(((Activity) c).getWindow().getDecorView().getSystemUiVisibility()
+                    | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+            if (home) OPEN.add(this);   // the others leave with their screen
+            super.show();
+            if (field != null) field.requestFocus();
+            all.setAlpha(0);
+            all.animate().alpha(1).setDuration(150);
+        }
+
+        private static final int SHADE = 0x99000000;
+
+        @Override protected void onStart() { super.onStart(); if (home && dialogBar != null) dialogBar.setForeground(new android.graphics.drawable.ColorDrawable(SHADE)); }
+        @Override protected void onStop() { super.onStop(); if (home && dialogBar != null) dialogBar.setForeground(null); }
     }
 }

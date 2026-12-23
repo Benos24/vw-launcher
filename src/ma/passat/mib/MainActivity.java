@@ -2,7 +2,6 @@ package ma.passat.mib;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
@@ -44,7 +43,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
-import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.GridLayout;
 import android.widget.ImageView;
@@ -238,10 +236,7 @@ public class MainActivity extends Activity {
         prefs.edit().putString("seen_version", cur).apply();
         if (seen.isEmpty()) return; // first install: nothing to announce
         String notes = prefs.getString("update_notes", "");
-        new Ui.Dlg(this)
-                .setTitle("Launcher mis à jour en version " + cur)
-                .setMessage(notes.isEmpty() ? "Nouvelle version installée." : notes)
-                .setPositiveButton("OK", null).show();
+        new Ui.Dlg(this, "Launcher mis à jour en version " + cur).message(notes.isEmpty() ? "Nouvelle version installée." : notes).mainKey("OK", null).show();
     }
 
     @Override protected void onStart() {
@@ -299,7 +294,8 @@ public class MainActivity extends Activity {
         removeSheets(false);
         try { msm.removeOnActiveSessionsChangedListener(sessionsCb); } catch (Exception ignored) { }
         for (MediaController c : watched) c.unregisterCallback(mediaCb);
-        if (home == this) { home = null; HomeService.changed = null; }
+        if (home == this) {
+            Ui.dialogBar = null; home = null; HomeService.changed = null; }
         tw.close();
         try { getSystemService(ConnectivityManager.class).unregisterNetworkCallback(netCb); } catch (Exception ignored) { }
         super.onDestroy();
@@ -308,7 +304,7 @@ public class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         if (i.getBooleanExtra("hide_nav", false)) return;   // we brought ourselves over the nav window
-        closeDrawer(); // Home pressed: menu closed, the map goes back in its tile (onResume)
+        dropDrawer(); // Home pressed: menu closed, the map goes back in its tile (onResume)
         nav.shown = false;
         navHeldUntil = 0;
         ui.removeCallbacks(showNavRunnable);
@@ -393,7 +389,7 @@ public class MainActivity extends Activity {
 
     /** Our bar and pages lie above the camera's picture: they step aside at once and come back with the same state. */
     private void onReverse(boolean on) {
-        if (on) { closeDrawer(); Ui.closeDialogs(); dropOld(); }
+        if (on) { dropDrawer(); Ui.closeDialogs(); dropOld(); }
         if (barSheet != null) barSheet.cover(on);
         if (carSheet != null) carSheet.cover(on);   // the menu is closed, and only a finger on this screen opens it
     }
@@ -528,6 +524,7 @@ public class MainActivity extends Activity {
         setContentView(root);
         applyImmersive();
         Ui.dialogTop = barSheet != null ? px(88) : 0;
+        Ui.dialogBar = barSheet != null ? top : null;
         updateClock();
         showCachedWeather();
         bindMedia();
@@ -556,7 +553,7 @@ public class MainActivity extends Activity {
 
     /** Opens an app; the nav app already in its tile grows to the whole screen, same route. */
     private boolean open(Apps.AppInfo a) {
-        if (Apps.isOwn(this, a)) { closeDrawer(); openSettings(); return true; }
+        if (Apps.isOwn(this, a)) { dropDrawer(); openSettings(); return true; }
         if (a != null && a.cn.getPackageName().equals(navPackage()) && nav.full(navPackage())) return true;
         return Apps.launch(this, a);
     }
@@ -571,7 +568,7 @@ public class MainActivity extends Activity {
     }
 
     private void chooseFor(String id) {
-        pickApp(this, "Choisir l'appli pour cet emplacement", id, a -> {
+        pickApp(this, "Choisir l'appli", id, a -> {
             Apps.setSlot(this, id, a);
             toast(this, a == null ? "Emplacement vidé" : "Ouvrira désormais : " + a.label);
             rebuild();
@@ -657,7 +654,7 @@ public class MainActivity extends Activity {
         f.addView(g, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         f.setLayoutParams(new LinearLayout.LayoutParams(px(80), -1));
         f.setContentDescription("Toutes les applis");
-        f.setOnClickListener(v -> { if (drawer.getVisibility() == View.VISIBLE) closeDrawer(); else openDrawer(); });
+        f.setOnClickListener(v -> { if (menuOpen()) closeDrawer(); else openDrawer(); });
         f.setOnLongClickListener(v -> { openSettings(); return true; });
         press(f, 12);
         return f;
@@ -712,7 +709,7 @@ public class MainActivity extends Activity {
         sq.setBackground(box(0, 10, ACCENT, 4));
         home.addView(sq, new FrameLayout.LayoutParams(px(52), px(52), Gravity.CENTER));
         home.setContentDescription("Accueil / menu des applis");
-        home.setOnClickListener(v -> { if (drawer.getVisibility() == View.VISIBLE) closeDrawer(); else openDrawer(); });
+        home.setOnClickListener(v -> { if (menuOpen()) closeDrawer(); else openDrawer(); });
         home.setOnLongClickListener(v -> { openSettings(); return true; });
         press(home, 12);
         bar.addView(home, new FrameLayout.LayoutParams(px(130), -1, Gravity.CENTER_HORIZONTAL));
@@ -870,7 +867,7 @@ public class MainActivity extends Activity {
             TextView tt = new TextView(this);
             tt.setText(title);
             ink(tt, INK);
-            tt.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL));   // same face as the date
+            tt.setTypeface(montserrat(500));
             tt.setLetterSpacing(0.02f);
             tt.setMaxLines(1);
             tt.setGravity(Gravity.CENTER);
@@ -1094,14 +1091,9 @@ public class MainActivity extends Activity {
 
     private void askAddress(String title, String current, Text cb) {
         if (!Settings.canDrawOverlays(this)) hideNav();   // the dialog would otherwise open under the nav window
-        EditText e = new EditText(this);
-        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS);
-        e.setText(current);
-        e.setHint("Adresse ou nom du lieu");
-        new Ui.Dlg(this)
-                .setTitle(title).setView(e)
-                .setPositiveButton("OK", (d, w) -> cb.on(e.getText().toString().trim()))
-                .setNegativeButton("Annuler", null).show();
+        Ui.Dlg d = new Ui.Dlg(this, title);
+        d.field(current, "Adresse ou nom du lieu", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS)
+                .key("Annuler", null).mainKey("OK", () -> cb.on(d.typed())).show();
     }
 
     private void navigateTo(String address) {
@@ -1393,12 +1385,10 @@ public class MainActivity extends Activity {
         mediaBar = bar;
         prog.addView(mediaBar, new LinearLayout.LayoutParams(-1, px(14)));
         LinearLayout times = row(this);
-        mediaTime = text(this, "", 15, OVER3, false);
-        mediaEnd = text(this, "", 15, OVER3, false);
-        mediaTime.setTypeface(montserrat(500));
-        inkBold(mediaTime, OVER3, .02f);
-        mediaEnd.setTypeface(montserrat(500));
-        inkBold(mediaEnd, OVER3, .02f);
+        mediaTime = text(this, "", 23, OVER, false);
+        mediaEnd = text(this, "", 23, OVER, false);
+        mediaTime.setTypeface(montserrat(700));
+        mediaEnd.setTypeface(montserrat(700));
         times.addView(mediaTime);
         times.addView(new View(this), weight(1));
         times.addView(mediaEnd);
@@ -1619,6 +1609,7 @@ public class MainActivity extends Activity {
     // ---------------------------------------------------------------- app drawer
 
     private View drawer() {
+        menuLeaving = false;
         drawer = new FrameLayout(this);
         drawer.setVisibility(View.GONE);
         drawer.setOnClickListener(v -> closeDrawer());
@@ -1680,56 +1671,34 @@ public class MainActivity extends Activity {
 
     /**
      * Now playing in the top bar of the car page. Style chosen in the settings:
-     * 0 integrated (same theme as the music tile), 1 card (cover, source tag), 2 source banner.
+     * 0 integrated (same theme as the music tile), 1 card, 2 banner in the colour of the source.
      */
     private View miniPlayer() {
-        int style = prefs.getInt("mini_style", 0);
+        int style = miniStyle = Math.min(2, prefs.getInt("mini_style", 0));
         LinearLayout m = row(this);
         m.setGravity(Gravity.CENTER_VERTICAL);
-        miniArt = null; miniIcon = null; miniSrc = null; miniArtist = null; miniFill = null; miniBar = null;
-        if (style == 1) {
-            m.setBackground(box(Ui.TILE, 12, 0xFF1B3E66, 1));
-            m.setPadding(px(10), 0, 0, 0);
-            miniArt = new ImageView(this);
-            miniArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            miniArt.setBackground(box(0xFF1A1C20, 8, 0, 0));
-            miniArt.setClipToOutline(true);
-            m.addView(miniArt, lp(70, 70));
-        } else if (style == 2) {
-            LinearLayout pill = row(this);
-            pill.setPadding(px(12), 0, px(12), 0);
-            miniIcon = icon(this, R.drawable.ms_music_note_f, 0xFF000000, 26);
-            pill.addView(miniIcon);
-            miniSrc = text(this, "", 19, 0xFF000000, true);
-            miniSrc.setPadding(px(6), 0, 0, 0);
-            pill.addView(miniSrc, new LinearLayout.LayoutParams(-2, -2));
-            m.addView(pill, new LinearLayout.LayoutParams(-2, px(44)));
+        miniArt = null; miniIcon = null; miniSrc = null; miniFill = null; miniBar = null;
+        if (style == 2) {
+            m.addView(miniTag(), lp(-2, 60));
         } else {
             m.setClipChildren(false);
             miniArt = new ImageView(this);
             miniArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
             miniArt.setBackground(box(CARD, 13, 0, 0));
             miniArt.setClipToOutline(true);
-            miniArt.setElevation(px(10));
-            m.addView(miniArt, lp(72, 72));
+            if (style == 0) miniArt.setElevation(px(10));
+            m.addView(miniArt, style == 0 ? lp(72, 72) : lp(66, 66));
         }
         LinearLayout tx = col(this);
-        tx.setPadding(px(style == 0 ? MINI_GAP : 29), 0, px(style == 0 ? 6 : 0), 0);
+        tx.setPadding(px(MINI_GAP), 0, px(6), 0);
         tx.setGravity(Gravity.CENTER_HORIZONTAL);
-        int fg = style == 1 ? WHITE : OVER;   // the card stays dark by day
-        miniTitle = new Ui.Ticker(this, 30, col(fg), montserrat(800));
-        live(miniTitle, o -> ((Ui.Ticker) o).setColor(col(fg)));
+        miniTitle = new Ui.Ticker(this, 30, col(OVER), montserrat(800));
+        live(miniTitle, o -> ((Ui.Ticker) o).setColor(col(OVER)));
         tx.addView(miniTitle, new LinearLayout.LayoutParams(-1, -2));
-        if (style == 1) {
-            miniSrc = text(this, "", 16, WHITE, true);
-            miniSrc.setPadding(px(8), px(2), px(8), px(2));
-            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2);
-            sp.topMargin = px(4);
-            tx.addView(miniSrc, sp);
-        }
+        miniArtist = new Ui.Ticker(this, 19, WHITE, montserrat(600));
+        live(miniArtist, o -> ((Ui.Ticker) o).setColor(col(SOFT)));
+        tx.addView(miniArtist, new LinearLayout.LayoutParams(-1, -2));
         if (style == 0) {
-            miniArtist = new Ui.Ticker(this, 19, WHITE, montserrat(600));
-            tx.addView(miniArtist, new LinearLayout.LayoutParams(-1, -2));
             FrameLayout bar = new FrameLayout(this);
             bar.setBackground(box(TRACK, 2, 0, 0));
             miniFill = new View(this);
@@ -1741,37 +1710,56 @@ public class MainActivity extends Activity {
             miniBar = bar;
         }
         m.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
-        if (style == 0) {
-            m.addView(miniRound(R.drawable.ms_skip_previous_f, KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Précédent"));
-            miniPlay = (ViewGroup) miniButton(R.drawable.ms_play_arrow_f, 64, WHITE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, "Lecture / pause");
-            View glyph = miniPlay.getChildAt(0);
-            glyph.setPadding(px(11), px(11), px(11), px(11));
-            glyph.setBackground(circle(WHITE, 0, 0));
-            miniPlay.setLayoutParams(new LinearLayout.LayoutParams(px(80), -1));
-            m.addView(miniPlay);
-            m.addView(miniRound(R.drawable.ms_skip_next_f, KeyEvent.KEYCODE_MEDIA_NEXT, "Suivant"));
-        } else {
-            m.addView(miniButton(R.drawable.ms_skip_previous_f, 56, fg, KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Précédent"));
-            miniPlay = (ViewGroup) miniButton(R.drawable.ms_play_arrow_f, 72, style == 2 ? ACCENT : accent, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, "Lecture / pause");
-            m.addView(miniPlay);
-            m.addView(miniButton(R.drawable.ms_skip_next_f, 56, fg, KeyEvent.KEYCODE_MEDIA_NEXT, "Suivant"));
-        }
+        m.addView(miniRound(R.drawable.ms_skip_previous_f, KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Précédent"));
+        miniPlay = (ViewGroup) miniButton(R.drawable.ms_play_arrow_f, 64, WHITE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, "Lecture / pause");
+        ImageView glyph = (ImageView) miniPlay.getChildAt(0);
+        glyph.setPadding(px(11), px(11), px(11), px(11));
+        glyph.setBackground(circle(style == 1 ? ACCENT : WHITE, 0, 0));
+        if (style == 1) live(glyph, o -> ((ImageView) o).setColorFilter(blend(0xFF04222B, WHITE)));
+        else if (style == 2) glyph.setColorFilter(DARK);
+        miniPlay.setLayoutParams(new LinearLayout.LayoutParams(px(80), -1));
+        m.addView(miniPlay);
+        m.addView(miniRound(R.drawable.ms_skip_next_f, KeyEvent.KEYCODE_MEDIA_NEXT, "Suivant"));
         m.setOnClickListener(v -> { if (!open(playingApp())) chooseFor("media"); });   // tap: open the app that is playing
         miniPlain = m;
         miniRadio = miniRadio();
         miniRadio.setVisibility(View.GONE);
         FrameLayout both = new FrameLayout(this);
         both.setClipChildren(false);
-        both.addView(m, new FrameLayout.LayoutParams(-1, -1));
-        both.addView(miniRadio, new FrameLayout.LayoutParams(-1, -1));
+        for (View v : new View[]{m, miniRadio}) {
+            FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-1, -1);
+            if (style == 1) {
+                v.setBackground(new Duo(box(0xFF0B151C, 16, 0xFF1C3A4A, 2), box(0xFFEEF5F9, 16, 0xFF9DBCCD, 2), false));
+                v.setPadding(px(7), 0, 0, 0);
+                p.setMargins(0, px(4), px(8), px(4));
+            }
+            both.addView(v, p);
+        }
         mini = both;
         both.setVisibility(View.INVISIBLE);   // topAt decides
         updateMini();
         return both;
     }
 
+    private int miniStyle;
+
+    /** Name of the source, on its colour. */
+    private View miniTag() {
+        LinearLayout pill = row(this);
+        pill.setPadding(px(14), 0, px(16), 0);
+        miniIcon = icon(this, R.drawable.ms_music_note_f, WHITE, 30);
+        pill.addView(miniIcon);
+        miniSrc = text(this, "", 21, WHITE, true);
+        miniSrc.setTypeface(montserrat(800));
+        miniSrc.setPadding(px(6), 0, 0, 0);
+        pill.addView(miniSrc, new LinearLayout.LayoutParams(-2, -2));
+        return pill;
+    }
+
     /** Radio in the top bar, same look as the tile: raised logo, name over frequency, round station buttons. */
     private View miniRadio() {
+        ImageView tagIcon = miniIcon;   // those of the usual player
+        TextView tagText = miniSrc;
         LinearLayout r = row(this);
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setClipChildren(false);
@@ -1779,7 +1767,14 @@ public class MainActivity extends Activity {
         miniLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         miniLogo.setClipToOutline(true);
         miniLogo.setElevation(px(10));
-        r.addView(miniLogo, lp(70, 70));
+        if (miniStyle == 2) {
+            LinearLayout pill = (LinearLayout) miniTag();   // always the radio: written once
+            miniIcon.setImageResource(R.drawable.ms_radio_f);
+            miniSrc.setText("Radio");
+            pill.setBackground(box(0xFFFF6A00, 14, 0, 0));
+            r.addView(pill, lp(150, 60));
+            miniIcon = tagIcon; miniSrc = tagText;
+        } else r.addView(miniLogo, lp(70, 70));
         LinearLayout tx = col(this);
         tx.setGravity(Gravity.CENTER);
         tx.setPadding(px(MINI_GAP), 0, 0, 0);
@@ -1819,16 +1814,18 @@ public class MainActivity extends Activity {
         boolean on = radio();
         miniPlain.setVisibility(on ? View.GONE : View.VISIBLE);
         miniRadio.setVisibility(on ? View.VISIBLE : View.GONE);
-        if (miniGlow != null) miniGlow.setVisibility(on || miniArtist != null ? View.VISIBLE : View.GONE);
+        if (miniGlow != null) miniGlow.setVisibility(miniStyle == 0 ? View.VISIBLE : View.GONE);
         if (!on) {
-            if (miniArtist != null) paintMini(musicColor());
+            if (miniStyle == 0) paintMini(musicColor());
             return;
         }
         Bitmap logo = trimmed(cur.small);
-        logoCard(miniLogo, logo, 13, 14);
-        ViewGroup.LayoutParams lp = miniLogo.getLayoutParams();   // a wide logo gets a wide card
-        int high = px(logo == null || cur.square ? 72 : 80), wide = logo == null ? high : Math.max(px(72), Math.min(px(150), high * logo.getWidth() / logo.getHeight()));
-        if (lp.width != wide || lp.height != high) { lp.width = wide; lp.height = high; miniLogo.setLayoutParams(lp); }
+        int high = px(miniStyle == 1 ? 66 : logo == null || cur.square ? 72 : 80), wide = miniStyle == 2 ? px(150) : logo == null ? high : Math.max(px(72), Math.min(px(150), high * logo.getWidth() / logo.getHeight()));
+        if (miniStyle != 2) {   // the banner has no logo
+            logoCard(miniLogo, logo, 13, 14);
+            ViewGroup.LayoutParams lp = miniLogo.getLayoutParams();   // a wide logo gets a wide card
+            if (lp.width != wide || lp.height != high) { lp.width = wide; lp.height = high; miniLogo.setLayoutParams(lp); }
+        }
         String name = cur.title == null ? "RADIO" : cur.title;
         if (!name.contentEquals(miniName.getText())) {
             miniName.setText(name);
@@ -1838,7 +1835,7 @@ public class MainActivity extends Activity {
             miniName.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px(size));
         }
         miniFreq.setText(cur.artist == null ? "" : cur.artist);
-        paintMini(stationColor(cur.art));
+        if (miniStyle == 0) paintMini(stationColor(cur.art));
     }
 
     /** Colour of the cover or of the station behind the player of the top bar. */
@@ -1847,7 +1844,7 @@ public class MainActivity extends Activity {
         miniTint = color;
         int soft = 0xFF000000 | mix(color >> 16) << 16 | mix(color >> 8) << 8 | mix(color);
         live(miniFreq, o -> ((TextView) o).setTextColor(blend(soft, DARK)));
-        if (miniArtist != null) {
+        if (miniFill != null) {
             live(miniArtist, o -> ((Ui.Ticker) o).setColor(blend(soft, DARK)));
             miniFill.setBackground(box(WHITE, deep(color), 2));
             ((ImageView) miniPlay.getChildAt(0)).setColorFilter(shade(color, .34f));
@@ -1909,23 +1906,19 @@ public class MainActivity extends Activity {
         Object[] src = source(cur == null ? mediaPackage() : cur.pkg);
         int color = (Integer) src[1];
         boolean noArtist = title == null || artist == null || artist.isEmpty();
-        miniTitle.setText(title == null ? "Aucune lecture" : noArtist || miniArtist != null ? title : title + "   ·   " + artist);
-        if (miniArtist != null) { miniArtist.setText(noArtist ? "" : artist); miniArtist.setVisibility(noArtist ? View.GONE : View.VISIBLE); }
+        miniTitle.setText(title == null ? "Aucune lecture" : title);
+        miniArtist.setText(noArtist ? "" : artist);
+        miniArtist.setVisibility(noArtist ? View.GONE : View.VISIBLE);
         miniPlay.setVisibility(radio() ? View.GONE : View.VISIBLE);
         if (miniIcon != null) {
             miniIcon.setImageResource((Integer) src[2]);
-            ((View) miniIcon.getParent()).setBackground(box(color, 16, 0, 0));
-        }
-        if (miniSrc != null) {
-            miniSrc.setText(miniArt != null ? (String) src[0] : ((String) src[0]).toUpperCase(Locale.FRANCE));
-            if (miniArt != null) miniSrc.setBackground(box(color, 8, 0, 0));
+            miniSrc.setText((String) src[0]);
+            ((View) miniIcon.getParent()).setBackground(box(color, 14, 0, 0));
         }
         if (miniArt != null) {
             Bitmap art = cur == null ? null : cur.art;
             if (art != null) { miniArt.clearColorFilter(); miniArt.setPadding(0, 0, 0, 0); miniArt.setImageBitmap(art); }
             else { miniArt.setImageResource((Integer) src[2]); miniArt.setColorFilter(color); miniArt.setPadding(px(12), px(12), px(12), px(12)); }
-            if (miniSrc != null) ((View) miniArt.getParent()).setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                    new int[]{(color & 0x00FFFFFF) | 0x48000000, 0xE6050607, 0xE6050607}) {{ setCornerRadius(px(12)); setStroke(1, (color & 0x00FFFFFF) | 0x66000000); }});
         }
         ((ImageView) miniPlay.getChildAt(0)).setImageResource(playing ? R.drawable.ms_pause_f : R.drawable.ms_play_arrow_f);
         updateMiniProgress();
@@ -1989,17 +1982,34 @@ public class MainActivity extends Activity {
     private void openDrawer() {
         if (drawerSheet == null) hideNav();
         page = 0;
+        menuLeaving = false;
         fillDrawer();
         drawer.setVisibility(View.VISIBLE);
         View panel = drawer.getChildAt(0);
+        panel.animate().cancel();
         panel.setAlpha(0f);
         panel.setScaleX(0.97f);
         panel.setScaleY(0.97f);
         panel.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(160).start();
     }
 
+    private boolean menuLeaving;
+
+    private boolean menuOpen() { return drawer.getVisibility() == View.VISIBLE && !menuLeaving; }
+
+    /** Closes the way it opened. */
     private void closeDrawer() {
+        if (drawer == null || !menuOpen()) return;
+        menuLeaving = true;
+        View d = drawer;
+        drawer.getChildAt(0).animate().alpha(0f).scaleX(0.97f).scaleY(0.97f).setDuration(140).withEndAction(() -> { if (d == drawer && menuLeaving) dropDrawer(); }).start();
+    }
+
+    /** At once: something else takes the screen. */
+    private void dropDrawer() {
         if (drawer == null || drawer.getVisibility() != View.VISIBLE) return;
+        menuLeaving = false;
+        drawer.getChildAt(0).animate().cancel();
         drawer.setVisibility(View.GONE);
         if (nav.shown) return;   // the map never left
         ui.removeCallbacks(showNavRunnable);
@@ -2027,7 +2037,7 @@ public class MainActivity extends Activity {
             l.setMaxWidth(cellW - px(8));
             cell.addView(l, new LinearLayout.LayoutParams(-2, -2));
             cell.setContentDescription(a.label);
-            cell.setOnClickListener(v -> { closeDrawer(); open(a); });
+            cell.setOnClickListener(v -> { dropDrawer(); open(a); });
             cell.setOnLongClickListener(v -> { appMenu(apps, index); return true; });
             press(cell, 12);
             drawerGrid.addView(hitArea(cell), cellParams(cellW, cellH));
@@ -2085,7 +2095,7 @@ public class MainActivity extends Activity {
         l.setMaxWidth(cellW - px(8));
         cell.addView(l, new LinearLayout.LayoutParams(-2, -2));
         cell.setContentDescription("Launcher");
-        cell.setOnClickListener(v -> { closeDrawer(); openSettings(); });
+        cell.setOnClickListener(v -> { dropDrawer(); openSettings(); });
         press(cell, 12);
         return cell;
     }
@@ -2094,42 +2104,33 @@ public class MainActivity extends Activity {
 
     private void appMenu(List<Apps.AppInfo> apps, int i) {
         Apps.AppInfo a = apps.get(i);
-        String[] items = {"Déplacer vers la gauche", "Déplacer vers la droite", "Mettre en premier", "Mettre à la fin",
-                "Renommer", "Masquer du menu", "Infos de l'appli", "Désinstaller"};
-        new Ui.Dlg(this)
-                .setTitle(a.label)
-                .setItems(items, (d, w) -> {
-                    switch (w) {
-                        case 0: if (i > 0) { apps.add(i - 1, apps.remove(i)); save(apps); } break;
-                        case 1: if (i < apps.size() - 1) { apps.add(i + 1, apps.remove(i)); save(apps); } break;
-                        case 2: apps.add(0, apps.remove(i)); save(apps); break;
-                        case 3: apps.add(apps.remove(i)); save(apps); break;
-                        case 4: rename(a); break;
-                        case 5: Apps.setHidden(this, a.key(), true); fillDrawer(); toast(this, "Visible à nouveau via Launcher → Applis"); break;
-                        case 6: safeStart(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + a.cn.getPackageName()))); break;
-                        case 7: safeStart(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + a.cn.getPackageName()))); break;
-                    }
-                }).show();
+        new Ui.Dlg(this, a.label)
+                .card(R.drawable.ms_arrow_back, "Vers la gauche", null, () -> { if (i > 0) { apps.add(i - 1, apps.remove(i)); save(apps); } })
+                .card(R.drawable.ms_arrow_forward, "Vers la droite", null, () -> { if (i < apps.size() - 1) { apps.add(i + 1, apps.remove(i)); save(apps); } })
+                .card(R.drawable.ms_skip_previous_f, "Mettre en premier", null, () -> { apps.add(0, apps.remove(i)); save(apps); })
+                .card(R.drawable.ms_skip_next_f, "Mettre à la fin", null, () -> { apps.add(apps.remove(i)); save(apps); })
+                .card(R.drawable.ms_edit_f, "Renommer", null, () -> rename(a))
+                .card(R.drawable.ms_visibility_off_f, "Masquer du menu", null, () -> { Apps.setHidden(this, a.key(), true); fillDrawer(); toast(this, "Visible à nouveau via Launcher → Applis"); })
+                .card(R.drawable.ms_info_f, "Infos de l'appli", null, () -> safeStart(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + a.cn.getPackageName()))))
+                .card(R.drawable.ms_delete_f, "Désinstaller", null, () -> safeStart(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + a.cn.getPackageName()))))
+                .show();
     }
 
     private void save(List<Apps.AppInfo> apps) { Apps.saveOrder(this, apps); fillDrawer(); }
 
     private void rename(Apps.AppInfo a) {
-        EditText e = new EditText(this);
-        e.setText(a.label);
-        new Ui.Dlg(this)
-                .setTitle("Renommer").setView(e)
-                .setPositiveButton("OK", (d, w) -> {
-                    String s = e.getText().toString().trim();
-                    SharedPreferences.Editor ed = prefs.edit();
-                    if (s.isEmpty()) ed.remove("rename_" + a.key()); else ed.putString("rename_" + a.key(), s);
-                    ed.apply();
-                    Apps.invalidate();
-                    rebuild();
-                    openDrawer();
-                })
-                .setNeutralButton("Nom d'origine", (d, w) -> { prefs.edit().remove("rename_" + a.key()).apply(); Apps.invalidate(); rebuild(); openDrawer(); })
-                .setNegativeButton("Annuler", null).show();
+        Ui.Dlg d = new Ui.Dlg(this, "Renommer");
+        d.field(a.label, "Nom d'origine", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+                .key("Annuler", null).key("Nom d'origine", () -> rename(a, "")).mainKey("OK", () -> rename(a, d.typed())).show();
+    }
+
+    private void rename(Apps.AppInfo a, String name) {
+        SharedPreferences.Editor ed = prefs.edit();
+        if (name.isEmpty()) ed.remove("rename_" + a.key()); else ed.putString("rename_" + a.key(), name);
+        ed.apply();
+        Apps.invalidate();
+        rebuild();
+        openDrawer();
     }
 
     /** Panel that turns horizontal swipes into page changes without stealing taps from the icons. */
@@ -2668,7 +2669,7 @@ public class MainActivity extends Activity {
 
     /** Without the opening animation: Android slid the map window across the screen during it, as a black box. */
     private void openSettings() {
-        startActivity(new Intent(this, SettingsActivity.class), android.app.ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle());
+        startActivity(new Intent(this, SettingsActivity.class), still());
     }
 
     // ---------------------------------------------------------------- tile menu & Android widgets
@@ -2785,25 +2786,23 @@ public class MainActivity extends Activity {
         Apps.AppInfo a = Apps.slot(this, "nav");
         String n = a == null ? "Le GPS" : a.label;
         // Android reuses an app already open full screen without the tile's size: it has to start from the tile once.
-        new Ui.Dlg(this)
-                .setTitle("Navigation dans la tuile")
-                .setMessage(n + " était déjà ouvert en plein écran, Android l'a gardé en grand.\n\n"
+        new Ui.Dlg(this, "Navigation dans la tuile")
+                .message(n + " était déjà ouvert en plein écran, Android l'a gardé en grand.\n\n"
                         + "Ferme-le une fois depuis les applis récentes (glisser vers le haut), puis touche la tuile : "
                         + "il s'ouvrira dans la tuile et y reviendra ensuite à chaque retour à l'accueil.")
-                .setPositiveButton("OK", null)
-                .setNeutralButton("Désactiver la fenêtre", (d, w) -> { prefs.edit().putBoolean("nav_window", false).apply(); rebuild(); })
+                .key("Désactiver la fenêtre", () -> { prefs.edit().putBoolean("nav_window", false).apply(); rebuild(); })
+                .mainKey("OK", null)
                 .show();
     }
 
     private void explainFreeform() {
-        new Ui.Dlg(this)
-                .setTitle("Navigation dans la tuile")
-                .setMessage("L'écran a ouvert le GPS en plein écran au lieu de la tuile.\n\n"
+        new Ui.Dlg(this, "Navigation dans la tuile")
+                .message("L'écran a ouvert le GPS en plein écran au lieu de la tuile.\n\n"
                         + "Pour l'activer : Réglages Android → Options pour les développeurs → « Forcer l'activation des fenêtres de forme libre » "
                         + "(et « Forcer le redimensionnement des activités »), puis redémarrer l'écran.\n\n"
                         + "Ensuite, réactive « Navigation dans la tuile » (appui long sur la tuile).")
-                .setPositiveButton("OK", null)
-                .setNeutralButton("Options développeurs", (d, w) -> safeStart(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)))
+                .key("Options développeurs", () -> safeStart(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)))
+                .mainKey("OK", null)
                 .show();
     }
 
@@ -2816,49 +2815,43 @@ public class MainActivity extends Activity {
         StringBuilder m = new StringBuilder();
         if (!notif) m.append("• « VW Launcher – titre en cours » (accès aux notifications) : titre, pochette et boutons de la tuile Musique.\n\n");
         if (!acc) m.append("• « VW Launcher » (accessibilité) : tuile GPS, ouverture au démarrage, bouton Retour et touches du volant. Laissez « Raccourci » désactivé.");
-        new Ui.Dlg(this)
-                .setTitle("Autorisations à activer").setMessage(m.toString().trim())
-                .setPositiveButton(notif ? "Accessibilité" : "Notifications", (d, w) -> safeStart(new Intent(notif
-                        ? Settings.ACTION_ACCESSIBILITY_SETTINGS : "android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")))
-                .setNegativeButton("Plus tard", null).show();
+        new Ui.Dlg(this, "Autorisations à activer").message(m.toString().trim())
+                .key("Plus tard", null)
+                .mainKey(notif ? "Accessibilité" : "Notifications", () -> safeStart(new Intent(notif
+                        ? Settings.ACTION_ACCESSIBILITY_SETTINGS : "android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))).show();
     }
 
-    private static final String[][] SOURCES = {{"Radio", "radio"}, {"Musique", "media"}, {"Bluetooth", "bt"}, {"CarPlay", "carplay"}};
+    private static final Object[][] SOURCES = {{"Écouter la radio", "radio", R.drawable.ms_radio_f}, {"Écouter la musique", "media", R.drawable.ms_music_note_f},
+            {"Écouter en Bluetooth", "bt", R.drawable.ms_bluetooth}, {"Écouter CarPlay", "carplay", R.drawable.ms_smart_display_f}};
 
     /** Long press on a tile: change the app it opens, or show an Android widget instead. */
     private void tileMenu(String slot) {
         Apps.AppInfo a = Apps.slot(this, slot);
         boolean hasWidget = prefs.getInt("widget_" + slot, -1) != -1;
-        List<String> items = new java.util.ArrayList<>();
-        items.add("Choisir l'appli ouverte (actuelle : " + (a == null ? "aucune" : a.label) + ")");
-        items.add("Afficher un widget Android à la place");
-        if (hasWidget) items.add("Remettre la tuile " + tileName(slot) + " d'origine");
+        Ui.Dlg d = new Ui.Dlg(this, "Tuile " + tileName(slot));
+        d.card(R.drawable.ms_apps_f, "Changer l'appli", a == null ? "Aucune" : a.label, () -> chooseFor(slot));
+        d.card(R.drawable.ms_widgets_f, "Widget Android", "À la place de la tuile", () -> pickWidget(slot));
+        if (hasWidget) d.card(R.drawable.ms_restart_alt, "Tuile d'origine", "Enlever le widget", () -> { removeWidget(slot); rebuild(); });
         if (slot.equals("media")) {
-            for (String[] src : SOURCES) if (Apps.slot(this, src[1]) != null) items.add("Écouter : " + src[0]);
-            if (tw.source == Tw.RADIO) items.add("Radio : changer de bande (FM / AM)");
+            for (Object[] src : SOURCES) {
+                Apps.AppInfo s = Apps.slot(this, (String) src[1]);
+                if (s != null) d.card((Integer) src[2], (String) src[0], null, () -> open(s));
+            }
+            if (tw.source == Tw.RADIO) d.card(R.drawable.ms_radio, "Changer de bande", "FM / AM", tw::changeBand);
         }
         if (slot.equals("nav")) {
-            items.add("Navigation dans la tuile (fenêtre) : " + (navWindowOn() ? "activée" : "désactivée"));
-            if (!navWindowOn()) { items.add("Modifier l'adresse Domicile"); items.add("Modifier l'adresse Travail"); }   // their buttons are on the drawn map only
+            boolean on = navWindowOn();
+            d.card(R.drawable.ms_navigation_f, on ? "GPS en plein écran" : "GPS dans la tuile", on ? "Il quitte la tuile" : "En direct sur l'accueil", () -> {
+                prefs.edit().putBoolean("nav_window", !on).remove("nav_window_failed").apply();
+                toast(this, on ? "Le GPS s'ouvrira en plein écran" : "Le GPS s'affichera en direct dans la tuile");
+                rebuild();
+            });
+            if (!on) {   // their buttons are on the drawn map only
+                d.card(R.drawable.ms_home_f, "Domicile", "Modifier l'adresse", () -> editAddress("home", "Domicile"));
+                d.card(R.drawable.ms_work_f, "Travail", "Modifier l'adresse", () -> editAddress("work", "Travail"));
+            }
         }
-        new Ui.Dlg(this)
-                .setTitle("Tuile " + tileName(slot))
-                .setItems(items.toArray(new String[0]), (d, w) -> {
-                    String it = items.get(w);
-                    if (w == 0) chooseFor(slot);
-                    else if (w == 1) pickWidget(slot);
-                    else if (it.startsWith("Écouter")) { for (String[] src : SOURCES) if (it.endsWith(src[0])) open(Apps.slot(this, src[1])); }
-                    else if (it.startsWith("Radio :")) tw.changeBand();
-                    else if (it.startsWith("Remettre")) { removeWidget(slot); rebuild(); }
-                    else if (it.startsWith("Navigation dans la tuile")) {
-                        boolean on = !navWindowOn();
-                        prefs.edit().putBoolean("nav_window", on).remove("nav_window_failed").apply();
-                        toast(this, on ? "Le GPS s'affichera en direct dans la tuile" : "Le GPS s'ouvrira en plein écran");
-                        rebuild();
-                    }
-                    else if (it.endsWith("Domicile")) editAddress("home", "Domicile");
-                    else editAddress("work", "Travail");
-                }).show();
+        d.show();
     }
 
     private View widgetOr(String slot, View builtIn) {
@@ -2887,33 +2880,37 @@ public class MainActivity extends Activity {
         if (list.isEmpty()) { toast(this, "Aucun widget disponible sur cet écran"); return; }
         PackageManager pm = getPackageManager();
         java.util.Collections.sort(list, (x, y) -> String.valueOf(x.loadLabel(pm)).compareToIgnoreCase(String.valueOf(y.loadLabel(pm))));
-        String[] names = new String[list.size()];
-        for (int i = 0; i < list.size(); i++) {
-            String app;
-            try { app = String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(list.get(i).provider.getPackageName(), 0))); }
-            catch (Exception e) { app = list.get(i).provider.getPackageName(); }
-            names[i] = app + " – " + list.get(i).loadLabel(pm);
+        Ui.Dlg d = new Ui.Dlg(this, "Widget pour la tuile " + tileName(slot));
+        for (AppWidgetProviderInfo info : list) {
+            String app = info.provider.getPackageName();
+            ImageView i = new ImageView(this);
+            try {
+                android.content.pm.ApplicationInfo ai = pm.getApplicationInfo(app, 0);
+                app = String.valueOf(pm.getApplicationLabel(ai));
+                i.setImageDrawable(pm.getApplicationIcon(ai));
+            } catch (Exception ignored) { }
+            d.card(i, info.loadLabel(pm), app, () -> addWidget(slot, info));
         }
-        new Ui.Dlg(this)
-                .setTitle("Widget pour la tuile " + tileName(slot))
-                .setItems(names, (d, w) -> {
-                    AppWidgetProviderInfo info = list.get(w);
-                    widgetSlot = slot;
-                    widgetId = host.allocateAppWidgetId();
-                    if (awm.bindAppWidgetIdIfAllowed(widgetId, info.provider)) configureOrSave(info);
-                    else {
-                        Intent i = new Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
-                                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
-                                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider);
-                        try { startActivityForResult(i, REQ_BIND); }
-                        catch (Exception e) { host.deleteAppWidgetId(widgetId); toast(this, "Cet écran refuse l'ajout de widgets"); }
-                    }
-                }).setNegativeButton("Annuler", null).show();
+        d.show();
+    }
+
+    /** Without the opening animation, for the same reason as openSettings(). */
+    private Bundle still() { return android.app.ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle(); }
+
+    private void addWidget(String slot, AppWidgetProviderInfo info) {
+        widgetSlot = slot;
+        widgetId = host.allocateAppWidgetId();
+        if (awm.bindAppWidgetIdIfAllowed(widgetId, info.provider)) { configureOrSave(info); return; }
+        Intent i = new Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider);
+        try { startActivityForResult(i, REQ_BIND, still()); }
+        catch (Exception e) { host.deleteAppWidgetId(widgetId); toast(this, "Cet écran refuse l'ajout de widgets"); }
     }
 
     private void configureOrSave(AppWidgetProviderInfo info) {
         if (info != null && info.configure != null) {
-            try { host.startAppWidgetConfigureActivityForResult(this, widgetId, 0, REQ_CONF, null); return; }
+            try { host.startAppWidgetConfigureActivityForResult(this, widgetId, 0, REQ_CONF, still()); return; }
             catch (Exception ignored) { } // no configuration screen reachable: use the widget as it is
         }
         saveWidget();
