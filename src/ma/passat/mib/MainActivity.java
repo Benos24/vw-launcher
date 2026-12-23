@@ -213,7 +213,7 @@ public class MainActivity extends Activity {
         if (barSheet != null) barSheet.show(true);
         if (carSheet != null) { if (homePage == 1) { homePages[1].setTranslationX(0); carSheet.show(true); } else carSheet.standBy(); }
         tw.home();
-        if (prefs.getBoolean("dirty", false)) { prefs.edit().putBoolean("dirty", false).apply(); Apps.invalidate(); rebuild(); }
+        if (prefs.getBoolean("dirty", false)) { prefs.edit().putBoolean("dirty", false).apply(); Apps.invalidate(); if (!prefs.contains("w_temp")) nextWeather = 0; rebuild(); }
         else if (prefs.getBoolean("day", false) != day) setDay(!day);   // changed in the settings
         applyImmersive();
         updateClock();
@@ -296,7 +296,9 @@ public class MainActivity extends Activity {
     @Override protected void onDestroy() {
         unregisterReceiver(tick);
         unregisterReceiver(packages);
-        removeSheets();
+        removeSheets(false);
+        try { msm.removeOnActiveSessionsChangedListener(sessionsCb); } catch (Exception ignored) { }
+        for (MediaController c : watched) c.unregisterCallback(mediaCb);
         if (home == this) { home = null; HomeService.changed = null; }
         tw.close();
         try { getSystemService(ConnectivityManager.class).unregisterNetworkCallback(netCb); } catch (Exception ignored) { }
@@ -332,14 +334,34 @@ public class MainActivity extends Activity {
     private final BroadcastReceiver tick = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             updateClock();
+            showCachedWeather();   // it may have become too old
             updateIndicators();
             refreshWeather();
         }
     };
 
     private final BroadcastReceiver packages = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) { Apps.invalidate(); rebuild(); }
+        @Override public void onReceive(Context c, Intent i) {
+            Apps.invalidate();
+            ui.removeCallbacks(appsChanged);
+            ui.postDelayed(appsChanged, 800);   // an update sends several of these in a row
+        }
     };
+
+    private String shownApps = "";   // apps and widgets the screen was built with
+
+    /** The screen is only built again when an app it shows came, went or changed its name: most installs and updates change nothing on it. */
+    private final Runnable appsChanged = () -> {
+        if (!usedApps().equals(shownApps)) rebuild();
+        else if (drawer != null && drawer.getVisibility() == View.VISIBLE) fillDrawer();
+    };
+
+    private String usedApps() {
+        StringBuilder s = new StringBuilder();
+        for (String id : Apps.DEFAULTS.keySet()) { Apps.AppInfo a = Apps.slot(this, id); s.append(a == null ? "" : a.key() + a.label).append('|'); }
+        for (String[] t : TILE_NAMES) { int id = prefs.getInt("widget_" + t[0], -1); s.append(id != -1 && awm.getAppWidgetInfo(id) != null); }
+        return s.toString();
+    }
 
     private void applyImmersive() {
         View d = getWindow().getDecorView();
@@ -371,7 +393,7 @@ public class MainActivity extends Activity {
 
     /** Our bar and pages lie above the camera's picture: they step aside at once and come back with the same state. */
     private void onReverse(boolean on) {
-        if (on) { closeDrawer(); Ui.closeDialogs(); }
+        if (on) { closeDrawer(); Ui.closeDialogs(); dropOld(); }
         if (barSheet != null) barSheet.cover(on);
         if (carSheet != null) carSheet.cover(on);   // the menu is closed, and only a finger on this screen opens it
     }
@@ -392,14 +414,31 @@ public class MainActivity extends Activity {
 
     void hideSheets() {
         ui.removeCallbacks(hideSheets);
+        dropOld();
         if (barSheet != null) barSheet.show(false);
         if (carSheet != null) { carSheet.show(false); drawerSheet.show(false); }
     }
 
-    private void removeSheets() {
+    private android.view.ViewTreeObserver.OnGlobalLayoutListener placeSheets;
+    private final List<Sheet> leaving = new java.util.ArrayList<>();   // bar and car page of the previous screen, until the new ones are drawn over them
+    private final Runnable oldGone = this::dropOld;
+
+    private void dropOld() {
+        ui.removeCallbacks(oldGone);
+        for (Sheet s : leaving) s.remove();
+        leaving.clear();
+    }
+
+    /** keep: the bar and the car page stay a moment, else the tiles show up while the screen is rebuilt. */
+    private void removeSheets(boolean keep) {
         ui.removeCallbacks(hideSheets);
-        if (barSheet != null) barSheet.remove();
-        if (carSheet != null) { carSheet.remove(); drawerSheet.remove(); }
+        dropOld();
+        // the window outlives each screen: what is not taken off it keeps every old screen in memory
+        if (placeSheets != null) getWindow().getDecorView().getViewTreeObserver().removeOnGlobalLayoutListener(placeSheets);
+        placeSheets = null;
+        if (drawerSheet != null) drawerSheet.remove();
+        for (Sheet s : new Sheet[]{carSheet, barSheet}) if (s != null) { if (keep) leaving.add(s); else s.remove(); }
+        if (keep) ui.postDelayed(oldGone, 700);
         carSheet = drawerSheet = barSheet = null;
     }
 
@@ -426,11 +465,12 @@ public class MainActivity extends Activity {
 
     private void rebuild() {
         if (isFinishing() || isDestroyed()) return;   // a copy being replaced (see onCreate) would empty the colour list of the new one
-        removeSheets();
+        removeSheets(!paused && !tw.reversing);
         Ui.init(this);
         accent = prefs.getInt("accent", 0xFF2ED0EE);
         if (toDay != null) toDay.cancel();
         theme(prefs.getBoolean("day", false), accent);
+        shownApps = usedApps();
         vw = prefs.getBoolean("vw_icons", true);
         tileStyle = prefs.getInt("tile_style", LIKE_BAR);
         FrameLayout root = new FrameLayout(this);
@@ -472,14 +512,15 @@ public class MainActivity extends Activity {
             carPager.addView(homePages[1], new FrameLayout.LayoutParams(-1, -1));
             Sheet car = carSheet = new Sheet(this, carPager, !allowed), apps = drawerSheet = new Sheet(this, menu, !allowed);
             car.cover(tw.reversing);
-            pager.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
-                if (car != carSheet || pager.getWidth() == 0) return;   // an older screen
+            placeSheets = () -> {
+                if (pager.getWidth() == 0) return;
                 int[] at = new int[2];
                 pager.getLocationOnScreen(at);
                 android.graphics.Rect area = new android.graphics.Rect(at[0], at[1], at[0] + pager.getWidth(), at[1] + pager.getHeight());
                 car.place(area);
                 apps.place(area);
-            });
+            };
+            getWindow().getDecorView().getViewTreeObserver().addOnGlobalLayoutListener(placeSheets);
         }
         content.addView(middle, new LinearLayout.LayoutParams(-1, 0, 1));
         content.addView(bottomBar(), new LinearLayout.LayoutParams(-1, px(88)));
@@ -518,6 +559,15 @@ public class MainActivity extends Activity {
         if (Apps.isOwn(this, a)) { closeDrawer(); openSettings(); return true; }
         if (a != null && a.cn.getPackageName().equals(navPackage()) && nav.full(navPackage())) return true;
         return Apps.launch(this, a);
+    }
+
+    /** Key of the steering wheel: same as the icon of that app here, so the nav app grows from its tile instead of coming as a small window over another app. */
+    static void openFromKey(Context c, Apps.AppInfo a) {
+        MainActivity m = home;
+        String pkg = a.cn.getPackageName();
+        if (m == null || m.isDestroyed() || !pkg.equals(m.navPackage()) || !m.nav.full(pkg)) { Apps.launch(c, a); return; }
+        // its number was only guessed and it was closed since: open it the ordinary way
+        m.ui.postDelayed(() -> { if (m.paused && !Boolean.TRUE.equals(HomeService.sees(pkg))) Apps.launch(c, a); }, 1500);
     }
 
     private void chooseFor(String id) {
@@ -2117,7 +2167,7 @@ public class MainActivity extends Activity {
         boolean h24 = prefs.getBoolean("h24", true);
         Date now = new Date();
         clock.setText(new SimpleDateFormat(h24 ? "HH:mm" : "h:mm a", Locale.FRANCE).format(now));
-        boolean hasT = prefs.contains("w_temp");
+        boolean hasT = weatherFresh();
         topTemp.setText(hasT ? Math.round(prefs.getFloat("w_temp", 0)) + "°C" : "");
         topTemp.setVisibility(hasT ? View.VISIBLE : View.GONE);
         topSep.setVisibility(hasT ? View.VISIBLE : View.GONE);
@@ -2187,12 +2237,22 @@ public class MainActivity extends Activity {
 
     /** Headlights switch the home screen to night. */
     private void showCar() {
+        android.view.WindowManager.LayoutParams w = getWindow().getAttributes();
+        float level = tw.lights == 1 && prefs.getBoolean("night_dim", true) ? prefs.getInt("night_level", 35) / 100f : -1f;
+        if (w.screenBrightness != level) { w.screenBrightness = level; getWindow().setAttributes(w); }   // the lights or the setting changed
         if (tw.lights == lightsShown) return;
         lightsShown = tw.lights;
-        android.view.WindowManager.LayoutParams w = getWindow().getAttributes();
-        w.screenBrightness = tw.lights == 1 && prefs.getBoolean("night_dim", true) ? prefs.getInt("night_level", 35) / 100f : -1f;
-        getWindow().setAttributes(w);
         if (!navWindowOn()) rebuild();   // night colours of the drawn map; with the real map there is nothing to redraw
+    }
+
+    /** Reduced while it is read: a cover can be a huge picture, and Android stops the app that draws one of more than 100 MB. */
+    private static Bitmap cover(byte[] pic) {
+        android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeByteArray(pic, 0, pic.length, o);
+        o.inJustDecodeBounds = false;
+        for (o.inSampleSize = 1; Math.max(o.outWidth, o.outHeight) / o.inSampleSize > 800; ) o.inSampleSize *= 2;
+        return android.graphics.BitmapFactory.decodeByteArray(pic, 0, pic.length, o);
     }
 
     /** Cover embedded in the file the stock Music app plays, read once per file off the UI thread. */
@@ -2208,7 +2268,7 @@ public class MainActivity extends Activity {
             try {
                 r.setDataSource(path);
                 byte[] pic = r.getEmbeddedPicture();
-                if (pic != null) b = android.graphics.BitmapFactory.decodeByteArray(pic, 0, pic.length);
+                if (pic != null) b = cover(pic);
             } catch (Exception ignored) {
             } finally { try { r.release(); } catch (Exception ignored) { } }
             final Bitmap art = b;
@@ -2400,7 +2460,10 @@ public class MainActivity extends Activity {
             if (u == null || !(u.startsWith("content") || u.startsWith("file") || u.startsWith("android.resource"))) continue;
             // shortcut: decoded on the UI thread, covers are small; move to a thread if the tile ever stutters
             try (java.io.InputStream in = getContentResolver().openInputStream(android.net.Uri.parse(u))) {
-                Bitmap b = android.graphics.BitmapFactory.decodeStream(in);
+                java.io.ByteArrayOutputStream all = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[16384];
+                for (int n; (n = in.read(buf)) > 0; ) all.write(buf, 0, n);
+                Bitmap b = cover(all.toByteArray());
                 if (b != null) return b;
             } catch (Exception ignored) { }
         }
@@ -2523,7 +2586,7 @@ public class MainActivity extends Activity {
                 JSONObject cur = all.getJSONObject("current");
                 JSONObject day = all.optJSONObject("daily");
                 prefs.edit().putFloat("w_temp", (float) cur.getDouble("temperature_2m"))
-                        .putInt("w_code", cur.getInt("weather_code")).putLong("w_at", System.currentTimeMillis())
+                        .putInt("w_code", cur.getInt("weather_code")).putBoolean("w_day", cur.optInt("is_day", 1) == 1).putLong("w_at", System.currentTimeMillis())
                         .putFloat("w_wind", (float) cur.optDouble("wind_speed_10m", Double.NaN))
                         .putFloat("w_hum", (float) cur.optDouble("relative_humidity_2m", Double.NaN))
                         .putFloat("w_min", day == null ? Float.NaN : (float) day.getJSONArray("temperature_2m_min").getDouble(0))
@@ -2543,15 +2606,30 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    /** Two hours without Internet: the weather is not the one outside any more, better none than a wrong one. */
+    private boolean weatherFresh() { return prefs.contains("w_temp") && Math.abs(System.currentTimeMillis() - prefs.getLong("w_at", 0)) < 2 * 3600_000L; }
+
     private void showCachedWeather() {
         if (weatherTemp == null || !prefs.contains("w_temp")) return;
+        if (!weatherFresh()) {
+            for (TextView v : new TextView[]{weatherTemp, temp, p2Temp}) v.setText("--°");
+            for (TextView v : new TextView[]{p2Hi, p2Lo, p2Wind, p2Hum}) v.setText("–");
+            for (ImageView v : new ImageView[]{weatherIcon, p2Icon}) { v.setImageResource(R.drawable.ms_cloud_f); tint(v, FOG); }
+            for (TextView v : new TextView[]{weatherDesc, p2Desc}) v.setText("En attente d'Internet");
+            weatherRange.setVisibility(View.GONE);
+            p2City.setVisibility(View.GONE);
+            updateClock();
+            return;
+        }
         int t = Math.round(prefs.getFloat("w_temp", 0));
         int code = prefs.getInt("w_code", 0);
         weatherTemp.setText(t + "°");
         temp.setText(t + "°");
         int ic; int color; String d;
-        if (code == 0) { ic = R.drawable.ms_sunny_f; color = SUN; d = "Ensoleillé"; }
-        else if (code <= 3) { ic = R.drawable.ms_partly_cloudy_day_f; color = SUN; d = "Partiellement nuageux"; }
+        boolean sun = prefs.getBoolean("w_day", true);   // up, or it is night
+        if (code <= 1) { ic = sun ? R.drawable.ms_sunny_f : R.drawable.ms_dark_mode_f; color = SUN; d = sun ? "Ensoleillé" : "Ciel dégagé"; }
+        else if (code == 2) { ic = sun ? R.drawable.ms_partly_cloudy_day_f : R.drawable.ms_cloud_f; color = sun ? SUN : FOG; d = "Partiellement nuageux"; }
+        else if (code == 3) { ic = R.drawable.ms_cloud_f; color = FOG; d = "Couvert"; }
         else if (code <= 48) { ic = R.drawable.ms_foggy; color = FOG; d = "Brouillard"; }
         else if (code <= 67 || (code >= 80 && code <= 82)) { ic = R.drawable.ms_rainy_f; color = RAIN; d = "Pluie"; }
         else if (code <= 86) { ic = R.drawable.ms_weather_snowy_f; color = SNOW; d = "Neige"; }
@@ -2761,7 +2839,7 @@ public class MainActivity extends Activity {
         }
         if (slot.equals("nav")) {
             items.add("Navigation dans la tuile (fenêtre) : " + (navWindowOn() ? "activée" : "désactivée"));
-            items.add("Modifier l'adresse Domicile"); items.add("Modifier l'adresse Travail");
+            if (!navWindowOn()) { items.add("Modifier l'adresse Domicile"); items.add("Modifier l'adresse Travail"); }   // their buttons are on the drawn map only
         }
         new Ui.Dlg(this)
                 .setTitle("Tuile " + tileName(slot))

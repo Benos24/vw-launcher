@@ -42,3 +42,5 @@
 - Barres du haut et du bas : même aspect exigé par l'utilisateur (`barLook`, en miroir : teinte et ligne bleue côté pages) ; toute retouche se fait sur les deux. Les réglages s'ouvrent et se ferment sans animation : pendant celle-ci, Android fait glisser la fenêtre GPS en rectangle noir.
 - Réglages du launcher : nommés « Launcher » partout (choix de l'utilisateur), logo = trois curseurs violets sans cadre (`sliders`), jamais l'engrenage des autres réglages. Raccourci `Apps.own`, proposé en premier pour les places des deux barres seulement (`Apps.choices`).
 - Barre du bas (choix de l'utilisateur) : 4 raccourcis à gauche (`bot0` à `bot3`), accueil au centre, puis trait | changement de page, jour / nuit | température à droite.
+- `rebuild()` : la fenêtre survit à chaque écran, donc tout écouteur posé dessus se retire dans `removeSheets` (sinon l'ancien écran reste en mémoire). L'ancienne barre et l'ancienne page voiture restent 0,7 s (`leaving`) pour ne pas montrer les tuiles. Une appli installée ne reconstruit l'accueil que si elle y est affichée (`usedApps`).
+- Météo : plus rien après 2 h sans Internet (`weatherFresh`) ; la nuit, jamais de soleil (`w_day`).

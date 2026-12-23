@@ -141,7 +141,7 @@ public class HomeService extends AccessibilityService {
         if (Apps.prefs(this).contains("slot_" + swcSlot(code))) {
             Apps.AppInfo a = Apps.slot(this, swcSlot(code));
             if (a == null) return false; // mapped app was uninstalled: give the key back its normal action
-            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) Apps.launch(this, a);
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) MainActivity.openFromKey(this, a);
             return true;
         }
         if (code != KeyEvent.KEYCODE_BACK) return false;

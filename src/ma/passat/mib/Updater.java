@@ -109,6 +109,7 @@ final class Updater {
                     return;
                 }
                 if (Build.VERSION.SDK_INT >= 26 && !c.getPackageManager().canRequestPackageInstalls()) {
+                    if (!manual) { post(status, "Mise à jour " + tag + " disponible : Launcher → Autorisations → Mises à jour"); return; }   // never a page of Android by itself while driving
                     post(status, "Autorisez « Installer des applis inconnues » pour VW Launcher, puis relancez");
                     c.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + c.getPackageName()))
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));

@@ -655,6 +655,7 @@ public class SettingsActivity extends Activity {
             g.addView(c, share(96, i == 0 ? 0 : 14));
         }
         page.addView(g, at(-1, -2, 0, 12));
+        if (tile) return;   // the two address buttons are on the drawn map: the real one covers their place
         LinearLayout h = row(this);
         String[][] to = {{"home", "Domicile"}, {"work", "Travail"}};
         for (int i = 0; i < 2; i++) {
@@ -783,8 +784,10 @@ public class SettingsActivity extends Activity {
                 () -> open(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, me))));
         l.add(new Grant(R.drawable.ms_restart_alt, "Reste actif", getSystemService(android.os.PowerManager.class).isIgnoringBatteryOptimizations(getPackageName()), "Acceptez la demande",
                 () -> open(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, me))));
-        l.add(new Grant(R.drawable.ms_location_on_f, "Position", checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED, "Vitesse, météo, boussole",
-                () -> requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 1)));
+        l.add(new Grant(R.drawable.ms_location_on_f, "Position", checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED, "Météo, boussole, altitude", () -> {
+                    refusedBefore = shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION);
+                    requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 1);
+                }));
         String s = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
         l.add(new Grant(R.drawable.ms_music_note_f, "Titre en cours", s != null && s.contains(getPackageName()), "Activez VW Launcher",
                 () -> open(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))));
@@ -802,6 +805,16 @@ public class SettingsActivity extends Activity {
             l.add(g);
         }
         return l;
+    }
+
+    private boolean refusedBefore;
+
+    /** Refused twice, Android does not ask any more and answers no by itself: only the page of the app can still change it. */
+    @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
+        if (code != 1 || r.length == 0 || checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                || refusedBefore || shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)) return;
+        if (open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + getPackageName()))))
+            toast(this, "Touchez Autorisations, puis Position");
     }
 
     private void permissions() {
