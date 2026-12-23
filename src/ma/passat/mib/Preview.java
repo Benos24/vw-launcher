@@ -65,9 +65,10 @@ final class Preview extends View {
             if (day) box(0, y, w, 88, 0, 0xFFC3D4DF); else shade(0, y, 0, 88, y == 0 ? 0xFF000000 : 0xFF071C24, 0xFF000000, y == 0 ? 0xFF071C24 : 0xFF000000);
         box(0, 86, w, 2, 0, day ? 0xFF8FA9B8 : 0xFF0F3547);
         box(0, 632, w, 2, 0, day ? 0xFF8FA9B8 : 0xFF0F3547);
+        glyph(R.drawable.ms_volume_up_f, 899, 676, 54, accent);
         glyph(R.drawable.ms_view_carousel_f, 991, 676, 56, accent);
         glyph(day ? R.drawable.ms_dark_mode_f : R.drawable.ms_sunny_f, 1083, 676, 52, accent);
-        for (int x = 937; x <= 1136; x += 199) box(x, 662, 2, 28, 0, day ? 0xFF1F3542 : 0xFF5A5D63);
+        for (int x : new int[]{845, 1136}) box(x, 662, 2, 28, 0, day ? 0xFF1F3542 : 0xFF5A5D63);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(4);
         p.setColor(accent);

@@ -115,7 +115,13 @@ final class NavWindow {
         shown = true;
         gone = false;
         later(3000, a::navReady);
-        if (tasks.isEmpty() || destination) { open(intent, r); return; }
+        if (!destination && a.veil(true)) later(70, () -> { if (!gone) place(intent, r); });   // our cover first
+        else if (destination) open(intent, r);
+        else place(intent, r);
+    }
+
+    private void place(Intent intent, Rect r) {
+        if (tasks.isEmpty()) { open(intent, r); return; }
         last = "placer " + r.toShortString();
         move(r, Apps.WINDOWING_FREEFORM);
         boolean twice = wasFull;

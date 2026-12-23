@@ -1,0 +1,100 @@
+package ma.passat.mib;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Rect;
+import android.view.View;
+
+/**
+ * Last picture of the map and of the tiles beside it, shown while the unit's own volume panel is open under it. As large as the pages,
+ * transparent elsewhere. It takes the touches and hands them to the pages: Android makes a window that lets them through see-through (80 %).
+ */
+final class Still extends View {
+    private Bitmap last, before, now, was;
+    private long lastAt, beforeAt, nowAt;
+    private final android.graphics.Paint pen = new android.graphics.Paint();
+    private final Rect map = new Rect(), row = new Rect();
+    private boolean painted;          // the tiles come from "now", not from the picture
+
+    private final int top;            // of the pages on the screen
+    private final java.util.function.Supplier<View> pages;
+
+    Still(Context c, int top, java.util.function.Supplier<View> pages) { super(c); this.top = top; this.pages = pages; }
+
+    @Override public boolean onTouchEvent(android.view.MotionEvent e) {
+        if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) mine = map.contains((int) e.getRawX(), (int) e.getRawY());
+        // Where the finger is on the screen: this window may be parked under it, and in its own coordinates that looks like a wide swipe.
+        e.offsetLocation(e.getRawX() - e.getX(), e.getRawY() - top - e.getY());
+        if (!mine) pages.get().dispatchTouchEvent(e);   // same place, same size
+        return true;
+    }
+
+    /** Painter of the tiles page without its map, over which Android slides the map into place; null = none. */
+    java.util.function.Consumer<Canvas> veil;
+    boolean held;                     // the picture is wanted, over the veil too
+
+    private boolean mine;   // on the map, which is not there
+
+    boolean ready() { return last != null; }
+    long age() { return android.os.SystemClock.elapsedRealtime() - lastAt; }
+
+    void take(Bitmap b, Rect map, Rect row) {
+        this.map.set(map);
+        this.row.set(row);
+        painted = false;
+        if (before != null) before.recycle();
+        before = last;
+        beforeAt = lastAt;
+        last = b;
+        lastAt = android.os.SystemClock.elapsedRealtime();
+        invalidate();
+    }
+
+    /** The last one may already show the camera or the radar: the one before does not. */
+    void stepBack() {
+        if (last == null) return;
+        if (before == null) { if (age() < 1000) clear(); return; }
+        last.recycle();
+        last = before;
+        lastAt = beforeAt;
+        before = null;
+        invalidate();
+    }
+
+    void clear() {
+        if (last != null) last.recycle();
+        if (before != null) before.recycle();
+        last = before = now = was = null;
+        painted = false;
+        invalidate();
+    }
+
+    /** The tiles painted again in screen coordinates: their colours changed since the picture. */
+    void row(java.util.function.Consumer<Canvas> painter) {
+        if (row.isEmpty()) return;
+        was = painted ? now : null;
+        now = Bitmap.createBitmap(row.width(), row.height(), Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(now);
+        c.translate(-row.left, -row.top);
+        painter.accept(c);
+        painted = true;
+        nowAt = android.os.SystemClock.uptimeMillis();
+        invalidate();
+    }
+
+    @Override protected void onDraw(Canvas c) {
+        c.translate(0, -top);
+        if (veil != null) { c.save(); veil.accept(c); c.restore(); if (!held) return; }
+        if (last == null) return;
+        c.drawBitmap(last, map, map, null);
+        if (was != null) c.drawBitmap(was, row.left, row.top, null); else c.drawBitmap(last, row, row, null);
+        if (!painted) return;
+        float in = Math.min(1, (android.os.SystemClock.uptimeMillis() - nowAt) / 160f);
+        pen.setAlpha(Math.round(255 * in));
+        c.drawBitmap(now, row.left, row.top, pen);
+        if (in < 1) postInvalidateOnAnimation();
+    }
+
+    @Override public boolean hasOverlappingRendering() { return veil != null; }
+}

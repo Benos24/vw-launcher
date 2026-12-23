@@ -855,6 +855,7 @@ final class Ui {
             w.getDecorView().setSystemUiVisibility(((Activity) c).getWindow().getDecorView().getSystemUiVisibility()
                     | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
             if (home) {
+                MainActivity.freeStill();
                 OPEN.add(this);   // the others leave with their screen
                 if (!android.provider.Settings.canDrawOverlays(c)) ((MainActivity) c).hideNav();   // else it opens under the map
             }

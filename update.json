@@ -1,5 +1,5 @@
 {
-  "version": "3.8",
-  "apk": "releases/VW-Launcher-3.8.apk",
-  "notes": "• Radio : l'émission en cours s'affiche sous la station et dans le lecteur du haut, et change en direct\n• Les boutons station suivante / précédente marchent avec NavRadio\n• Tuiles en relief, plus visibles (5 styles au choix : Affichage → Tuiles)\n• CarPlay : vrai logo quand il n'y a pas de pochette, et titre qui suit le morceau joué\n• Lecteur du haut assorti aux tuiles, sans bande sombre\n• Volume : son panneau s'affiche entier par-dessus la page voiture\n• Le bouton soleil / lune change l'accueil en même temps que Waze"
+  "version": "3.9",
+  "apk": "releases/VW-Launcher-3.9.apk",
+  "notes": "• Volume : la barre du haut entière devient le volume et se remplit ; glissez le doigt, ou touchez + et −\n• Nouveau bouton volume dans la barre du bas\n• Le panneau de volume d'origine ne passe plus par-dessus l'accueil\n• La carte revient dans sa tuile sans glisser\n• Un appui long juste après Accueil ne change plus de page\n• Réglages et menu répondent plus vite après le retour à l'accueil\n• Si la barre de volume ne s'affiche pas : désactivez puis réactivez « VW Launcher » dans l'accessibilité d'Android"
 }

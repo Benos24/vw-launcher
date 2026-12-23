@@ -99,6 +99,7 @@ public class MainActivity extends Activity {
     private Tw tw;
     private NavWindow nav;
     private Sheet carSheet, drawerSheet, barSheet;  // null: pages and menu are drawn in this window, and the nav window has to be hidden
+    private boolean volumeOpen, volumeFrozen;   // the top bar shows the volume; the picture covers the panel of the unit
     private HomePager carPager;
     private boolean touching;             // a finger is on the pages: nothing may bring the map over them
     boolean topResumed, paused;   // read by NavWindow
@@ -144,7 +145,7 @@ public class MainActivity extends Activity {
             @Override public void onMedia() { if (tw.source != pickedSource || tw.phone != pickedPhone) refreshController(); showMedia(); }
             @Override public void onReverse(boolean on) { MainActivity.this.onReverse(on); }
             @Override public void onIgnition(boolean on) { MainActivity.this.onIgnition(on); }
-            @Override public void onVolume() { MainActivity.this.onVolume(); }
+            @Override public void onVolume(int level, boolean muted, int max) { MainActivity.this.onVolume(level, muted, max); }
         });
         tw.open();
         deleteFile("map.jpg");   // picture of the tile kept by 2.8 to 3.1
@@ -206,12 +207,15 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         paused = false;
+        resumedAt = SystemClock.elapsedRealtime();
         // While guiding, Maps shrinks itself into a floating picture as soon as something covers it. Moving it before that has settled leaves it small for good (seen at 1.5 s).
         if (wasStopped && navShrinks()) navHeldUntil = SystemClock.elapsedRealtime() + 3500;
         wasStopped = false;
         ui.removeCallbacks(hideSheets);
         if (barSheet != null) barSheet.show(true);
-        if (carSheet != null) { if (homePage == 1) { homePages[1].setTranslationX(0); carSheet.show(true); } else carSheet.standBy(); }
+        if (volumeSheet != null) { hold(volumeFrozen); if (volumeOpen) volumeSheet.show(true); shootSoon(1000); }
+        if (carSheet != null && homePage == 1) { homePages[1].setTranslationX(0); carSheet.show(true); }
+        ui.postDelayed(reserve, 1000);
         tw.home();
         if (prefs.getBoolean("dirty", false)) { prefs.edit().putBoolean("dirty", false).apply(); Apps.invalidate(); if (!prefs.contains("w_temp")) nextWeather = 0; rebuild(); }
         else if (resized()) rebuild();
@@ -396,6 +400,14 @@ public class MainActivity extends Activity {
     private Runnable barRoom = () -> { };
 
     private final Runnable hideSheets = this::hideSheets;
+    /** Windows waiting beside the screen, made once the home screen is there: each new one blocks us until the unit has given it its surface. */
+    private final Runnable reserve = this::reserve;
+
+    private void reserve() {
+        if (paused) return;
+        if (carSheet != null && homePage == 0 && !touching && homePages[1].getTranslationX() >= homePager.getWidth()) carSheet.standBy();
+        if (volumeSheet != null && !volumeOpen) volumeSheet.standBy();
+    }
     /** Units that pause the home screen as soon as the map is in its tile: no second pause when an app opens. */
     private final Runnable leftHome = () -> { if (paused) hideSheets(); };
 
@@ -405,7 +417,7 @@ public class MainActivity extends Activity {
     static void forget() { if (home != null) { home.nav.forget(); home.tw.retry(); } }
 
     /** An app opens, wherever it was asked from (tile, bar, steering wheel). */
-    static void left() { if (home != null) home.nav.left(); }
+    static void left() { if (home != null) { home.nav.left(); home.veil(false); } }
 
     /** Back with the menu open closes the menu. */
     static boolean backTaken(boolean up) {
@@ -418,7 +430,7 @@ public class MainActivity extends Activity {
     /** Our bar and pages lie above the camera's picture: they step aside at once and come back with the same state. */
     private void onReverse(boolean on) {
         if (on) { dropDrawer(); Ui.closeDialogs(); dropOld(); }
-        if (on) volumeHole(null);
+        if (volumeSheet != null) { volumeSheet.cover(on); stillSheet.cover(on); if (on) still.stepBack(); else shootSoon(1500); }
         if (barSheet != null) barSheet.cover(on);
         if (carSheet != null) carSheet.cover(on);   // the menu is closed, and only a finger on this screen opens it
     }
@@ -441,8 +453,11 @@ public class MainActivity extends Activity {
 
     void hideSheets() {
         ui.removeCallbacks(hideSheets);
+        ui.removeCallbacks(reserve);
+        veil(false);
         dropOld();
-        volumeHole(null);
+        volumeGone();
+        if (volumeSheet != null) { volumeSheet.show(false); stillSheet.show(false); }
         if (barSheet != null) barSheet.show(false);
         if (carSheet != null) { carSheet.show(false); drawerSheet.show(false); }
     }
@@ -461,14 +476,15 @@ public class MainActivity extends Activity {
     private void removeSheets(boolean keep) {
         ui.removeCallbacks(hideSheets);
         dropOld();
-        volumeHole(null);
+        volumeGone();
+        if (volumeSheet != null) { volumeSheet.remove(); stillSheet.remove(); ui.removeCallbacks(shoot); still.clear(); }
         // the window outlives each screen: what is not taken off it keeps every old screen in memory
         if (placeSheets != null) getWindow().getDecorView().getViewTreeObserver().removeOnGlobalLayoutListener(placeSheets);
         placeSheets = null;
         if (drawerSheet != null) drawerSheet.remove();
         for (Sheet s : new Sheet[]{carSheet, barSheet}) if (s != null) { if (keep) leaving.add(s); else s.remove(); }
         if (keep) ui.postDelayed(oldGone, 700);
-        carSheet = drawerSheet = barSheet = null;
+        carSheet = drawerSheet = barSheet = volumeSheet = stillSheet = null;
     }
 
     /** Day or night, in one go: every colour slides to its other value, on the spot. */
@@ -485,9 +501,28 @@ public class MainActivity extends Activity {
         toDay.addUpdateListener(a -> {
             float at = (float) a.getAnimatedValue();
             recolour(at, at == (on ? 1 : 0) ? null : aside);
+            if (at == (on ? 1 : 0) && stillOld && volumeFrozen) still.row(this::drawRow);   // once: each painting costs a frame
         });
+        // the picture has the old colours: thrown away, or, with the unit's panel under it, its tiles are painted again and the map waits for the end
+        stillOld = stillSheet != null && volumeFrozen && still.ready();
+        if (stillSheet != null && !stillOld) { hold(false); still.clear(); shootSoon(map ? 750 : 350); }
         toDay.start();
         sign.run();
+    }
+
+    private boolean stillOld;
+
+    /** Weather and compass as they are now, where the picture has them. */
+    private void drawRow(Canvas c) { drawTiles(c, tilesRow); }
+
+    private void drawTiles(Canvas c, View v) {
+        int[] p = new int[2];
+        View root = (View) homePages[0].getRootView().findViewById(android.R.id.content);
+        root = ((ViewGroup) root).getChildAt(0);
+        root.getBackground().draw(c);
+        v.getLocationOnScreen(p);
+        c.translate(p[0], p[1]);
+        v.draw(c);
     }
 
     private Boolean asked;   // day or night last asked from the unit
@@ -544,6 +579,7 @@ public class MainActivity extends Activity {
             barSheet.cover(tw.reversing);
             barSheet.show(!paused);
         }
+        if (HomeService.running) volumeBar();
         FrameLayout middle = new FrameLayout(this);
         boolean allowed = Settings.canDrawOverlays(this);
         // shortcut: without "over other apps" the service's windows do the job, but they also cover dialogs; the permission is the better way
@@ -581,6 +617,7 @@ public class MainActivity extends Activity {
                 int[] at = new int[2];
                 pager.getLocationOnScreen(at);
                 android.graphics.Rect area = new android.graphics.Rect(at[0], at[1], at[0] + pager.getWidth(), at[1] + pager.getHeight());
+                if (stillSheet != null) stillSheet.place(area);
                 car.place(new android.graphics.Rect(area.left, area.top, area.right, area.bottom + px(LIP)));
                 apps.place(area);   // last: the menu lies above the car page
                 if (!placed[0]) { placed[0] = true; Ui.raiseDialogs(); }
@@ -757,6 +794,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < 4; i++) r.addView(slot("bot" + i, 48, 92));   // the driver's shortcuts on the left, the launcher's own buttons on the right
         r.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         r.addView(separator(this));
+        r.addView(barIcon(R.drawable.ms_volume_up_f, 58, "Volume", v -> volumeKey()));
         r.addView(barIcon(R.drawable.ms_view_carousel_f, 64, "Changer d'affichage d'accueil", v -> { closeDrawer(); showHomePage((homePage + 1) % homePages.length, true); }));
         ViewGroup mode = (ViewGroup) barIcon(R.drawable.ms_sunny_f, 52, "", v -> setDay(!day));
         sign = () -> {
@@ -837,6 +875,7 @@ public class MainActivity extends Activity {
 
     private final Runnable pagesSettled = () -> {
         topAt(homePage);
+        if (volumeFrozen) hold(true); else shootSoon(350);
         if (carSheet != null) {
             if (homePage == 0 && !paused) carSheet.standBy();
             if (!nav.shown) showNav(false);
@@ -849,8 +888,9 @@ public class MainActivity extends Activity {
      * changes page even when a tile or an Android widget keeps the touch for itself.
      */
     private class HomePager extends FrameLayout {
-        private float downX, downY;
+        private float downX, downY, base;   // base: where the pages were when the finger took them
         private boolean swiped;
+        private int finger;
         private android.view.VelocityTracker vt;
         private final int slop = ViewConfiguration.get(MainActivity.this).getScaledTouchSlop() * 2;
         HomePager(Context c) { super(c); }
@@ -859,8 +899,9 @@ public class MainActivity extends Activity {
             if (Math.abs(dx) <= slop || Math.abs(dx) <= 1.5f * Math.abs(dy)) return;
             swiped = true;
             ui.removeCallbacks(pagesSettled);
-            for (View v : homePages) v.animate().cancel();   // a new swipe takes over the one still sliding
-            if (carSheet != null) { homePages[1].setTranslationX(pageAt(1, -homePage * homePager.getWidth())); carSheet.show(true); }
+            for (View v : homePages) v.animate().cancel();   // a new swipe takes over the one still sliding, from where it is
+            base = homePages[1].getTranslationX() - homePager.getWidth();
+            if (carSheet != null) carSheet.show(true);
             MotionEvent cancel = MotionEvent.obtain(e);
             cancel.setAction(MotionEvent.ACTION_CANCEL);
             super.dispatchTouchEvent(cancel);
@@ -871,7 +912,7 @@ public class MainActivity extends Activity {
         @Override public boolean dispatchTouchEvent(MotionEvent e) {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    downX = e.getX(); downY = e.getY(); swiped = false;
+                    downX = e.getX(); downY = e.getY(); swiped = false; finger = e.getPointerId(0);
                     touching = true;
                     barBack();   // the pages get the finger: no panel is in front
                     if (tw.reversing) { tw.reversing = false; onReverse(false); }   // nor the camera: its end was missed
@@ -879,10 +920,11 @@ public class MainActivity extends Activity {
                     vt = android.view.VelocityTracker.obtain();
                     break;
                 case MotionEvent.ACTION_MOVE:
+                    if (e.findPointerIndex(finger) != 0) break;   // the first finger left: the page stays where it is
                     float dx = e.getX() - downX;
                     if (!swiped) claim(e);
                     if (swiped) {
-                        float at = -homePage * getWidth() + dx;   // page follows the finger, never past the first or last one
+                        float at = base + dx;   // page follows the finger, never past the first or last one
                         at = Math.max(-(homePages.length - 1) * getWidth(), Math.min(0, at));
                         for (int i = 0; i < homePages.length; i++) homePages[i].setTranslationX(pageAt(i, at));
                         topFollowsPages();
@@ -896,6 +938,7 @@ public class MainActivity extends Activity {
                         float d = e.getX() - downX, v = 0;
                         if (vt != null) { vt.addMovement(e); vt.computeCurrentVelocity(1000); v = vt.getXVelocity(); }
                         boolean fling = Math.abs(v) > 350 && Math.signum(v) == Math.signum(d);
+                        if (e.getPointerId(0) != finger || e.getActionMasked() == MotionEvent.ACTION_CANCEL) { d = 1 - homePages[1].getTranslationX() / getWidth() > .5f == (homePage == 1) ? 0 : homePage == 1 ? getWidth() : -getWidth(); v = 0; }   // the nearest page
                         int target = homePage + (d < -getWidth() / 10f || fling && d < 0 ? 1 : d > getWidth() / 10f || fling && d > 0 ? -1 : 0);
                         showHomePage(Math.max(0, Math.min(homePages.length - 1, target)), true);
                     }
@@ -1056,6 +1099,7 @@ public class MainActivity extends Activity {
         r.addView(gap(this, 16));
         LinearLayout right = col(this);
         LinearLayout top = row(this);
+        tilesRow = top;
         top.addView(widgetOr("weather", weatherTile()), weight(1));
         top.addView(gap(this, 14));
         top.addView(widgetOr("speed", speedTile()), weight(1));
@@ -1386,7 +1430,13 @@ public class MainActivity extends Activity {
         LinearLayout t = tileBox("weather");
         weatherCity = text(this, "Météo", 20, 0xFFD8DADD, false);   // fixed title; the town is on the car page
         t.addView(tileHeader(weatherCity, "weather"));
-        LinearLayout mid = col(this);   // spread over the whole height: the words end on the line of the compass heading
+        LinearLayout mid = new LinearLayout(this) {   // spread over the whole height: the words end on the line of the compass heading
+            @Override protected void onMeasure(int w, int h) {
+                weatherDesc.setVisibility(MeasureSpec.getSize(h) < px(150) ? GONE : VISIBLE);   // the unit's own bar takes room: no words cut in two
+                super.onMeasure(w, h);
+            }
+        };
+        mid.setOrientation(LinearLayout.VERTICAL);
         mid.setGravity(Gravity.CENTER_HORIZONTAL);
         LinearLayout r = row(this);
         r.setGravity(Gravity.CENTER);
@@ -2088,6 +2138,7 @@ public class MainActivity extends Activity {
     /** Top bar during a swipe: 0 = tiles page (clock, date), 1 = car page (player); in between, one fades out, then the other in. */
     private void topAt(float p) {
         if (topInfo == null) return;
+        if (volumeOpen && p > 0) freeStill();   // both pages move under it; in its own window, the car page slides over it
         topInfo.setAlpha(Math.max(0, 1 - 2 * p));
         topInfo.setVisibility(p < 0.5f ? View.VISIBLE : View.INVISIBLE);
         mini.setAlpha(Math.max(0, 2 * p - 1));
@@ -2103,7 +2154,7 @@ public class MainActivity extends Activity {
      */
     private class PullBar extends FrameLayout {
         private float downX, downY;
-        private boolean pulled;
+        private boolean pulled, shaded;
         private final boolean behind;
         PullBar(Context c, boolean behind) { super(c); this.behind = behind; }
         private boolean pull() {
@@ -2118,6 +2169,7 @@ public class MainActivity extends Activity {
             panelSeen = false;
             pulledAt = now;
             pullUntil = now + 5000;
+            volumeGone();
             barSheet.standBy();
             ui.removeCallbacks(panelWatch);
             ui.postDelayed(panelWatch, 300);
@@ -2125,6 +2177,8 @@ public class MainActivity extends Activity {
         }
         @Override public boolean dispatchTouchEvent(MotionEvent e) {
             int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) shaded = !behind && Ui.dialogOpen();
+            if (shaded && a != MotionEvent.ACTION_OUTSIDE) { if (a == MotionEvent.ACTION_UP) Ui.closeDialogs(); return true; }   // darkened with the rest: a tap there closes the window, like anywhere around it
             if (a == MotionEvent.ACTION_OUTSIDE) {   // the unit's bar or panel is being used: a little longer, 20 s at most
                 if (pulling) pullUntil = Math.min(pulledAt + 20_000, SystemClock.elapsedRealtime() + 5000);
                 return false;
@@ -2142,79 +2196,240 @@ public class MainActivity extends Activity {
         }
     }
 
-    private long pulledAt = -10_000, pullUntil, volumeUntil;
+    private long pulledAt = -10_000, pullUntil;
     private boolean pulling, panelSeen;
 
-    /** Our bar again, unless the volume panel is there. */
     private void barBack() {
         ui.removeCallbacks(panelWatch);
         pulling = false;
-        if (barSheet != null && !paused && volumeUntil == 0) barSheet.show(true);
+        if (barSheet != null && !paused) barSheet.show(true);
     }
 
-    /** The unit shows its volume panel, always under our windows: the bar steps aside, the car page and the menu let it through. */
-    private void onVolume() {
-        ui.removeCallbacks(volumeOver);
-        volumeUntil = SystemClock.elapsedRealtime() + 2550;
-        ui.postDelayed(volumeOver, 2550);
-        if (barSheet == null || paused) return;
-        barSheet.standBy();
-        if (volumeAt != null) volumeHole(volumeAt);   // where it was last time, at once
-        volumeTries = 0;
-        ui.removeCallbacks(volumePlace);
-        ui.postDelayed(volumePlace, 60);
+    private boolean volumeLeaving;
+    private Sheet volumeSheet;
+    private VolumeBar volumeBar;
+    private int volumeHeard;    // last level said by the unit
+    private boolean volumeMute;
+
+    /** The top bar as the volume, ready beside the screen. */
+    private void volumeBar() {
+        VolumeBar v = volumeBar = new VolumeBar(this, new VolumeBar.Knob() {
+            @Override public void level(int l) { freeze(); ordered(); tw.setVolume(l); }
+            @Override public void mute(boolean on) { freeze(); ordered(); tw.mute(on); }
+            @Override public void released() { ui.removeCallbacks(volumeOver); ui.postDelayed(volumeOver, 2650); ordered(); }
+        });
+        still = new Still(this, px(88), () -> homePager);
+        // In the layer of the car page, the menu and our windows, and added first: all of them pass over it, only the panel lies under.
+        stillSheet = new Sheet(this, still, !Settings.canDrawOverlays(this));
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        stillSheet.place(new android.graphics.Rect(0, px(88), dm.widthPixels, dm.heightPixels - px(88)));
+        stillSheet.cover(tw.reversing);
+        if (!paused) { stillSheet.standBy(); shootSoon(1200); }
+        v.setAlpha(0);   // waits unseen: a window moved in place first shows what it had
+        // Not in a PullBar: a quick slide back and forth drifts down a little, was taken for that gesture and uncovered the unit's panel.
+        volumeSheet = new Sheet(this, v, true);
+        volumeSheet.place(new android.graphics.Rect(0, 0, dm.widthPixels, px(88)));
+        volumeSheet.cover(tw.reversing);
+        if (!paused) volumeSheet.standBy();
     }
 
-    private android.graphics.Rect volumeAt;
-    private int volumeTries;
+    private Sheet stillSheet;
+    private Still still;
+    private View tilesRow;      // weather and compass
+    private long shotTook;
 
-    /** The panel's true place, read from Android; never seen: there is no panel, nothing stays open on the map. */
-    private final Runnable volumePlace = new Runnable() {
+    /** One second between two pictures; three where the unit is slow at it. */
+    private final Runnable shoot = new Runnable() {
         @Override public void run() {
-            if (volumeUntil == 0) return;
-            android.graphics.Rect r = HomeService.atTop("com.tw.service", px(88));
-            if (r != null) volumeHole(volumeAt = r);
-            else if (++volumeTries < 10) ui.postDelayed(this, 60);
-            else volumeHole(null);
+            ui.removeCallbacks(this);
+            if (paused || stillSheet == null) return;   // onResume starts it again
+            ui.postDelayed(this, shotTook > 100 ? 3000 : 1000);
+            Still s = still;
+            if (!shootable() || tilesRow == null) return;
+            View tile = ((ViewGroup) homePages[0]).getChildAt(0);   // the map, its drawing or a widget
+            int[] at0 = new int[2];
+            tile.getLocationOnScreen(at0);
+            android.graphics.Rect map = new android.graphics.Rect(at0[0], at0[1], at0[0] + tile.getWidth(), at0[1] + tile.getHeight());
+            android.graphics.Rect all = new android.graphics.Rect(0, px(88), getResources().getDisplayMetrics().widthPixels, map.bottom);
+            int[] p = new int[2];
+            tilesRow.getLocationOnScreen(p);
+            android.graphics.Rect row = new android.graphics.Rect(map.right, px(88), all.right, p[1] + tilesRow.getHeight() + px(7));
+            map.top = px(88);
+            if (HomeService.systemOver(all, map)) return;
+            long at = SystemClock.elapsedRealtime();
+            HomeService.picture(b -> {
+                shotTook = SystemClock.elapsedRealtime() - at;
+                if (b == null) return;
+                if (s != still || !shootable() || HomeService.systemOver(all, map)) { b.recycle(); return; }
+                s.take(b, map, row);
+            });
         }
     };
 
-    private Sheet volumeRim;
-    private android.graphics.Rect volumeOpen;   // open now
+    /** The tiles page, at rest, with nothing of ours over it. */
+    private boolean shootable() {
+        return !paused && still.veil == null && homePage == 0 && !touching && !volumeFrozen && !tw.reversing && !pulling && !Ui.dialogOpen() && (toDay == null || !toDay.isRunning())
+                && drawer != null && drawer.getVisibility() != View.VISIBLE && homePages[1].getTranslationX() >= homePager.getWidth();
+    }
+
+    private void shootSoon(int ms) { ui.removeCallbacks(shoot); ui.postDelayed(shoot, ms); }
 
     /**
-     * The panel's window is wider than the frame drawn in it: a hole of that size shows the map around the frame. So the pages are
-     * opened well inside the frame only, and its edge is drawn again by us, over the pages. null = whole again.
+     * The unit's own panel can neither be kept from opening nor hidden (system app): 2.5 s under our windows, right below the unit's
+     * bar, 144 dots high with its frame. The car page covers it; on the tiles page, the last picture of the map and tiles does.
      */
-    private void volumeHole(android.graphics.Rect r) {
-        if (r != null && (barSheet == null || tw.reversing)) r = null;
-        if (java.util.Objects.equals(r, volumeOpen)) return;   // each notch of the knob comes here
-        volumeOpen = r;
-        if (volumeRim != null) { volumeRim.remove(); volumeRim = null; }
-        if (r == null) {
-            if (carSheet != null) { carSheet.hole(null); drawerSheet.hole(null); }
-            return;
-        }
-        float dp = getResources().getDisplayMetrics().density;
-        android.graphics.Rect in = new android.graphics.Rect(r.left + (int) (20 * dp), r.top + (int) (26 * dp), r.right - (int) (20 * dp), r.bottom - (int) (30 * dp));
-        if (carSheet != null) { carSheet.hole(in); drawerSheet.hole(in); }
-        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
-        g.setColor(0xFF000000);
-        g.setStroke(Math.round(2 * dp), WHITE);
-        g.setCornerRadius(10 * dp);
-        View rim = new View(this);
-        rim.setBackground(new android.graphics.drawable.InsetDrawable(g, (int) (5 * dp), (int) (10 * dp), (int) (5 * dp), (int) (14 * dp)));
-        volumeRim = new Sheet(this, rim, true).untouchable();
-        volumeRim.place(r);
-        volumeRim.hole(in);
-        volumeRim.show(true);
+    private void hold(boolean on) {
+        if (stillSheet == null) return;
+        still.animate().cancel();
+        still.setAlpha(1);
+        boolean show = on && still.ready() && (carSheet != null || homePage == 0 && !menuOpen() && !Ui.dialogOpen());
+        if (still.held != show) { still.held = show; if (still.veil != null) still.invalidate(); }
+        if (show || still.veil != null) stillSheet.show(true); else if (!paused) stillSheet.standBy();
     }
 
-    private final Runnable volumeOver = () -> {
-        volumeUntil = 0;
-        volumeHole(null);
-        if (!pulling) barBack();
+    /**
+     * Android 13 slides a free window in from the corner each time it comes back to the front, whatever the order says. Meanwhile
+     * our own tiles page, painted again with its empty map tile, covers it: the map then appears in its place at once.
+     */
+    private long resumedAt;     // Android says "top" later than "resumed"
+
+    boolean veil(boolean on) {
+        ui.removeCallbacks(unveil);
+        if (stillSheet == null || on && (carSheet == null || homePage != 0 || paused || !topResumed && SystemClock.elapsedRealtime() - resumedAt > 3000 || tw.reversing)) return false;
+        if (!on && still.veil == null) return false;
+        still.veil = on ? c -> drawTiles(c, homePages[0]) : null;
+        still.invalidate();
+        if (!on) { hold(volumeFrozen); return false; }
+        ui.postDelayed(() -> { if (stillSheet != null && !paused) hold(volumeFrozen); }, 32);   // painted first: a window moved at once still shows what it had
+        ui.postDelayed(unveil, 720);
+        return true;
+    }
+
+    private final Runnable unveil = this::unveil;
+
+    private void unveil() {
+        if (stillSheet == null || still.veil == null) return;
+        if (volumeFrozen) veil(false);
+        else still.animate().alpha(0).setDuration(140).withEndAction(() -> veil(false)).start();
+    }
+
+    /** A window or the menu opens: without pages in windows of their own, it would lie under the picture. */
+    static void freeStill() { if (home != null && home.stillSheet != null && home.carSheet == null && !home.paused) home.stillSheet.standBy(); }
+
+    private void onVolume(int level, boolean muted, int max) {
+        volumeHeard = level;
+        volumeMute = muted;
+        if (volumeSheet == null || paused) return;
+        panelUntil = SystemClock.elapsedRealtime() + 2650;
+        freeze();
+        showVolume(level, muted, max, 2650);
+    }
+
+    private long panelUntil;        // the unit's panel may be open until then
+
+    /** Before the unit opens its panel. */
+    private void freeze() {
+        if (volumeFrozen && !volumeLeaving) return;
+        volumeFrozen = true;
+        hold(true);
+    }
+
+    /** Button of the bottom bar: opens the volume; the map stays live until the level changes. A second tap closes it. */
+    private void volumeKey() {
+        if (volumeSheet == null) { toast(this, "Activez « VW Launcher » : Launcher → Autorisations"); return; }
+        if (paused) return;
+        closeDrawer();
+        if (volumeOpen && !volumeLeaving) {
+            ui.removeCallbacks(volumeOver);
+            ui.postDelayed(volumeOver, Math.max(0, panelUntil - SystemClock.elapsedRealtime()));   // never before the unit's panel
+        } else if (tw.level >= 0) showVolume(tw.level, tw.muted, tw.levels, 5000);
+        else {   // nothing said since the start
+            tw.askVolume();
+            ui.postDelayed(() -> {
+                int l = tw.level >= 0 ? tw.level : tw.volume;
+                if (paused || volumeSheet == null || volumeOpen) return;
+                if (l >= 0) showVolume(l, tw.muted, tw.levels, 5000);
+                else toast(this, "Volume pas encore connu : tournez une fois la molette");
+            }, 400);
+        }
+    }
+
+    private void showVolume(int level, boolean muted, int max, int ms) {
+        volumeHeard = level;
+        volumeMute = muted;
+        if (!volumeOpen) {
+            volumeOpen = true;
+            volumeSound();
+            volumeBar.setAlpha(0);
+            volumeSheet.show(true);
+        } else if (volumeLeaving) hold(volumeFrozen);
+        volumeLeaving = false;
+        volumeBar.animate().cancel();   // it may be fading out
+        volumeBar.animate().alpha(1).setDuration(140).withEndAction(null).start();
+        if (!volumeBar.held && SystemClock.elapsedRealtime() >= ownUntil) volumeBar.set(level, muted, max);
+        ui.removeCallbacks(volumeOver);
+        ui.postDelayed(volumeOver, ms);
+    }
+
+    private long ownUntil;
+
+    /** The answers come late: with quick taps, the one to the first tap would put the figure back and lose a step. Ours stays until the unit has settled. */
+    private void ordered() {
+        ownUntil = SystemClock.elapsedRealtime() + 900;
+        ui.removeCallbacks(volumeTruth);
+        ui.postDelayed(volumeTruth, 900);
+    }
+
+    /** The unit did not follow the finger: what it said last is what is heard. */
+    private final Runnable volumeTruth = () -> { if (volumeOpen && !volumeBar.held) volumeBar.set(volumeHeard, volumeMute, volumeBar.max); };
+
+    private final Runnable volumeOver = new Runnable() {
+        @Override public void run() {
+            if (!volumeOpen) return;
+            if (volumeBar.held) { ui.postDelayed(this, 500); return; }
+            VolumeBar v = volumeBar;
+            volumeLeaving = true;
+            if (still != null) still.animate().alpha(0).setDuration(220).start();
+            v.animate().alpha(0).setDuration(220).withEndAction(() -> { if (v.held) { volumeLeaving = false; v.setAlpha(1); hold(volumeFrozen); } else if (v == volumeBar) volumeGone(); }).start();
+        }
     };
+
+    private void volumeGone() {
+        if (!volumeOpen) return;
+        volumeOpen = volumeLeaving = volumeFrozen = volumeBar.held = false;
+        ui.removeCallbacks(volumeOver);
+        volumeBar.animate().cancel();
+        volumeBar.setAlpha(0);
+        hold(false);
+        if (stillOld) { still.clear(); stillOld = false; }
+        shootSoon(150);
+        if (!paused) volumeSheet.standBy();
+    }
+
+    /** Logo, name and colour of what is playing, as in the player of the top bar. */
+    private void volumeSound() {
+        int colour = 0xFF2A5C8E, ink = 0, high = px(66), wide = high;
+        String name = "Volume";
+        android.graphics.drawable.Drawable d = null;
+        if (cur != null) {
+            Object[] src = source(cur.pkg);
+            Bitmap b = radio() ? trimmed(cur.small) : cur.art;
+            name = radio() && cur.title != null ? cur.title : (String) src[0];
+            colour = radio() ? stationColor(cur.art) : musicColor();
+            if (b != null) {
+                wide = Math.min(px(140), high * b.getWidth() / b.getHeight());
+                d = new android.graphics.drawable.BitmapDrawable(getResources(), b);
+                if (radio()) d = new Duo(d, new android.graphics.drawable.BitmapDrawable(getResources(), dayLogo(b, deep(colour, .24f))), true);
+            } else {
+                boolean phone = isPhone(cur.pkg);
+                d = phone ? new Ui.PhoneLogo(this, false, false) : getDrawable((Integer) src[2]).mutate();
+                ink = phone ? Ui.PHONE : OVER;
+            }
+            int y = (px(88) - high) / 2;
+            d.setBounds(px(28), y, px(28) + wide, y + high);
+        }
+        volumeBar.sound(colour, d, ink, name);
+    }
 
     /** Our bar would cover the top of the panel: it comes back once the panel is closed, or a few seconds after the last touch. */
     private final Runnable panelWatch = new Runnable() {
@@ -2227,6 +2442,7 @@ public class MainActivity extends Activity {
     };
 
     private void openDrawer() {
+        freeStill();
         if (drawerSheet == null) hideNav();
         page = 0;
         menuLeaving = false;
@@ -2744,6 +2960,7 @@ public class MainActivity extends Activity {
         String before = cur == null ? null : cur.pkg;
         cur = nowPlaying();
         if (radio()) onAir(cur);
+        if (volumeOpen) volumeSound();   // another source meanwhile
         if (cur == null || before != null && !before.equals(cur.pkg) || cur.playing == wantPlaying) wantUntil = 0;
         if (SystemClock.elapsedRealtime() < wantUntil) {
             cur.pos = cur.position();   // the bar stops or restarts with the button
@@ -3202,6 +3419,7 @@ public class MainActivity extends Activity {
     /** An app is opening: nothing may put the map back over it. Ends when this screen is really covered, or after 4 s if nothing opened. */
     void holdNav() {
         nav.left();
+        veil(false);
         navHeldUntil = SystemClock.elapsedRealtime() + 4000;
         ui.removeCallbacks(replaceNav);
         ui.removeCallbacks(showNavRunnable);
@@ -3215,9 +3433,9 @@ public class MainActivity extends Activity {
     /** Puts the chosen nav app, live, over the tile. The same task is reused: the route keeps running. */
     private void showNav(boolean userAsked) {
         Apps.AppInfo a = Apps.slot(this, "nav");
-        if (!userAsked && navHeld()) {
+        if (!userAsked && (navHeld() || touching)) {   // the map takes the focus: Android would forget the press under way
             ui.removeCallbacks(showNavRunnable);
-            ui.postDelayed(showNavRunnable, navHeldUntil - SystemClock.elapsedRealtime() + 100);
+            ui.postDelayed(showNavRunnable, Math.max(100, navHeldUntil - SystemClock.elapsedRealtime() + 100));
             return;
         }
         if (Ui.dialogOpen() && !Settings.canDrawOverlays(this)) return;   // it would cover the dialog; closing that one brings us back here

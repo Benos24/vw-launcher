@@ -1,1 +1,7 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.waze"><uses-permission android:name="android.permission.FOREGROUND_SERVICE"/><application android:label="Waze"><activity android:name=".A" android:exported="true" android:launchMode="singleTask" android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity></application></manifest>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.waze">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="33" />
+    <application android:label="Waze" android:resizeableActivity="true" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".A" android:exported="true" android:launchMode="singleTask" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>
+    </application>
+</manifest>

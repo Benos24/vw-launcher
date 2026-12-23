@@ -9,3 +9,6 @@
 
 À contrôler avant chaque version : balayages rapides, menu, Waze plein écran puis Home plusieurs fois, panneau système (glisser vers le bas sur la barre du haut) ouvert puis fermé sur les deux pages, radio et musique, titre long et court.
 - Radio : compiler la version d'essai avec `twutil` en plus de `src` (jamais publiée), source 1, puis `am broadcast -a fausse.radio --ei freq 10030 [--es rds MEDI1]`.
+- Méthode et liste de contrôle : `AUDIT.md`.
+- `doigts/Doigts.java` : gestes à un ou plusieurs doigts, à vitesse réelle. Compiler (javac, d8), copier dans `/data/local/tmp/doigts.jar`, puis `CLASSPATH=/data/local/tmp/doigts.jar app_process / Doigts doigt,début,durée,x0,y0,x1,y1…` (un argument par doigt).
+- `volume` : faux panneau de volume d'origine. `am broadcast -n com.tw.service/.R1 -a fausse.radio --ei vol 9` l'ouvre, `am broadcast -a fausse.radio --ei vol 9` donne le niveau au launcher : envoyer les deux ensemble.

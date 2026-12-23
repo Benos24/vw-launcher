@@ -43,20 +43,35 @@ public class HomeService extends AccessibilityService {
         return false;
     }
 
-    /** Place on screen of that app's window touching the top bar, null when Android does not tell. */
-    static android.graphics.Rect atTop(String pkg, int bar) {
+    /** Something else (radar, warning, volume panel) lies over this part of the screen. */
+    static boolean systemOver(android.graphics.Rect part, android.graphics.Rect map) {
         HomeService s = me;
-        if (s == null) return null;
+        if (s == null) return false;
+        android.graphics.Rect r = new android.graphics.Rect();
         try {
             for (android.view.accessibility.AccessibilityWindowInfo w : s.getWindows()) {
-                AccessibilityNodeInfo r = w.getRoot();
-                if (r == null || !pkg.contentEquals(String.valueOf(r.getPackageName()))) continue;
-                android.graphics.Rect at = new android.graphics.Rect();
-                w.getBoundsInScreen(at);
-                if (at.top < bar && at.height() < 3 * bar && !at.isEmpty()) return at;
+                if ("VW Launcher".contentEquals(String.valueOf(w.getTitle()))) continue;
+                w.getBoundsInScreen(r);
+                // the map and its own little windows stay in their tile
+                if (w.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM && r.right <= map.right && r.left >= map.left && r.top >= map.top) continue;
+                if (android.graphics.Rect.intersects(r, part)) return true;
             }
         } catch (Exception ignored) { }
-        return null;
+        return false;
+    }
+
+    /** Picture of the screen, kept in memory only. Null when Android refuses. */
+    static void picture(java.util.function.Consumer<android.graphics.Bitmap> to) {
+        HomeService s = me;
+        if (s == null || android.os.Build.VERSION.SDK_INT < 30) { to.accept(null); return; }
+        try {
+            s.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, s.getMainExecutor(), new TakeScreenshotCallback() {
+                @Override public void onSuccess(ScreenshotResult r) {
+                    try (android.hardware.HardwareBuffer b = r.getHardwareBuffer()) { to.accept(android.graphics.Bitmap.wrapHardwareBuffer(b, r.getColorSpace())); }
+                }
+                @Override public void onFailure(int error) { to.accept(null); }
+            });
+        } catch (Exception e) { to.accept(null); }   // service switched on before this version: not allowed yet
     }
 
     static android.view.WindowManager windows() { return me.getSystemService(android.view.WindowManager.class); }

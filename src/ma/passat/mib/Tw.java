@@ -28,7 +28,7 @@ import java.util.concurrent.Executors;
  *    asked for current values (code, 255), and once told to give the sound back to the radio (keepPlaying).
  */
 final class Tw implements ServiceConnection {
-    interface Listener { void onCar(); void onMedia(); void onReverse(boolean on); void onIgnition(boolean on); void onVolume(); }
+    interface Listener { void onCar(); void onMedia(); void onReverse(boolean on); void onIgnition(boolean on); void onVolume(int level, boolean muted, int max); }
 
     /** What is playing, whatever the source. */
     static final class Now {
@@ -406,17 +406,29 @@ final class Tw implements ServiceConnection {
     /** Memory erased in the diagnostic. */
     void retry() { utilTries = 0; openUtil(); }
 
+    int level = -1, levels = 30;   // last level said by the unit, -1: none yet; its maximum
     private long volumeAsked, volumeUntil;
+
+    void askVolume() { ask(U_MUTE); }
 
     /**
      * The unit draws its volume panel for 2.5 s at this message, unless the top bit of the second number is set: then it only
      * refreshes a panel already there. Read in com.tw.service.
      */
-    private void volumePanel(int max) {
+    private void volumePanel(int level, int max) {
         long now = SystemClock.elapsedRealtime();
         if (now - volumeAsked < 1000 || max < 0 && now > volumeUntil) return;
         volumeUntil = now + 2500;
-        l.onVolume();
+        max &= Integer.MAX_VALUE;
+        l.onVolume(level & Integer.MAX_VALUE, level < 0, max == 0 ? 30 : max);
+    }
+
+    /** Same orders as the unit's own volume panel and quick settings. */
+    void setVolume(int v) { write(U_MUTE, 1, v); }
+    void mute(boolean on) { write(U_MUTE, 0, on ? 1 : 0); }
+
+    private void write(int code, int a, int b) {
+        if (util != null) try { util.getClass().getMethod("write", int.class, int.class, int.class).invoke(util, code, a, b); } catch (Throwable ignored) { }
     }
 
     private void ask(int code) {
@@ -426,7 +438,7 @@ final class Tw implements ServiceConnection {
     }
 
     void onUtil(int what, int a1, int a2, Object o) {
-        if (what == U_MUTE) { muted = a1 < 0; volumePanel(a2); l.onCar(); l.onMedia(); }   // top bit = mute
+        if (what == U_MUTE) { muted = a1 < 0; level = a1 & Integer.MAX_VALUE; if ((a2 & Integer.MAX_VALUE) != 0) levels = a2 & Integer.MAX_VALUE; volumePanel(a1, a2); l.onCar(); l.onMedia(); }   // top bit = mute
         else if (what == U_LIGHTS) { lights = a1 == 1 ? 1 : 0; l.onCar(); }
         else if (what == U_SOURCE) setSource(a1 & 255);
         else if (what == U_RADIO && a1 == 1) { band = a2; l.onMedia(); }

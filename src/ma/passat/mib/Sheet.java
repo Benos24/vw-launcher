@@ -35,8 +35,7 @@ final class Sheet {
         if (android.os.Build.VERSION.SDK_INT >= 30) lp.setFitInsetsTypes(0);   // screen coordinates, bar or no bar
     }
 
-    /** Only there to be seen: the finger reaches what lies under. */
-    Sheet untouchable() { lp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE; return this; }
+    int height() { return at.height(); }
 
     /** Same place on screen as the pages. */
     void place(Rect r) {
@@ -69,21 +68,6 @@ final class Sheet {
 
     /** Drawn and ready, but beside the screen: showing it later only moves a window, instead of creating and drawing one in mid-swipe. */
     void standBy() { park(true); visible(true); }
-
-    /** Lets a window of the unit that lies under this one show through (its volume panel), null = whole again. Screen coordinates. */
-    void hole(Rect r) {
-        if (r == null) { view.setForeground(null); return; }
-        Rect in = new Rect(r);
-        in.offset(-at.left, -at.top);
-        android.graphics.Paint clear = new android.graphics.Paint();
-        clear.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR));
-        view.setForeground(new android.graphics.drawable.Drawable() {
-            @Override public void draw(android.graphics.Canvas c) { c.drawRect(in, clear); }
-            @Override public void setAlpha(int a) { }
-            @Override public void setColorFilter(android.graphics.ColorFilter f) { }
-            @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
-        });
-    }
 
     void remove() {
         if (!added) return;
