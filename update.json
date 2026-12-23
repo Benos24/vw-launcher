@@ -1,5 +1,5 @@
 {
-  "version": "3.5",
-  "apk": "releases/VW-Launcher-3.5.apk",
-  "notes": "• CarPlay : la tuile Musique montre CarPlay, plus la dernière station de radio\n• Titres, artistes et stations trop longs : plus de mots coupés, ils rétrécissent ou défilent\n• Météo, boussole et boutons de la musique affichés en entier\n• Infos voiture (page d'essai) : température, vitesse, régime et batterie lus dans l'écran, bouton pour exporter Car info"
+  "version": "3.6",
+  "apk": "releases/VW-Launcher-3.6.apk",
+  "notes": "• Exporter Car info : copie directement sur la clé USB si elle est branchée, et bouton pour ouvrir les fichiers\n• CarPlay : la tuile Musique montre CarPlay, plus la dernière station de radio\n• Titres, artistes et stations trop longs : plus de mots coupés, ils rétrécissent ou défilent\n• Météo, boussole et boutons de la musique affichés en entier\n• Infos voiture (page d'essai) : température, vitesse, régime et batterie lus dans l'écran, bouton pour exporter Car info"
 }

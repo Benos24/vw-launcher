@@ -941,6 +941,13 @@ public class SettingsActivity extends Activity {
         link = null;
     }
 
+    /** The unit's file manager always starts on its first page; elsewhere Android can show Download itself. */
+    private void openFiles() {
+        Intent i = getPackageManager().getLaunchIntentForPackage("com.tw.twfileexplore");
+        MainActivity.left();   // the GPS must not come back over it
+        open(i != null ? i : new Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS));
+    }
+
     /** Trial: the unit's Car info app and what was heard, for the PC. */
     private void copyCarInfo(Car from, CarLink heard, View key) {
         key.setEnabled(false);   // one copy at a time
@@ -951,7 +958,7 @@ public class SettingsActivity extends Activity {
             String done = CarLink.export(getApplicationContext(), log);
             runOnUiThread(() -> {
                 key.setEnabled(true);
-                if (!isFinishing() && !isDestroyed()) new Dlg(this, "Export de Car info").message(done).mainKey("Fermer", null).show();
+                if (!isFinishing() && !isDestroyed()) new Dlg(this, "Export de Car info").message(done).key("Ouvrir les fichiers", this::openFiles).mainKey("Fermer", null).show();
             });
         }).start();
     }
