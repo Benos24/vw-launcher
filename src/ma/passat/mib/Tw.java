@@ -56,6 +56,7 @@ final class Tw implements ServiceConnection {
             VOL_MUTE = 42, GET_VOLUME = 46, GET_REVERSE = 52, MEDIA_NEXT = 55, MEDIA_PREV = 56, EXTENDED = 67;
     // TWUtil messages
     private static final int U_MUTE = 515, U_LIGHTS = 516, U_SOURCE = 769, U_RADIO = 1025, U_RDS = 1028;
+    private static final int U_BOX = 1281, BOX_CAR = 65;   // the car's box: only listened to, never write to it, it sets the car
 
     private final Context c;
     private final Listener l;
@@ -70,6 +71,8 @@ final class Tw implements ServiceConnection {
 
     int volume = -1, lights = -1, source = -1;   // -1: not reported yet
     boolean muted;
+    private float outside = Float.NaN;   // °C outside, measured by the car
+    private long outsideAt;
     int band, freq;
     String station = "";
     String title, artist, path;
@@ -240,6 +243,37 @@ final class Tw implements ServiceConnection {
         }, 600);
     }
 
+    private static Boolean themes;   // were the stock apps' day / night looks in use before we asked anything
+
+    /**
+     * Day or night for all of Android, which only the unit's own service may change: what the stock launcher tells it.
+     * Ignored while the unit is set to change by itself. The service then also gives the stock Radio, Bluetooth and Music
+     * their day / night looks: unless they were in use, a second message takes them off and leaves Android as asked.
+     */
+    static void night(Context c, boolean on) {
+        Context a = c.getApplicationContext();
+        if (themes == null) themes = themed(a);
+        tellNight(a, on, true);
+        if (themes) return;
+        tellNight(a, on, false);
+        new Handler(Looper.getMainLooper()).postDelayed(() -> { if (themed(a)) tellNight(a, on, false); }, 2500);   // done one by one by the unit: make sure
+    }
+
+    private static void tellNight(Context c, boolean on, boolean looks) {
+        c.sendBroadcast(new Intent("com.android.launcher.intent.action.DAY_NIGHT_CHANGED").setPackage("com.tw.service")
+                .putExtra("isNight", on).putExtra("curThemeSupportsDayNight", looks));
+    }
+
+    static boolean themed(Context c) {
+        for (String p : new String[]{"com.tw.radio", "com.tw.bt", "com.tw.music"})
+            try {
+                android.content.pm.ApplicationInfo i = c.getPackageManager().getApplicationInfo(p, 0);
+                String[] looks = (String[]) android.content.pm.ApplicationInfo.class.getField("resourceDirs").get(i);
+                if (looks != null) for (String s : looks) if (s.contains(p + ".theme")) return true;
+            } catch (Exception ignored) { }
+        return false;
+    }
+
     /** The Bluetooth app only sends titles after having been asked once. */
     private void askBtTitle() { c.sendBroadcast(new Intent("com.unisound.intent.action.GET_ID3_INFO")); }
 
@@ -286,7 +320,7 @@ final class Tw implements ServiceConnection {
                 if (st.equals("CONNECTED")) phone = true; else if (st.equals("DISCONNECT")) phone = false; else break;
                 l.onMedia();
                 break;
-            case ACC_OFF: l.onIgnition(false); break;
+            case ACC_OFF: outside = Float.NaN; l.onCar(); l.onIgnition(false); break;
             case ACC_ON:   // the unit closes apps while it sleeps: ask everything again
                 if (xt == null) lost(null); else { call(GET_VOLUME); call(GET_REVERSE); }
                 for (int q : new int[]{U_MUTE, U_LIGHTS, U_SOURCE, U_RADIO, U_RDS}) ask(q);
@@ -312,7 +346,8 @@ final class Tw implements ServiceConnection {
             Class<?> k = Class.forName("android.tw.john.TWUtil");
             p.edit().putInt("tw_crashes", p.getInt("tw_crashes", 0) + 1).commit();
             Object u = k.getConstructor(int.class).newInstance(1);
-            int r = (Integer) k.getMethod("open", short[].class).invoke(u, (Object) new short[]{U_MUTE, U_LIGHTS, U_SOURCE, U_RADIO, U_RDS});
+            int r = (Integer) k.getMethod("open", short[].class).invoke(u, (Object) (utilTries < 3 ? new short[]{U_MUTE, U_LIGHTS, U_SOURCE, U_RADIO, U_RDS, U_BOX}
+                    : new short[]{U_MUTE, U_LIGHTS, U_SOURCE, U_RADIO, U_RDS}));   // refused three times: the radio matters more than the car's box
             if (r == 0) {
                 k.getMethod("start").invoke(u);
                 k.getMethod("addHandler", String.class, Handler.class).invoke(u, "radio", utilHandler);
@@ -342,6 +377,25 @@ final class Tw implements ServiceConnection {
         else if (what == U_RADIO && a1 == 1) { band = a2; l.onMedia(); }
         else if (what == U_RADIO && a1 == 2) { if (a2 != freq) station = ""; freq = a2; if (o instanceof String) station = ((String) o).trim(); l.onMedia(); }
         else if (what == U_RDS && o instanceof String) { station = ((String) o).trim(); l.onMedia(); }
+        else if (what == U_BOX && a1 == BOX_CAR && o instanceof byte[]) {   // several times a second
+            float t = outside((byte[]) o);
+            if (Float.isNaN(t)) return;
+            boolean changed = Float.isNaN(outside()) || Math.round(t) != Math.round(outside);
+            outside = t;
+            outsideAt = SystemClock.elapsedRealtime();
+            if (changed) l.onCar();
+        }
+    }
+
+    /** Temperature outside in °C, NaN when the car has said nothing for 10 minutes. */
+    float outside() { return SystemClock.elapsedRealtime() - outsideAt < 600_000 ? outside : Float.NaN; }
+
+    /** Frame 65 as the stock Car info app reads it. Kind 2: engine speed, speed, battery, then tenths of °C on bytes 7 and 8, mileage on 9 to 11, fuel. No mileage: nothing measured yet. */
+    static float outside(byte[] b) {
+        if (b.length < 13 || b[0] != 2) return Float.NaN;
+        int km = (b[9] & 255) << 16 | (b[10] & 255) << 8 | b[11] & 255;
+        float t = (short) (b[7] << 8 | b[8] & 255) / 10f;
+        return km == 0 || km == 0xFFFFFF || t < -50 || t > 80 ? Float.NaN : t;
     }
 
     /** Unit: FM in hundredths of MHz, AM (band 2) in kHz. */
@@ -436,7 +490,7 @@ final class Tw implements ServiceConnection {
                 + "\nRadio : " + frequency(band, freq) + "  " + station
                 + "\nMusique : " + title + "  " + musicPos / 1000 + "/" + musicDur / 1000 + " s"
                 + "\nBluetooth : " + btTitle + "  lecture : " + btPlaying
-                + "\nZLINK : " + zlink + "  relié : " + phone
+                + "\nTempérature de la voiture : " + (Float.isNaN(outside()) ? "rien reçu" : outside + " °C") + zlink + "  relié : " + phone
                 + "\nSon gardé au retour : " + kept + "\nPhares : " + lights + "  marche arrière : " + reversing;
     }
 }

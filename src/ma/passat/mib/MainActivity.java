@@ -72,7 +72,7 @@ public class MainActivity extends Activity {
     private boolean vw;
 
     private TextView clock, date, temp, mediaTime, weatherTemp, weatherDesc, weatherCity, mediaTitle, mediaArtist, mediaEnd;
-    private ImageView weatherIcon, mediaArt, playIcon, netIcon, gpsIcon;
+    private ImageView tempIcon, weatherIcon, mediaArt, playIcon, netIcon, gpsIcon;
     private View mediaBar, mediaFill, mediaKnob;
     private long lastFix;
     private ConnectivityManager.NetworkCallback netCb;
@@ -214,6 +214,7 @@ public class MainActivity extends Activity {
         if (prefs.getBoolean("dirty", false)) { prefs.edit().putBoolean("dirty", false).apply(); Apps.invalidate(); if (!prefs.contains("w_temp")) nextWeather = 0; rebuild(); }
         else if (resized()) rebuild();
         else if (prefs.getBoolean("day", false) != day) setDay(!day);   // changed in the settings
+        matchNight();
         applyImmersive();
         updateClock();
         startLocation();
@@ -422,6 +423,8 @@ public class MainActivity extends Activity {
     private void onIgnition(boolean on) {
         if (!on) { savePlace(); saveReport(); return; }
         HomeService.wake();
+        asked = null;
+        matchNight();
         updateClock();
         nextWeather = 0;
         refreshWeather();
@@ -476,6 +479,21 @@ public class MainActivity extends Activity {
         });
         toDay.start();
         sign.run();
+        matchNight();
+    }
+
+    private Boolean asked;   // day or night last asked from the unit
+
+    /** Maps and Waze follow Android's own day and night: it is made to follow ours. Asked once, the unit may refuse. */
+    private void matchNight() {
+        if (!prefs.getBoolean("gps_night", true)) { asked = null; return; }
+        if (asked != null && asked == day) return;
+        asked = day;
+        if (androidNight() == day) Tw.night(this, !day);
+    }
+
+    private boolean androidNight() {
+        return (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
     }
 
     private int nightColour() { return new int[]{0xFF000000, 0xFF050B14, 0xFF111214}[Math.min(2, prefs.getInt("bg", 0))]; }
@@ -736,11 +754,17 @@ public class MainActivity extends Activity {
         sign.run();
         r.addView(mode);
         r.addView(separator(this));
-        r.addView(icon(this, R.drawable.ms_thermometer, ORANGE, 34));
+        tempIcon = icon(this, R.drawable.ms_thermometer, ORANGE, 34);
+        LinearLayout out = row(this);   // as wide as "-12°": the buttons do not move when the figure changes
+        out.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        out.setMinimumWidth(px(116));
+        out.addView(tempIcon);
         temp = text(this, "--°", 42, INK, true);
         temp.setTypeface(montserrat(700));
         temp.setPadding(px(6), 0, 0, 0);
-        r.addView(temp);
+        out.addView(temp);
+        r.addView(out, new LinearLayout.LayoutParams(-2, -1));
+        showOutside();
         bar.addView(r, new FrameLayout.LayoutParams(-1, -1));
 
         FrameLayout home = new FrameLayout(this);   // on its own, at the exact centre of the screen
@@ -2207,6 +2231,7 @@ public class MainActivity extends Activity {
 
     private void updateClock() {
         if (clock == null) return;
+        showOutside();
         boolean h24 = prefs.getBoolean("h24", true);
         Date now = new Date();
         clock.setText(new SimpleDateFormat(h24 ? "HH:mm" : "h:mm a", Locale.FRANCE).format(now));
@@ -2284,6 +2309,18 @@ public class MainActivity extends Activity {
         android.view.WindowManager.LayoutParams w = getWindow().getAttributes();
         float level = tw.lights == 1 && prefs.getBoolean("night_dim", true) ? prefs.getInt("night_level", 35) / 100f : -1f;
         if (w.screenBrightness != level) { w.screenBrightness = level; getWindow().setAttributes(w); }   // the lights or the setting changed
+        showOutside();
+    }
+
+    /** Bottom bar: what the car measures, never the weather instead. 4 °C or less: a snowflake, the road may be icy. */
+    private void showOutside() {
+        if (temp == null) return;
+        float t = tw.outside();
+        int r = Math.round(t);
+        boolean ice = !Float.isNaN(t) && r <= 4;
+        temp.setText(Float.isNaN(t) ? "--°" : r + "°");
+        tempIcon.setImageResource(ice ? R.drawable.ms_ac_unit : R.drawable.ms_thermometer);
+        tint(tempIcon, ice ? ICE : ORANGE);
     }
 
     /** Reduced while it is read: a cover can be a huge picture, and Android stops the app that draws one of more than 100 MB. */
@@ -2704,7 +2741,7 @@ public class MainActivity extends Activity {
         if (weatherTemp == null) return;
         if (!weatherFresh()) {
             String why = prefs.contains("w_lat") ? "En attente d'Internet" : located() ? "En attente de position" : "Autoriser la localisation";
-            for (TextView v : new TextView[]{weatherTemp, temp, p2Temp}) v.setText("--°");
+            for (TextView v : new TextView[]{weatherTemp, p2Temp}) v.setText("--°");
             for (TextView v : new TextView[]{p2Hi, p2Lo, p2Wind, p2Hum}) v.setText("–");
             for (ImageView v : new ImageView[]{weatherIcon, p2Icon}) { v.setImageResource(R.drawable.ms_cloud_f); tint(v, FOG); }
             for (TextView v : new TextView[]{weatherDesc, p2Desc}) v.setText(why);
@@ -2716,7 +2753,6 @@ public class MainActivity extends Activity {
         int t = Math.round(prefs.getFloat("w_temp", 0));
         int code = prefs.getInt("w_code", 0);
         weatherTemp.setText(t + "°");
-        temp.setText(t + "°");
         int ic; int color; String d;
         boolean sun = prefs.getBoolean("w_day", true);   // up, or it is night
         if (code <= 1) { ic = sun ? R.drawable.ms_sunny_f : R.drawable.ms_dark_mode_f; color = SUN; d = sun ? "Ensoleillé" : "Ciel dégagé"; }
@@ -2765,7 +2801,7 @@ public class MainActivity extends Activity {
 
     /** Shown by the settings screen; kept in preferences because it lives in another activity. */
     private void saveReport() {
-        prefs.edit().putString("report", tw.report() + players() + "\n\nMétéo : " + weatherState + "\n\nNAVIGATION\n" + nav.report() + "\nFenêtres libres : " + freeformSupported() + "  pages au-dessus de la carte : " + (carSheet != null)
+        prefs.edit().putString("report", tw.report() + players() + "\nJour / nuit : launcher " + (day ? "jour" : "nuit") + ", Android " + (androidNight() ? "nuit" : "jour") + ", GPS " + (prefs.getBoolean("gps_night", true) ? "suit" : "libre") + ", thèmes d'origine " + (Tw.themed(this) ? "actifs" : "non") + "\n\nMétéo : " + weatherState + "\n\nNAVIGATION\n" + nav.report() + "\nFenêtres libres : " + freeformSupported() + "  pages au-dessus de la carte : " + (carSheet != null)
                 + "\n\nÉcran : Android " + android.os.Build.VERSION.RELEASE + " (niveau " + android.os.Build.VERSION.SDK_INT + ")  " + android.os.Build.DISPLAY).apply();
     }
 

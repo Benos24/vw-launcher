@@ -622,21 +622,22 @@ public class SettingsActivity extends Activity {
     private void navigation() {
         head(PAGES[2], null);
         boolean tile = prefs.getBoolean("nav_window", true) && !prefs.getBoolean("nav_window_failed", false);
+        float tall = tile ? 96 : 80;   // full screen: one row more, for the addresses
         LinearLayout r = row(this);
         for (int i = 0; i < 2; i++) {
             final boolean in = i == 0;
-            r.addView(pick(preview(in ? Preview.HOME : Preview.MAP, light, ground()), 236, in ? "Dans la tuile" : "En plein écran", 0, tile == in,
+            r.addView(pick(preview(in ? Preview.HOME : Preview.MAP, light, ground()), tile ? 236 : 234, in ? "Dans la tuile" : "En plein écran", 0, tile == in,
                     () -> set(prefs.edit().putBoolean("nav_window", in).remove("nav_window_failed"))), share(-2, i * 18));
         }
         page.addView(r, at(-1, -2, 0, 14));
-        sub(page, "Appli GPS", 18);
+        sub(page, "Appli GPS", tile ? 18 : 8);
         Apps.AppInfo now = Apps.slot(this, "nav");
         List<Apps.AppInfo> l = new ArrayList<>();
         if (now != null) l.add(now);
         for (Apps.AppInfo a : sorted()) if (l.size() < 3 && a != now && MAPS.matcher(a.name).find()) l.add(a);
         LinearLayout g = row(this);
         for (int i = 0; i <= 3; i++) {
-            if (i > l.size()) { g.addView(new View(this), share(96, 14)); continue; }
+            if (i > l.size()) { g.addView(new View(this), share(tall, 14)); continue; }
             Apps.AppInfo a = i < l.size() ? l.get(i) : null;
             LinearLayout c = row(this);
             c.setBackground(frame(a != null && a == now));
@@ -648,9 +649,10 @@ public class SettingsActivity extends Activity {
             if (a != null && a == now) c.addView(tick());
             press(c, 18);
             c.setOnClickListener(v -> { if (a == null) chooseFor("nav", "Appli GPS"); else { Apps.setSlot(this, "nav", a); set(prefs.edit()); } });
-            g.addView(c, share(96, i == 0 ? 0 : 14));
+            g.addView(c, share(tall, i == 0 ? 0 : 14));
         }
         page.addView(g, at(-1, -2, 0, 12));
+        page.addView(line(R.drawable.ms_dark_mode_f, "Le GPS suit le jour / nuit", "Maps et Waze réglés comme l'appareil", knob(prefs.getBoolean("gps_night", true)), () -> flip("gps_night")), at(-1, tall, 0, tile ? 16 : 14));
         if (tile) return;   // the two address buttons are on the drawn map: the real one covers their place
         LinearLayout h = row(this);
         String[][] to = {{"home", "Domicile"}, {"work", "Travail"}};
@@ -658,9 +660,9 @@ public class SettingsActivity extends Activity {
             final String[] x = to[i];
             String at = prefs.getString("addr_" + x[0], "");
             h.addView(line(i == 0 ? R.drawable.ms_home_f : R.drawable.ms_work_f, x[1], at.isEmpty() ? "Ajouter une adresse" : at, more(),
-                    () -> ask("Adresse " + x[1], "addr_" + x[0], "")), share(96, i * 18));
+                    () -> ask("Adresse " + x[1], "addr_" + x[0], "")), share(tall, i * 18));
         }
-        page.addView(h, at(-1, -2, 0, 16));
+        page.addView(h, at(-1, -2, 0, 14));
     }
 
     private void applications() {
