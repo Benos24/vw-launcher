@@ -291,14 +291,14 @@ final class Tw implements ServiceConnection {
         @Override public void handleMessage(Message m) { onUtil(m.what, m.arg1, m.arg2, m.obj); }
     };
 
-    /** Native vendor code: if it ever kills the launcher while opening, the mark stays and it is never tried again. */
+    /** Native vendor code: when it kills the launcher while opening, the mark stays. Three times in a row: never tried again. Once can be the power cut at that moment. */
     private void openUtil() {
         SharedPreferences p = Apps.prefs(c);
         if (closed || util != null) return;
-        if (p.getBoolean("tw_opening", false)) { utilState = "désactivé (a planté)"; return; }
+        if (p.getInt("tw_crashes", 0) >= 3) { utilState = "désactivé (a planté 3 fois)"; return; }
         try {
             Class<?> k = Class.forName("android.tw.john.TWUtil");
-            p.edit().putBoolean("tw_opening", true).commit();
+            p.edit().putInt("tw_crashes", p.getInt("tw_crashes", 0) + 1).commit();
             Object u = k.getConstructor(int.class).newInstance(1);
             int r = (Integer) k.getMethod("open", short[].class).invoke(u, (Object) new short[]{U_MUTE, U_LIGHTS, U_SOURCE, U_RADIO, U_RDS});
             if (r == 0) {
@@ -312,8 +312,11 @@ final class Tw implements ServiceConnection {
                 if (++utilTries < 6) ui.postDelayed(this::openUtil, 5000);   // not ready yet right after boot
             }
         } catch (Throwable e) { utilState = "absent (" + (e.getCause() == null ? e : e.getCause()).getClass().getSimpleName() + ")"; }
-        p.edit().putBoolean("tw_opening", false).apply();
+        p.edit().remove("tw_crashes").remove("tw_opening").commit();   // written at once: the power may go now
     }
+
+    /** Memory erased in the diagnostic. */
+    void retry() { utilTries = 0; openUtil(); }
 
     private void ask(int code) {
         if (util == null) return;

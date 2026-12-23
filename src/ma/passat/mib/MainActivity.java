@@ -80,6 +80,7 @@ public class MainActivity extends Activity {
     private AppWidgetManager awm;
     private String widgetSlot;
     private int widgetId = -1;
+    static final int WIDGETS = 1024;   // number of our widget host
     private static final int REQ_BIND = 11, REQ_CONF = 12;
     private static final String[][] TILE_NAMES = {{"nav", "Navigation"}, {"speed", "Boussole"}, {"weather", "Météo"}, {"media", "Musique"}};
     private FrameLayout drawer;
@@ -117,7 +118,6 @@ public class MainActivity extends Activity {
     private int tileTint;          // colour painted behind the music tile (cover or station), 0 = none yet
     private Bitmap tintOf;
     private int tint;
-    private int lightsShown = -1; // headlight state the screen was built for
     private TextView waitText;     // "Ouverture de…", only until the map has been shown once
     private View navArea;          // part of the map tile the nav window covers
     private long navLaunchAt;      // when it was launched: a stop right after = the unit opened it full screen
@@ -136,7 +136,7 @@ public class MainActivity extends Activity {
         loc = getSystemService(LocationManager.class);
         msm = getSystemService(MediaSessionManager.class);
         awm = AppWidgetManager.getInstance(this);
-        host = new AppWidgetHost(this, 1024);
+        host = new AppWidgetHost(this, WIDGETS);
         nav = new NavWindow(this);
         tw = new Tw(this, new Tw.Listener() {
             @Override public void onCar() { showCar(); }
@@ -212,6 +212,7 @@ public class MainActivity extends Activity {
         if (carSheet != null) { if (homePage == 1) { homePages[1].setTranslationX(0); carSheet.show(true); } else carSheet.standBy(); }
         tw.home();
         if (prefs.getBoolean("dirty", false)) { prefs.edit().putBoolean("dirty", false).apply(); Apps.invalidate(); if (!prefs.contains("w_temp")) nextWeather = 0; rebuild(); }
+        else if (resized()) rebuild();
         else if (prefs.getBoolean("day", false) != day) setDay(!day);   // changed in the settings
         applyImmersive();
         updateClock();
@@ -227,6 +228,19 @@ public class MainActivity extends Activity {
         if (prefs.getInt("nav_fails", 0) >= 2) navFailed();   // twice in a row: once can be anything that opened at the same moment
         ui.removeCallbacks(showNavRunnable);
         ui.postDelayed(showNavRunnable, homePager.getWidth() > 0 ? 60 : 350);   // after the first layout: the window goes exactly over the tile
+    }
+
+    private float drawnScale;
+
+    /** Right after the ignition Android has not counted its own bars yet and announces a taller screen: everything would stay too big. */
+    private boolean resized() { Ui.init(this); return Ui.scale != drawnScale; }
+
+    private final Runnable refit = () -> { if (!paused && resized()) rebuild(); };
+
+    @Override public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        ui.removeCallbacks(refit);
+        ui.postDelayed(refit, 300);   // several come in a row while starting
     }
 
     /** After an over-the-air update, tell the driver what changed (once per version). */
@@ -371,6 +385,8 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------------- layout
 
+    private static final int LIP = 17;   // the shadow under the map window, down to the first icon
+
     private Runnable barRoom = () -> { };
 
     private final Runnable hideSheets = this::hideSheets;
@@ -378,6 +394,9 @@ public class MainActivity extends Activity {
     private final Runnable leftHome = () -> { if (paused) hideSheets(); };
 
     private static MainActivity home;
+
+    /** What was learnt about the GPS window and the radio link, erased from the diagnostic. */
+    static void forget() { if (home != null) { home.nav.forget(); home.tw.retry(); } }
 
     /** Back with the menu open closes the menu. */
     static boolean backTaken(boolean up) {
@@ -463,6 +482,7 @@ public class MainActivity extends Activity {
         if (isFinishing() || isDestroyed()) return;   // a copy being replaced (see onCreate) would empty the colour list of the new one
         removeSheets(!paused && !tw.reversing);
         Ui.init(this);
+        drawnScale = Ui.scale;
         accent = prefs.getInt("accent", 0xFF2ED0EE);
         if (toDay != null) toDay.cancel();
         theme(prefs.getBoolean("day", false), accent);
@@ -495,7 +515,7 @@ public class MainActivity extends Activity {
         boolean allowed = Settings.canDrawOverlays(this);
         // shortcut: without "over other apps" the service's windows do the job, but they also cover dialogs; the permission is the better way
         boolean sheets = navWindowOn() && Apps.slot(this, "nav") != null && (allowed || HomeService.running);
-        View pager = home(sheets);
+        View pager = home(sheets), bottom = bottomBar();
         middle.addView(pager, new FrameLayout.LayoutParams(-1, -1));
         View menu = drawer();
         // Margins inside the pages, not around them: the car page then covers the shadow Android draws around the map window, visible by day.
@@ -505,7 +525,21 @@ public class MainActivity extends Activity {
             // the map must not show through
             homePages[1].setBackground(ground(px(88)));
             carPager = new HomePager(this);
-            carPager.addView(homePages[1], new FrameLayout.LayoutParams(-1, -1));
+            FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-1, -1);
+            cp.bottomMargin = px(LIP);
+            carPager.addView(homePages[1], cp);
+            FrameLayout lip = new FrameLayout(this), edge = new FrameLayout(this);   // top of the bottom bar, once more: the shadow of the map window falls on the real one
+            barLook(edge, Gravity.TOP);
+            FrameLayout.LayoutParams ep = new FrameLayout.LayoutParams(-1, px(88));
+            ep.bottomMargin = px(LIP - 88);
+            lip.addView(edge, ep);
+            lip.setOnTouchListener((v, e) -> {   // its touches are for the bar
+                MotionEvent m = MotionEvent.obtain(e);
+                boolean taken = bottom.dispatchTouchEvent(m);
+                m.recycle();
+                return taken;
+            });
+            carPager.addView(lip, new FrameLayout.LayoutParams(-1, px(LIP), Gravity.BOTTOM));
             Sheet car = carSheet = new Sheet(this, carPager, !allowed), apps = drawerSheet = new Sheet(this, menu, !allowed);
             car.cover(tw.reversing);
             placeSheets = () -> {
@@ -513,13 +547,13 @@ public class MainActivity extends Activity {
                 int[] at = new int[2];
                 pager.getLocationOnScreen(at);
                 android.graphics.Rect area = new android.graphics.Rect(at[0], at[1], at[0] + pager.getWidth(), at[1] + pager.getHeight());
-                car.place(area);
-                apps.place(area);
+                car.place(new android.graphics.Rect(area.left, area.top, area.right, area.bottom + px(LIP)));
+                apps.place(area);   // last: the menu lies above the car page
             };
             getWindow().getDecorView().getViewTreeObserver().addOnGlobalLayoutListener(placeSheets);
         }
         content.addView(middle, new LinearLayout.LayoutParams(-1, 0, 1));
-        content.addView(bottomBar(), new LinearLayout.LayoutParams(-1, px(88)));
+        content.addView(bottom, new LinearLayout.LayoutParams(-1, px(88)));
         root.addView(content);
         setContentView(root);
         applyImmersive();
@@ -911,7 +945,7 @@ public class MainActivity extends Activity {
         c.addView(rule, rp);
         LinearLayout w = row(this);
         w.setGravity(Gravity.CENTER_VERTICAL);
-        p2Icon = icon(this, R.drawable.ms_sunny_f, SUN, 54);
+        p2Icon = icon(this, R.drawable.ms_cloud_f, FOG, 54);
         w.addView(p2Icon);
         p2Temp = text(this, "–", 54, INK, false);   // everything here in the font of the clock and the date
         p2Temp.setTypeface(montserrat(700));
@@ -993,8 +1027,7 @@ public class MainActivity extends Activity {
 
     private View mapTile() {
         FrameLayout f = new FrameLayout(this);
-        boolean night = tw.lights == 1 && prefs.getBoolean("night_dim", true);
-        f.setBackground(box(navWindowOn() ? MAP_BOX : night ? 0xFF23262B : 0xFFE3E3E6, 10, 0, 0));
+        f.setBackground(navWindowOn() ? box(MAP_BOX, 10, 0, 0) : box(0xFF152A34, 0xFFDFE9E4, 10));
         f.setClipToOutline(true);
         mapTileView = f;
         Apps.AppInfo nav = Apps.slot(this, "nav");
@@ -1021,7 +1054,7 @@ public class MainActivity extends Activity {
             return f;
         }
         navArea = null;
-        MapPreview map = new MapPreview(this, night);
+        MapPreview map = new MapPreview(this);
         map.setOnClickListener(v -> { if (!open(Apps.slot(this, "nav"))) chooseFor("nav"); });
         map.setOnLongClickListener(v -> { tileMenu("nav"); return true; });
         f.addView(map, new FrameLayout.LayoutParams(-1, -1));
@@ -1034,11 +1067,12 @@ public class MainActivity extends Activity {
         f.addView(cards, cp);
 
         LinearLayout pill = row(this);
-        pill.setBackground(box(0xFFF7F7F8, 28, 0, 0));
+        pill.setBackground(box(0xFF0B151C, 0xFFF7F7F8, 28));
         pill.setElevation(px(3));
         pill.setPadding(px(22), 0, px(22), 0);
-        pill.addView(icon(this, R.drawable.ms_navigation_f, 0xFF2AA9C9, 26));
-        TextView t = text(this, "Ouvrir " + name, 20, 0xFF3A3D42, false);
+        pill.addView(icon(this, R.drawable.ms_navigation_f, ACCENT, 26));
+        TextView t = text(this, "Ouvrir " + name, 20, INK, false);
+        t.setTypeface(montserrat(700));
         t.setPadding(px(12), 0, 0, 0);
         pill.addView(t);
         pill.setOnClickListener(v -> { if (!open(Apps.slot(this, "nav"))) chooseFor("nav"); });
@@ -1048,7 +1082,8 @@ public class MainActivity extends Activity {
         pp.setMargins(px(24), 0, 0, px(24));
         f.addView(pill, pp);
 
-        FrameLayout search = roundButton(this, R.drawable.ms_search, 0xFF3A3D42, 0xFFF7F7F8, 0, 64, "Rechercher une adresse");
+        FrameLayout search = roundButton(this, R.drawable.ms_search, INK, 0, 0, 64, "Rechercher une adresse");
+        search.setBackground(box(0xFF0B151C, 0xFFF7F7F8, 32));
         search.setOnClickListener(v -> askAddress("Rechercher une destination", "", this::navigateTo));
         FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(px(64), px(64), Gravity.BOTTOM | Gravity.END);
         sp.setMargins(0, 0, px(24), px(24));
@@ -1058,25 +1093,32 @@ public class MainActivity extends Activity {
 
     private View destCard(String key, String title, int ic) {
         LinearLayout c = row(this);
-        c.setBackground(box(0xFFF7F7F8, 6, 0, 0));
+        c.setBackground(box(0xFF0B151C, 0xFFF7F7F8, 14));
         c.setElevation(px(3));
         c.setPadding(px(18), 0, px(14), 0);
         FrameLayout circ = new FrameLayout(this);
-        circ.setBackground(circle(0xFF2AA9C9, 0, 0));
-        circ.addView(icon(this, ic, WHITE, 30), new FrameLayout.LayoutParams(px(30), px(30), Gravity.CENTER));
+        circ.setBackground(circle(ACCENT, 0, 0));
+        ImageView sign = icon(this, ic, WHITE, 30);
+        live(sign, o -> ((ImageView) o).setColorFilter(blend(0xFF04222B, WHITE)));
+        circ.addView(sign, new FrameLayout.LayoutParams(px(30), px(30), Gravity.CENTER));
         c.addView(circ, lp(52, 52));
         LinearLayout tx = col(this);
         tx.setPadding(px(16), 0, 0, 0);
-        tx.addView(text(this, title, 22, 0xFF1A1C20, false));
+        TextView place = text(this, title, 22, INK, false);
+        place.setTypeface(montserrat(700));
+        tx.addView(place);
         String addr = prefs.getString("addr_" + key, "");
-        tx.addView(text(this, addr.isEmpty() ? "Appui long : définir l'adresse" : addr, 17, 0xFF55585E, false));
+        TextView where = text(this, addr.isEmpty() ? "Définir l'adresse" : addr, 18, SOFT, false);
+        where.setTypeface(montserrat(600));
+        where.setPadding(0, px(4), 0, 0);
+        tx.addView(where);
         c.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
         c.setOnClickListener(v -> {
             String a = prefs.getString("addr_" + key, "");
             if (a.isEmpty()) editAddress(key, title); else navigateTo(a);
         });
         c.setOnLongClickListener(v -> { editAddress(key, title); return true; });
-        press(c, 6);
+        press(c, 14);
         return c;
     }
 
@@ -1090,7 +1132,6 @@ public class MainActivity extends Activity {
     interface Text { void on(String s); }
 
     private void askAddress(String title, String current, Text cb) {
-        if (!Settings.canDrawOverlays(this)) hideNav();   // the dialog would otherwise open under the nav window
         Ui.Dlg d = new Ui.Dlg(this, title);
         d.field(current, "Adresse ou nom du lieu", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS)
                 .key("Annuler", null).mainKey("OK", () -> cb.on(d.typed())).show();
@@ -1297,7 +1338,7 @@ public class MainActivity extends Activity {
         mid.setGravity(Gravity.CENTER_HORIZONTAL);
         LinearLayout r = row(this);
         r.setGravity(Gravity.CENTER);
-        weatherIcon = icon(this, R.drawable.ms_partly_cloudy_day_f, SUN, 64);
+        weatherIcon = icon(this, R.drawable.ms_cloud_f, FOG, 64);
         r.addView(weatherIcon);
         weatherTemp = text(this, "--°", 60, INK, true);
         weatherTemp.setTypeface(montserrat(700));
@@ -2241,9 +2282,6 @@ public class MainActivity extends Activity {
         android.view.WindowManager.LayoutParams w = getWindow().getAttributes();
         float level = tw.lights == 1 && prefs.getBoolean("night_dim", true) ? prefs.getInt("night_level", 35) / 100f : -1f;
         if (w.screenBrightness != level) { w.screenBrightness = level; getWindow().setAttributes(w); }   // the lights or the setting changed
-        if (tw.lights == lightsShown) return;
-        lightsShown = tw.lights;
-        if (!navWindowOn()) rebuild();   // night colours of the drawn map; with the real map there is nothing to redraw
     }
 
     /** Reduced while it is read: a cover can be a huge picture, and Android stops the app that draws one of more than 100 MB. */
@@ -2390,7 +2428,7 @@ public class MainActivity extends Activity {
         }
         String title = cur == null ? null : cur.title, artist = cur == null ? null : cur.artist;
         fit(mediaTitle, title == null ? "Aucune lecture" : title, 30, 17, 3);
-        fit(mediaArtist, artist == null ? "" : artist, 20, 15, 1);
+        fit(mediaArtist, artist == null ? "" : artist, 20, 18, 1);
         Object[] look = source(cur == null ? mediaPackage() : cur.pkg);
         Bitmap art = cur == null ? null : cur.art;
         showRadio();
@@ -2414,6 +2452,7 @@ public class MainActivity extends Activity {
     private void fit(TextView v, String s, int max, int min, int lines) {
         if (s.contentEquals(v.getText()) && v.getTag() != null) return;
         v.setTag(s);
+        v.setMaxLines(lines);   // too long even at the smallest size: cut, never smaller
         v.setText(s);
         android.text.TextPaint p = new android.text.TextPaint(v.getPaint());
         int w = px(RADIO_TEXT);
@@ -2533,7 +2572,7 @@ public class MainActivity extends Activity {
         }
         if (altText != null && l.hasAltitude()) { put(altText, Math.round(l.getAltitude()) + " m"); altText.setContentDescription("Altitude " + altText.getText()); }
         place = l;
-        if (savedAt == 0 || SystemClock.elapsedRealtime() - savedAt > 60_000) savePlace();
+        if (savedAt == 0 || SystemClock.elapsedRealtime() - savedAt > 60_000) { savePlace(); if (!prefs.contains("w_temp")) showCachedWeather(); }
         refreshWeather();
     };
 
@@ -2546,15 +2585,16 @@ public class MainActivity extends Activity {
         place = null;
     }
 
+    private boolean located() { return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED; }
+
     private void startLocation() {
-        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            if (weatherDesc != null) weatherDesc.setText("Autoriser la localisation");
-            return;
-        }
+        showCachedWeather();
+        if (!located()) return;
         try {
-            if (loc.isProviderEnabled(LocationManager.GPS_PROVIDER))
+            // asked even while it is off: it then starts by itself when the driver switches it on
+            if (loc.getAllProviders().contains(LocationManager.GPS_PROVIDER))
                 loc.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, locListener);
-            if (loc.isProviderEnabled(LocationManager.NETWORK_PROVIDER))
+            if (loc.getAllProviders().contains(LocationManager.NETWORK_PROVIDER))
                 loc.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 60_000, 0, locListener);
             Location last = loc.getLastKnownLocation(LocationManager.GPS_PROVIDER);
             if (last == null) last = loc.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
@@ -2611,12 +2651,13 @@ public class MainActivity extends Activity {
     private boolean weatherFresh() { return prefs.contains("w_temp") && Math.abs(System.currentTimeMillis() - prefs.getLong("w_at", 0)) < 2 * 3600_000L; }
 
     private void showCachedWeather() {
-        if (weatherTemp == null || !prefs.contains("w_temp")) return;
+        if (weatherTemp == null) return;
         if (!weatherFresh()) {
+            String why = prefs.contains("w_lat") ? "En attente d'Internet" : located() ? "En attente de position" : "Autoriser la localisation";
             for (TextView v : new TextView[]{weatherTemp, temp, p2Temp}) v.setText("--°");
             for (TextView v : new TextView[]{p2Hi, p2Lo, p2Wind, p2Hum}) v.setText("–");
             for (ImageView v : new ImageView[]{weatherIcon, p2Icon}) { v.setImageResource(R.drawable.ms_cloud_f); tint(v, FOG); }
-            for (TextView v : new TextView[]{weatherDesc, p2Desc}) v.setText("En attente d'Internet");
+            for (TextView v : new TextView[]{weatherDesc, p2Desc}) v.setText(why);
             weatherRange.setVisibility(View.GONE);
             p2City.setVisibility(View.GONE);
             updateClock();
@@ -2744,6 +2785,7 @@ public class MainActivity extends Activity {
             ui.postDelayed(showNavRunnable, navHeldUntil - SystemClock.elapsedRealtime() + 100);
             return;
         }
+        if (Ui.dialogOpen() && !Settings.canDrawOverlays(this)) return;   // it would cover the dialog; closing that one brings us back here
         if (a == null || !navWindowOn() || nav.shown && !userAsked || !userAsked && (navPaused || paused)) return;
         if (!freeformSupported()) { if (userAsked) explainFreeform(); return; }   // never reopen it full screen by itself
         android.graphics.Rect r = navRect();
@@ -2976,14 +3018,13 @@ public class MainActivity extends Activity {
     /** Decorative light map like the MIB4 home tile. */
     static class MapPreview extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final boolean night;
-        MapPreview(Context c, boolean night) { super(c); this.night = night; }
+        MapPreview(Context c) { super(c); live(this, o -> ((View) o).invalidate()); }
         @Override protected void onDraw(Canvas c) {
             float sx = getWidth() / 760f, sy = getHeight() / 560f;
             c.scale(sx, sy);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeCap(Paint.Cap.ROUND);
-            p.setColor(night ? 0xFF3A3E46 : Color.WHITE);
+            p.setColor(blend(0xFF2C4A58, WHITE));
             p.setStrokeWidth(6);
             float[][] roads = {{0, 260, 760, 300}, {0, 470, 760, 420}, {300, 0, 330, 560}, {560, 0, 540, 560}};
             for (float[] r : roads) c.drawLine(r[0], r[1], r[2], r[3], p);
@@ -2991,16 +3032,16 @@ public class MainActivity extends Activity {
             curve.moveTo(40, 560);
             curve.cubicTo(110, 420, 180, 300, 260, 160);
             curve.cubicTo(300, 90, 330, 40, 360, 0);
-            p.setColor(night ? 0xFF9C8240 : 0xFFF3D27A);
+            p.setColor(col(ACCENT));
             p.setStrokeWidth(12);
             c.drawPath(curve, p);
-            p.setColor(0xFFD0D0D4);
+            p.setColor(blend(0xFF2C4A58, 0xFFD0D0D4));
             p.setStrokeWidth(2);
             c.drawRoundRect(380, 330, 610, 470, 6, 6, p);
             Path arrow = new Path();
             arrow.moveTo(448, 300); arrow.lineTo(434, 336); arrow.lineTo(448, 327); arrow.lineTo(462, 336); arrow.close();
             p.setStyle(Paint.Style.FILL);
-            p.setColor(0xFF2F9FD0);
+            p.setColor(col(INK));
             c.drawPath(arrow, p);
         }
     }

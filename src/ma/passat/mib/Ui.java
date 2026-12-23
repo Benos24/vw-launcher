@@ -471,7 +471,7 @@ final class Ui {
         f.setBackground(box(0xFF08090A, size * 0.11f, 0xFF1E2024, 1));
         live(f, o -> ((View) o).setElevation(px(4) * (1 - light)));   // on the pale menu a shadow is cut by the edge of its cell
         ImageView i = new ImageView(c);
-        Apps.Style s = vwStyle ? Apps.styleFor(a.label) : null;
+        Apps.Style s = vwStyle ? Apps.styleFor(a.name) : null;
         float inner;
         if (s != null) {
             i.setImageResource(s.icon);
@@ -488,7 +488,7 @@ final class Ui {
     /** Glyph for a bar slot: VW glyph if the app is known, otherwise its own icon. */
     static ImageView slotGlyph(Context c, Apps.AppInfo a, float size, boolean vwStyle) {
         ImageView i = new ImageView(c);
-        Apps.Style s = (a != null && vwStyle) ? Apps.styleFor(a.label) : null;
+        Apps.Style s = (a != null && vwStyle) ? Apps.styleFor(a.name) : null;
         if (a == null) {
             i.setImageResource(R.drawable.ms_add); // empty slot: "+" so it is not mistaken for the app menu
             tint(i, DIM);
@@ -558,6 +558,8 @@ final class Ui {
     static int dialogTop;
 
     static View dialogBar;   // that bar: darkened with the rest of the screen
+
+    static boolean dialogOpen() { for (android.app.Dialog d : OPEN) if (d != null && d.isShowing()) return true; return false; }
 
     static void closeDialogs() { for (android.app.Dialog d : new ArrayList<>(OPEN)) if (d.isShowing()) d.dismiss(); OPEN.clear(); }
 
@@ -745,7 +747,10 @@ final class Ui {
             // after the line above, which writes these flags too
             w.getDecorView().setSystemUiVisibility(((Activity) c).getWindow().getDecorView().getSystemUiVisibility()
                     | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
-            if (home) OPEN.add(this);   // the others leave with their screen
+            if (home) {
+                OPEN.add(this);   // the others leave with their screen
+                if (!android.provider.Settings.canDrawOverlays(c)) ((MainActivity) c).hideNav();   // else it opens under the map
+            }
             super.show();
             if (field != null) field.requestFocus();
             all.setAlpha(0);

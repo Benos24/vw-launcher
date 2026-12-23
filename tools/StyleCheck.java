@@ -106,7 +106,8 @@ class StationCheck {
                 {"", 10390, 31.63, -8.0, "u"}, {"", 10390, 34.03, -5.0, "aswat"},
                 {"", 10030, 48.85, 2.35, "-"}, {"", 10050, no, no, "-"}, {"", 8755, cLat, cLon, "-"}, {"", 0, cLat, cLon, "-"},
                 {"HIT RADIO", 8755, cLat, cLon, "hit"}, {"HitRadio", 0, no, no, "hit"}, {"MEDI 1", 0, no, no, "medi1"}, {"MEDINAFM", 0, no, no, "medina"},
-                {"MED RADIO", 0, no, no, "med"}, {"WHITNEY", 10030, cLat, cLon, "hit"}, {"WHITNEY", 8755, cLat, cLon, "-"}, {"Radio 2M", 0, no, no, "r2m"}};
+                {"MED RADIO", 0, no, no, "med"}, {"WHITNEY", 10030, cLat, cLon, "hit"}, {"WHITNEY", 8755, cLat, cLon, "-"}, {"Radio 2M", 0, no, no, "r2m"},
+                {"RADIO MARRAKECH", 0, no, no, "reg-marrakech"}, {"RADIO MARS", 0, no, no, "mars"}, {"RADIOMAR", 0, no, no, "mars"}};
         for (Object[] c : cases) TopwayCheck.eq(id((String) c[0], (Integer) c[1], (Double) c[2], (Double) c[3]), c[4]);
         java.lang.reflect.Field all = stations.getClass().getDeclaredField("ALL");
         all.setAccessible(true);

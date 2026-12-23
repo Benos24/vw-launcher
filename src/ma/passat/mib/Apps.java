@@ -22,10 +22,10 @@ import java.util.regex.Pattern;
 /** Installed apps, their VW-style glyphs, drawer order, hidden apps and slot assignments. */
 final class Apps {
     static final class AppInfo {
-        final String label;
+        final String label, name;   // shown (the driver may have renamed it), and its own: what the app is
         final ComponentName cn;
         final Drawable icon;
-        AppInfo(String l, ComponentName c, Drawable i) { label = l; cn = c; icon = i; }
+        AppInfo(String l, String n, ComponentName c, Drawable i) { label = l; name = n; cn = c; icon = i; }
         String key() { return cn.flattenToShortString(); }
         /** A drawable can sit in only one view at a time: hand each view its own copy. */
         Drawable fresh() {
@@ -129,9 +129,8 @@ final class Apps {
         for (ResolveInfo r : pm.queryIntentActivities(i, 0)) {
             ComponentName cn = new ComponentName(r.activityInfo.packageName, r.activityInfo.name);
             if (cn.getPackageName().equals(c.getPackageName())) continue;
-            String label = p.getString("rename_" + cn.flattenToShortString(), null);
-            if (label == null) label = String.valueOf(r.loadLabel(pm));
-            out.add(new AppInfo(label, cn, r.loadIcon(pm)));
+            String name = String.valueOf(r.loadLabel(pm));
+            out.add(new AppInfo(p.getString("rename_" + cn.flattenToShortString(), name), name, cn, r.loadIcon(pm)));
         }
         cache = out;
         return out;
@@ -139,7 +138,7 @@ final class Apps {
 
     /** The launcher's own settings, as a shortcut for the places of the two bars. */
     static AppInfo own(Context c) {
-        return new AppInfo("Launcher", new ComponentName(c, SettingsActivity.class), c.getDrawable(R.drawable.sliders_violet));
+        return new AppInfo("Launcher", "Launcher", new ComponentName(c, SettingsActivity.class), c.getDrawable(R.drawable.sliders_violet));
     }
 
     static boolean isOwn(Context c, AppInfo a) { return a != null && a.cn.getPackageName().equals(c.getPackageName()); }
@@ -161,7 +160,7 @@ final class Apps {
 
     static AppInfo matchFirst(Context c, String regex) {
         Pattern p = Pattern.compile(regex, Pattern.CASE_INSENSITIVE);
-        for (AppInfo a : all(c)) if (p.matcher(a.label.toLowerCase(Locale.ROOT)).find()) return a;
+        for (AppInfo a : all(c)) if (p.matcher(a.name.toLowerCase(Locale.ROOT)).find()) return a;
         return null;
     }
 
@@ -214,7 +213,7 @@ final class Apps {
         List<String> out = new ArrayList<>();
         for (String re : FIRST) {
             Pattern p = Pattern.compile(re, Pattern.CASE_INSENSITIVE);
-            for (AppInfo a : apps) if (!out.contains(a.key()) && p.matcher(a.label).find()) { out.add(a.key()); break; }
+            for (AppInfo a : apps) if (!out.contains(a.key()) && p.matcher(a.name).find()) { out.add(a.key()); break; }
         }
         return out;
     }

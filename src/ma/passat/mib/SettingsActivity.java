@@ -64,7 +64,7 @@ public class SettingsActivity extends Activity {
 
     @Override protected void onResume() { super.onResume(); build(); }
 
-    @Override protected void onPause() { super.onPause(); closeCar(); }
+    @Override protected void onPause() { super.onPause(); closeCar(); if (learning != null) learning.dismiss(); HomeService.learn = null; }
 
     @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) fullScreen(); }
 
@@ -522,7 +522,7 @@ public class SettingsActivity extends Activity {
             LinearLayout three = row(this);
             three.setGravity(Gravity.CENTER);
             int n = 0;
-            for (Apps.AppInfo x : Apps.ordered(this)) if (Apps.styleFor(x.label) != null && n < 3)
+            for (Apps.AppInfo x : Apps.ordered(this)) if (Apps.styleFor(x.name) != null && n < 3)
                 three.addView(appIcon(this, x, 58, first), at(58, 58, n++ == 0 ? 0 : 10, 0));
             icons.addView(pick(three, 100, first ? "Style VW" : "D'origine", 0, prefs.getBoolean("vw_icons", true) == first,
                     () -> set(prefs.edit().putBoolean("vw_icons", first))), share(-2, first ? 0 : 14));
@@ -632,7 +632,7 @@ public class SettingsActivity extends Activity {
         Apps.AppInfo now = Apps.slot(this, "nav");
         List<Apps.AppInfo> l = new ArrayList<>();
         if (now != null) l.add(now);
-        for (Apps.AppInfo a : sorted()) if (l.size() < 3 && a != now && MAPS.matcher(a.label).find()) l.add(a);
+        for (Apps.AppInfo a : sorted()) if (l.size() < 3 && a != now && MAPS.matcher(a.name).find()) l.add(a);
         LinearLayout g = row(this);
         for (int i = 0; i <= 3; i++) {
             if (i > l.size()) { g.addView(new View(this), share(96, 14)); continue; }
@@ -742,14 +742,18 @@ public class SettingsActivity extends Activity {
         page.addView(sv, p);
     }
 
+    private Dlg learning;   // waits for a key of the wheel: only while this screen is in front
+
     private void learnWheelKey() {
         if (!HomeService.running) {
             toast(this, "Activez d'abord « Fonctions de l'accueil » dans Autorisations");
             return;
         }
         Dlg d = new Dlg(this, "Touche du volant").message("Appuyez maintenant sur la touche du volant à utiliser…").key("Annuler", null);
-        d.setOnDismissListener(x -> HomeService.learn = null);
+        learning = d;
+        d.setOnDismissListener(x -> { HomeService.learn = null; learning = null; });
         HomeService.learn = code -> {
+            if (learning != d || isDestroyed()) return;   // left meanwhile
             d.dismiss();
             if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_HOME) { toast(this, "Cette touche ne peut pas être réaffectée"); return; }
             choose(keyName(code), false, null, app -> { Apps.setSlot(this, HomeService.swcSlot(code), app); refresh(); });
@@ -905,7 +909,21 @@ public class SettingsActivity extends Activity {
                 line(R.drawable.ms_car_repair_f, "Diagnostic", "À prendre en photo", more(), this::report));
         two(line(R.drawable.ms_restart_alt, "Tout remettre à zéro", "Demande confirmation", more(), () -> new Dlg(this, "Tout remettre à zéro ?")
                         .message("Raccourcis, applis choisies, adresses, couleurs et noms seront effacés.")
-                        .key("Annuler", null).redKey("Remettre à zéro", () -> { prefs.edit().clear().putBoolean("dirty", true).apply(); Apps.invalidate(); build(); }).show()), new View(this));
+                        .key("Annuler", null).redKey("Remettre à zéro", this::reset).show()), new View(this));
+    }
+
+    private void reset() {
+        android.appwidget.AppWidgetHost host = new android.appwidget.AppWidgetHost(this, MainActivity.WIDGETS);
+        SharedPreferences.Editor e = prefs.edit().clear();
+        for (java.util.Map.Entry<String, ?> x : prefs.getAll().entrySet()) {
+            if (x.getKey().startsWith("widget_")) host.deleteAppWidgetId((Integer) x.getValue());
+            // not a choice of the driver: without these numbers the open GPS takes three seconds to come back
+            if (x.getKey().equals("nav_tasks") || x.getKey().equals("nav_task_pkg")) e.putString(x.getKey(), (String) x.getValue());
+            if (x.getKey().equals("nav_task_boot")) e.putInt(x.getKey(), (Integer) x.getValue());
+        }
+        e.putBoolean("dirty", true).apply();
+        Apps.invalidate();
+        build();
     }
 
     private void two(View a, View b) {
@@ -979,7 +997,11 @@ public class SettingsActivity extends Activity {
             both.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
         }
         d.body(both, 1220)
-                .key("Effacer la mémoire GPS", () -> prefs.edit().remove("nav_task").remove("nav_tasks").remove("nav_window_failed").remove("tw_opening").apply())
+                .key("Effacer la mémoire GPS", () -> {
+                    prefs.edit().remove("nav_task").remove("nav_tasks").remove("nav_window_failed").remove("nav_fails").remove("tw_opening").remove("tw_crashes").putBoolean("dirty", true).apply();
+                    MainActivity.forget();
+                    toast(this, "Mémoire effacée. Fermez aussi le GPS une fois dans les applis récentes.");
+                })
                 .mainKey("Fermer", null).show();
     }
 }

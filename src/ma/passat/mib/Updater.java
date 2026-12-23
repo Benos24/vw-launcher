@@ -163,6 +163,9 @@ final class Updater {
             Intent done = new Intent(c, InstallResult.class);
             int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
             s.commit(PendingIntent.getBroadcast(c, id, done, flags).getIntentSender());
+        } catch (Exception e) {
+            try { pi.abandonSession(id); } catch (Exception ignored) { }   // else the half-downloaded file stays on the unit
+            throw e;
         }
     }
 

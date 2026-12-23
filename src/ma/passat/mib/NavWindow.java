@@ -97,6 +97,9 @@ final class NavWindow {
         prefs.edit().putString("nav_task_pkg", pkg).putInt("nav_task_boot", boot()).putString("nav_tasks", tasks).apply();
     }
 
+    /** The driver erased the memory (diagnostic). */
+    void forget() { tasks = ""; pkg = null; listOpen = false; }
+
     boolean known(String p) { use(p); return !tasks.isEmpty(); }
 
     private void later(long ms, Runnable r) {

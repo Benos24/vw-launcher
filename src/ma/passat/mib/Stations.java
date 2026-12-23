@@ -19,14 +19,14 @@ final class Stations {
             {"u", "u", "U Radio", "URADIO", "URBANRAD"}, {"luxe", "luxe", "Luxe Radio", "LUXERAD", "LUXE"},
             {"medi1", "medi1", "Medi 1 Radio", "MEDI1"}, {"med", "med", "Med Radio", "MEDRADI"},
             {"medina", "medina", "Medina FM", "MEDINA"}, {"mfm", "mfm", "MFM Radio", "MFM"},
-            {"mars", "mars", "Radio Mars", "RADIOMAR", "MARS"}, {"aswat", "aswat", "Radio Aswat", "ASWAT"},
+            {"reg-marrakech", "snrt", "Radio Marrakech", "MARRAKEC"}, {"mars", "mars", "Radio Mars", "RADIOMAR", "MARS"}, {"aswat", "aswat", "Radio Aswat", "ASWAT"},
             {"atlantic", "atlantic", "Atlantic Radio", "ATLANTIC"}, {"chada", "chada", "Chada FM", "CHADA"},
             {"cap", "cap", "Cap Radio", "CAPRADI"}, {"plus", "plus", "Radio Plus", "RADIOPLU"},
             {"azawan", "azawan", "Radio Azawan", "AZAWAN"}, {"idaa", "idaa", "Al Idaa Al Watania", "WATANIA"},
             {"inter", "inter", "Chaîne Inter", "CHAINEIN"}, {"amazigh", "snrt", "Radio Amazigh", "AMAZIGH"},
             {"coran", "snrt", "Radio Mohammed\u00A0VI", "CORAN", "QURAN"},
             {"reg-agadir", "snrt", "Radio Agadir"}, {"reg-casablanca", "snrt", "Radio Casablanca"}, {"reg-laayoune", "snrt", "Radio Laâyoune"},
-            {"reg-dakhla", "snrt", "Radio Dakhla"}, {"reg-oujda", "snrt", "Radio Oujda"}, {"reg-marrakech", "snrt", "Radio Marrakech"},
+            {"reg-dakhla", "snrt", "Radio Dakhla"}, {"reg-oujda", "snrt", "Radio Oujda"},
             {"reg-hoceima", "snrt", "Radio Al Hoceima"}, {"reg-meknes", "snrt", "Radio Meknès"}, {"reg-fes", "snrt", "Radio Fès"},
             {"reg-tanger", "snrt", "Radio Tanger"}, {"reg-tetouan", "snrt", "Radio Tétouan"}};
     private static final double REACH = 100;   // km: beyond, the station heard is not the one in the table
