@@ -229,6 +229,7 @@ final class Apps {
         try {
             Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(a.cn)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            MainActivity.left();
             c.startActivity(i, options(WINDOWING_FULLSCREEN, null));   // a nav app left in the tile window opens big again
             return true;
         } catch (Exception e) {

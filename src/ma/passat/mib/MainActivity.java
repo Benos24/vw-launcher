@@ -318,6 +318,8 @@ public class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         if (i.getBooleanExtra("hide_nav", false)) return;   // we brought ourselves over the nav window
+        ui.removeCallbacks(panelWatch);   // Home closes the panel too: our bar at once
+        if (barSheet != null && !paused) barSheet.show(true);
         dropDrawer(); // Home pressed: menu closed, the map goes back in its tile (onResume)
         nav.shown = false;
         navHeldUntil = 0;
@@ -397,6 +399,9 @@ public class MainActivity extends Activity {
 
     /** What was learnt about the GPS window and the radio link, erased from the diagnostic. */
     static void forget() { if (home != null) { home.nav.forget(); home.tw.retry(); } }
+
+    /** An app opens, wherever it was asked from (tile, bar, steering wheel). */
+    static void left() { if (home != null) home.nav.left(); }
 
     /** Back with the menu open closes the menu. */
     static boolean backTaken(boolean up) {
@@ -2767,6 +2772,7 @@ public class MainActivity extends Activity {
 
     /** An app is opening: nothing may put the map back over it. Ends when this screen is really covered, or after 4 s if nothing opened. */
     void holdNav() {
+        nav.left();
         navHeldUntil = SystemClock.elapsedRealtime() + 4000;
         ui.removeCallbacks(replaceNav);
         ui.removeCallbacks(showNavRunnable);

@@ -31,6 +31,7 @@ final class NavWindow {
     private String last = "–";
     private boolean wasFull;
     boolean shown;
+    private boolean gone;         // another app is opening: the orders still waiting must not put the map over it
 
     NavWindow(MainActivity a) {
         this.a = a;
@@ -112,6 +113,7 @@ final class NavWindow {
         use(p);
         order++;
         shown = true;
+        gone = false;
         later(3000, a::navReady);
         if (tasks.isEmpty() || destination) { open(intent, r); return; }
         last = "placer " + r.toShortString();
@@ -120,7 +122,7 @@ final class NavWindow {
         wasFull = false;
         later(250, () -> {
             if (twice) move(r, Apps.WINDOWING_FREEFORM);   // coming back from full screen, the first order only changes the mode
-            later(2500, () -> { if (a.topResumed && !visible()) open(intent, r); });   // closed since
+            later(2500, () -> { if (!gone && a.topResumed && !visible()) open(intent, r); });   // closed since
         });
     }
 
@@ -187,7 +189,10 @@ final class NavWindow {
         return Boolean.TRUE.equals(seen) || !a.topResumed;   // some units leave free windows out of that list: "not seen" proves nothing
     }
 
+    void left() { gone = true; }
+
     private void move(Rect r, int mode) {
+        if (gone && mode == Apps.WINDOWING_FREEFORM) return;
         for (String id : tasks.split(","))
         try { am.moveTaskToFront(Integer.parseInt(id), 0, Apps.still(a, mode, r)); } catch (Exception e) { last += " / " + e.getClass().getSimpleName(); }
     }

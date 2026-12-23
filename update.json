@@ -1,5 +1,5 @@
 {
-  "version": "3.3",
-  "apk": "releases/VW-Launcher-3.3.apk",
-  "notes": "• Mode jour / nuit : bouton soleil / lune en bas, icônes aux couleurs vives en clair\n• Réglages refaits avec des aperçus : thème, style des tuiles, lecteur, bouton « Thème par défaut »\n• Radio : nom et logo des stations marocaines ; tuiles Musique, Météo et Boussole redessinées\n• Barre du bas : quatre raccourcis à gauche ; nouveau raccourci Launcher\n• Tuile GPS plus fiable, barre du haut effacée en marche arrière\n• Nouveau : Réglages → Système → Infos voiture (page d'essai : régime, températures, ceintures, portes…)"
+  "version": "3.4",
+  "apk": "releases/VW-Launcher-3.4.apk",
+  "notes": "• Au démarrage, l'accueil a tout de suite la bonne taille\n• Fenêtres redessinées en cartes, menu en fondu\n• GPS : la tuile reste active si on renomme l'appli ; les fenêtres ne passent plus derrière la carte\n• Radio Marrakech reconnue ; la radio ne se bloque plus après une coupure de courant\n• Météo : messages plus clairs, position retrouvée quand le GPS est rallumé\n• Touches du volant, remise à zéro et mises à jour plus fiables"
 }

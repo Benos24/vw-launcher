@@ -47,3 +47,8 @@
 - Fenêtres (choix de l'utilisateur : « Cases ») : toujours `Ui.Dlg`, dessinée par nous (cartes avec icône, Montserrat, jour / nuit) ; jamais `AlertDialog` d'Android. Toute activité ouverte depuis l'accueil passe par `still()` (sans animation, sinon cadre noir du GPS).
 - Lecteur du haut : 3 styles gardés (`mini_style` : 0 Intégré, 1 Carte, 2 Bandeau), artiste toujours visible, la radio suit le style (pas de logo dans le Bandeau). Essayer musique ET radio dans les trois.
 - Menu : `closeDrawer()` = fondu ; `dropDrawer()` = tout de suite (marche arrière, accueil, ouverture d'une appli).
+- Taille de l'accueil : au démarrage Android annonce un écran trop haut (barres pas encore comptées) ; `resized()` / `refit` redessinent dès que la bonne taille est connue. Tester après un vrai redémarrage.
+- Reconnaître une appli par `AppInfo.name` (nom d'origine), jamais par `label` (nom donné par l'utilisateur).
+- `NavWindow.left()` : appelé dès qu'une appli s'ouvre (`Apps.launch`, `holdNav`) ; annule les ordres en attente qui remettraient le GPS par-dessus.
+- Page voiture : plus haute de `LIP` pour cacher l'ombre du GPS ; le menu se place APRÈS elle (`placeSheets`), sinon il passe derrière.
+- `TWUtil` n'est désactivé qu'après 3 plantages de suite (`tw_crashes`) ; « Effacer la mémoire GPS » le réactive.
