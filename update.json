@@ -1,5 +1,5 @@
 {
-  "version": "3.6",
-  "apk": "releases/VW-Launcher-3.6.apk",
-  "notes": "• Exporter Car info : copie directement sur la clé USB si elle est branchée, et bouton pour ouvrir les fichiers\n• CarPlay : la tuile Musique montre CarPlay, plus la dernière station de radio\n• Titres, artistes et stations trop longs : plus de mots coupés, ils rétrécissent ou défilent\n• Météo, boussole et boutons de la musique affichés en entier\n• Infos voiture (page d'essai) : température, vitesse, régime et batterie lus dans l'écran, bouton pour exporter Car info"
+  "version": "3.7",
+  "apk": "releases/VW-Launcher-3.7.apk",
+  "notes": "• Barre du haut : premier glissement vers le bas = barre de l'écran (fermer les applis, retour, accueil), deuxième = centre de contrôle\n• Le volume n'est plus caché par la barre du haut\n• Tuile Musique : pochette en haut à gauche, titre à droite, grande barre et gros boutons en bas\n• CarPlay : titre et artiste affichés quand le téléphone les envoie en Bluetooth\n• En bas : température mesurée par la voiture, flocon à 4 °C ou moins\n• Le bouton soleil / lune change aussi Waze (réglé « Identique aux réglages du téléphone »)\n• Corrigé : barres grises sur la page voiture, fenêtres que le bouton Accueil ne fermait pas, aperçus des réglages"
 }

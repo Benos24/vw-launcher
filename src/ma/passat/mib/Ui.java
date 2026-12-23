@@ -578,6 +578,17 @@ final class Ui {
 
     static void closeDialogs() { for (android.app.Dialog d : new ArrayList<>(OPEN)) if (d.isShowing()) d.dismiss(); OPEN.clear(); }
 
+    /** The home screen was built again: its new pages lie above a window still open, whose shade alone would show on the bars. In front again. */
+    static void raiseDialogs() {
+        for (android.app.Dialog d : new ArrayList<>(OPEN)) {
+            if (!d.isShowing() || d.getWindow() == null) continue;
+            View v = d.getWindow().getDecorView();
+            android.view.WindowManager wm = d.getWindow().getWindowManager();
+            try { wm.removeViewImmediate(v); wm.addView(v, d.getWindow().getAttributes()); } catch (Exception e) { d.dismiss(); continue; }
+            if (dialogBar != null) dialogBar.setForeground(new android.graphics.drawable.ColorDrawable(Dlg.SHADE));
+        }
+    }
+
     /**
      * Every window of the launcher, in the look of the settings and in the mode chosen: title, content, then large buttons.
      * From the home screen it is drawn above the nav window when Android allows it ("over other apps").

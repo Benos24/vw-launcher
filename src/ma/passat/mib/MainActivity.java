@@ -232,6 +232,7 @@ public class MainActivity extends Activity {
         ui.postDelayed(showNavRunnable, homePager.getWidth() > 0 ? 60 : 350);   // after the first layout: the window goes exactly over the tile
     }
 
+    private final long createdAt = SystemClock.elapsedRealtime();
     private float drawnScale;
 
     /** Right after the ignition Android has not counted its own bars yet and announces a taller screen: everything would stay too big. */
@@ -321,6 +322,7 @@ public class MainActivity extends Activity {
         super.onNewIntent(i);
         if (i.getBooleanExtra("hide_nav", false)) return;   // we brought ourselves over the nav window
         barBack();   // Home closes the panel too: our bar at once
+        if (SystemClock.elapsedRealtime() - createdAt > 60_000) Ui.closeDialogs();   // not while starting: the unit asks for Home by itself, the news of an update must stay
         dropDrawer(); // Home pressed: menu closed, the map goes back in its tile (onResume)
         nav.shown = false;
         navHeldUntil = 0;
@@ -565,6 +567,7 @@ public class MainActivity extends Activity {
             carPager.addView(lip, new FrameLayout.LayoutParams(-1, px(LIP), Gravity.BOTTOM));
             Sheet car = carSheet = new Sheet(this, carPager, !allowed), apps = drawerSheet = new Sheet(this, menu, !allowed);
             car.cover(tw.reversing);
+            boolean[] placed = new boolean[1];
             placeSheets = () -> {
                 if (pager.getWidth() == 0) return;
                 int[] at = new int[2];
@@ -572,6 +575,7 @@ public class MainActivity extends Activity {
                 android.graphics.Rect area = new android.graphics.Rect(at[0], at[1], at[0] + pager.getWidth(), at[1] + pager.getHeight());
                 car.place(new android.graphics.Rect(area.left, area.top, area.right, area.bottom + px(LIP)));
                 apps.place(area);   // last: the menu lies above the car page
+                if (!placed[0]) { placed[0] = true; Ui.raiseDialogs(); }
             };
             getWindow().getDecorView().getViewTreeObserver().addOnGlobalLayoutListener(placeSheets);
         }
@@ -2880,7 +2884,7 @@ public class MainActivity extends Activity {
             p2Desc.setText(d);
             String city = prefs.getString("w_city", "");
             if (city.equals("Météo")) city = "";   // saved by 2.x when the town was unknown
-            p2City.setText(city);
+            p2City.setText("\u200E" + city);   // left-to-right mark: an Arabic name would go to the right, against the car
             p2City.setVisibility(city.isEmpty() ? View.GONE : View.VISIBLE);
             p2Hi.setText(Float.isNaN(hi) ? "–" : Math.round(hi) + "°");
             p2Lo.setText(Float.isNaN(lo) ? "–" : Math.round(lo) + "°");
@@ -2900,14 +2904,15 @@ public class MainActivity extends Activity {
             s.append("\n  ").append(c.getPackageName()).append(" (").append(p == null ? "–" : p.getState()).append(") ").append(m == null ? "" : m.getString(MediaMetadata.METADATA_KEY_TITLE));
             if (isPhone(c.getPackageName()) && m != null) s.append(" ").append(m.keySet());
         }
-        s.append("\nAccès aux titres : ").append(listenerEnabled()).append("  notification ZLINK : ").append(MediaListener.zlink);
+        s.append("\nAccès aux titres : ").append(listenerEnabled()).append("\nNotification ZLINK : ").append(MediaListener.zlink);
         try { s.append("  version ").append(getPackageManager().getPackageInfo("com.zjinnova.zlink", 0).versionName); } catch (Exception ignored) { }
         return s.append("\nAffiché : ").append(cur == null ? "–" : cur.pkg).toString();
     }
 
     /** Shown by the settings screen; kept in preferences because it lives in another activity. */
     private void saveReport() {
-        prefs.edit().putString("report", tw.report() + players() + "\nJour / nuit : launcher " + (day ? "jour" : "nuit") + ", Android " + (androidNight() ? "nuit" : "jour") + ", GPS " + (prefs.getBoolean("gps_night", true) ? "suit" : "libre") + ", thèmes d'origine " + (Tw.themed(this) ? "actifs" : "non") + "\n\nMétéo : " + weatherState + "\n\nNAVIGATION\n" + nav.report() + "\nFenêtres libres : " + freeformSupported() + "  pages au-dessus de la carte : " + (carSheet != null)
+        prefs.edit().putString("report", tw.report() + players() + "\n\nNAVIGATION\n" + nav.report() + "\nFenêtres libres : " + freeformSupported() + "  pages au-dessus de la carte : " + (carSheet != null)
+                + "\n\nJour / nuit : launcher " + (day ? "jour" : "nuit") + ", Android " + (androidNight() ? "nuit" : "jour") + ", GPS " + (prefs.getBoolean("gps_night", true) ? "suit" : "libre") + ", thèmes d'origine " + (Tw.themed(this) ? "actifs" : "non") + "\nMétéo : " + weatherState
                 + "\n\nÉcran : Android " + android.os.Build.VERSION.RELEASE + " (niveau " + android.os.Build.VERSION.SDK_INT + ")  " + android.os.Build.DISPLAY).apply();
     }
 

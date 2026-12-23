@@ -652,7 +652,7 @@ public class SettingsActivity extends Activity {
             g.addView(c, share(tall, i == 0 ? 0 : 14));
         }
         page.addView(g, at(-1, -2, 0, 12));
-        page.addView(line(R.drawable.ms_dark_mode_f, "Le GPS suit le jour / nuit", "Maps et Waze réglés comme l'appareil", knob(prefs.getBoolean("gps_night", true)), () -> flip("gps_night")), at(-1, tall, 0, tile ? 16 : 14));
+        page.addView(line(R.drawable.ms_dark_mode_f, "Le GPS suit le jour / nuit", "Waze réglé « Identique aux réglages du téléphone »", knob(prefs.getBoolean("gps_night", true)), () -> flip("gps_night")), at(-1, tall, 0, tile ? 16 : 14));
         if (tile) return;   // the two address buttons are on the drawn map: the real one covers their place
         LinearLayout h = row(this);
         String[][] to = {{"home", "Domicile"}, {"work", "Travail"}};
@@ -1031,9 +1031,9 @@ public class SettingsActivity extends Activity {
         Dlg d = new Dlg(this, "Diagnostic " + Updater.currentVersion(this));
         LinearLayout both = row(this);   // side by side: everything on one photo
         for (String part : prefs.getString("report", "Revenez à l'accueil puis réessayez").split("(?=NAVIGATION\n)")) {
-            TextView t = d.say(part.trim(), 20, 600, d.ink);
+            TextView t = d.say(part.trim(), 18, 600, d.ink);
             t.setSingleLine(false);
-            t.setLineSpacing(px(5), 1);
+            t.setLineSpacing(px(3), 1);
             t.setPadding(0, 0, px(20), 0);
             both.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
         }

@@ -14,9 +14,9 @@ final class Preview extends View {
     static final int HOME = 0, CAR = 1, MAP = 2, PLAYER = 3, PAIR = 4;   // PAIR: the weather and compass tiles alone
 
     /** Places of the bar icons (centre) and of the tiles (left, top, right, bottom), also used by the zones to touch. */
-    static final Object[][] BAR = {{"top0", 750, 44}, {"top1", 823, 44}, {"top2", 896, 44}, {"top3", 970, 44}, {"top4", 1042, 44}, {"top5", 1129, 44},
+    static final Object[][] BAR = {{"top0", 728, 44}, {"top1", 804, 44}, {"top2", 880, 44}, {"top3", 956, 44}, {"top4", 1032, 44}, {"top5", 1123, 44},
             {"bot0", 62, 676}, {"bot1", 154, 676}, {"bot2", 246, 676}, {"bot3", 338, 676}};
-    static final Object[][] TILES = {{"nav", 28, 96, 752, 624}, {"weather", 768, 96, 1004, 338}, {"speed", 1020, 96, 1256, 338}, {"media", 768, 352, 1256, 624}};
+    static final Object[][] TILES = {{"nav", 28, 96, 788, 624}, {"weather", 804, 96, 1023, 320}, {"speed", 1037, 96, 1256, 320}, {"media", 804, 334, 1256, 624}};
 
     private final int what;
     boolean day, h24 = true, vw = true;
@@ -46,7 +46,7 @@ final class Preview extends View {
         }
         if (what == PAIR) {
             paper(620, 270);
-            c.translate(-702, -82);
+            c.translate(-720, -73);
             pair(day ? Ui.DARK : Ui.WHITE);
             return;
         }
@@ -55,7 +55,7 @@ final class Preview extends View {
         int ink = day ? Ui.DARK : Ui.WHITE;
         if (what == CAR) car(ink); else tiles(ink);
         for (Object[] b : BAR) slot((String) b[0], (int) b[1], (int) b[2]);
-        for (int i = 0; i < 8; i++) box(1194 + i % 4 * 13, 32 + i / 4 * 13, 11, 11, 1.5f, accent);
+        for (int i = 0; i < 8; i++) box(1188 + i % 4 * 14.6f, 31 + i / 4 * 14, 12, 12, 1.5f, accent);
     }
 
     private void paper(float w, float h) {
@@ -65,61 +65,66 @@ final class Preview extends View {
             if (day) box(0, y, w, 88, 0, 0xFFC3D4DF); else shade(0, y, 0, 88, y == 0 ? 0xFF000000 : 0xFF071C24, 0xFF000000, y == 0 ? 0xFF071C24 : 0xFF000000);
         box(0, 86, w, 2, 0, day ? 0xFF8FA9B8 : 0xFF0F3547);
         box(0, 632, w, 2, 0, day ? 0xFF8FA9B8 : 0xFF0F3547);
-        glyph(R.drawable.ms_view_carousel_f, 1002, 676, 56, accent);
-        glyph(day ? R.drawable.ms_dark_mode_f : R.drawable.ms_sunny_f, 1094, 676, 52, accent);
-        for (int x = 948; x <= 1148; x += 200) box(x, 662, 2, 28, 0, day ? 0xFF1F3542 : 0xFF5A5D63);
+        glyph(R.drawable.ms_view_carousel_f, 991, 676, 56, accent);
+        glyph(day ? R.drawable.ms_dark_mode_f : R.drawable.ms_sunny_f, 1083, 676, 52, accent);
+        for (int x = 937; x <= 1136; x += 199) box(x, 662, 2, 28, 0, day ? 0xFF1F3542 : 0xFF5A5D63);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(4);
         p.setColor(accent);
         c.drawRoundRect(618, 654, 662, 698, 10, 10, p);
         p.setStyle(Paint.Style.FILL);
+        glyph(R.drawable.ms_thermometer, 1172, 676, 34, 0xFFFF8A1E);
         text("14°", 1222, 690, 40, 800, day ? Ui.DARK : Ui.WHITE);
     }
 
     private void tiles(int ink) {
         text(h24 ? "13:50" : "1:50 PM", h24 ? 80 : 104, 56, 36, 800, ink);
         text("14°C", 260, 54, 26, 700, ink);
-        text("Mardi 22 Décembre", 500, 54, 26, 700, ink);
-        map(28, 96, 724, 528, 14);
+        text("Mardi 22 Décembre", 495, 54, 26, 700, ink);
+        map(28, 96, 760, 528, 14);
         pair(ink);
-        if (day) shade(768, 352, 488, 272, 0xFFD39AA5, 0xFFD9A9B2, 0xFFDFB9C1); else shade(768, 352, 488, 272, 0xFF8D1828, 0xFF55101B, 0xFF22060B);
-        box(788, 384, 204, 204, 20, day ? 0xFFEAF1F5 : 0xFF1A1C20);
-        glyph(R.drawable.ms_music_note_f, 890, 486, 140, 0xFFFF3048);
-        text("Titre", 1124, 436, 32, 800, ink);
-        text("Artiste", 1124, 472, 23, 600, ink);
-        keys(1124, 560, 66, ink);
+        if (day) shade(804, 334, 452, 290, 0xFFD39AA5, 0xFFD9A9B2, 0xFFDFB9C1); else shade(804, 334, 452, 290, 0xFF8D1828, 0xFF55101B, 0xFF22060B);
+        box(824, 352, 136, 136, 18, day ? 0xFFEAF1F5 : 0xFF1A1C20);
+        glyph(R.drawable.ms_music_note_f, 892, 420, 80, 0xFFFF3048);
+        text("Titre", 1106, 416, 34, 800, ink);
+        text("Artiste", 1106, 450, 24, 600, ink);
+        text("1:05", 853, 522, 21, 700, ink);
+        text("3:05", 1214, 522, 21, 700, ink);
+        box(894, 510, 282, 8, 4, day ? 0x400C1A23 : 0x38FFFFFF);
+        box(894, 510, 100, 8, 4, day ? 0xFF6B1420 : Ui.WHITE);
+        keys(1034, 572, 72, 102, ink);
     }
 
     /** Weather and compass, in the look chosen for the tiles. */
     private void pair(int ink) {
-        for (int x : new int[]{768, 1020}) {
+        for (int x : new int[]{804, 1037}) {
             Drawable d = Ui.tileLook(tiles, day, accent);
-            d.setBounds(x, 96, x + 236, 338);
+            d.setBounds(x, 96, x + 219, 320);
             d.draw(c);
         }
-        text("Météo", 886, 130, 23, 700, ink);
-        glyph(R.drawable.ms_partly_cloudy_day_f, 840, 178, 58, 0xFFFFB52E);
-        text("14°", 926, 198, 56, 800, ink);
-        text("↑ 19°", 886, 250, 24, 800, day ? 0xFF972F00 : 0xFFFF9A3C);
-        text("↓ 10°", 886, 284, 24, 800, day ? 0xFF004A80 : 0xFF4FC3F0);
-        small("Partiellement nuageux", 886, ink);
-        text("Boussole", 1138, 130, 23, 700, ink);
-        if (dial == null) { dial = new MainActivity.CompassView(getContext(), Ui.montserrat(getContext(), 800)); dial.layout(0, 0, 156, 156); }
+        text("Météo", 913, 133, 23, 700, ink);
+        glyph(R.drawable.ms_partly_cloudy_day_f, 864, 173, 62, 0xFFFFB52E);
+        text("14°", 950, 197, 58, 800, ink);
+        text("↑ 19°", 913, 232, 24, 800, day ? 0xFF972F00 : 0xFFFF9A3C);
+        text("↓ 10°", 913, 263, 24, 800, day ? 0xFF004A80 : 0xFF4FC3F0);
+        small("Partiellement nuageux", 913, ink);
+        text("Boussole", 1146, 133, 23, 700, ink);
+        if (dial == null) { dial = new MainActivity.CompassView(getContext(), Ui.montserrat(getContext(), 800)); dial.layout(0, 0, 122, 122); }
         c.save();
-        c.translate(1060, 138);
+        c.translate(1085, 147);
         Ui.inMode(day, accent, () -> dial.draw(c));
         c.restore();
-        small("N · 0°", 1078, ink);
-        glyph(R.drawable.altitude, 1160, 314, 26, accent);
-        small("30 m", 1200, accent);
+        small("N · 0°", 1094, ink);
+        glyph(R.drawable.altitude, 1168, 289, 24, accent);
+        small("30 m", 1204, accent);
     }
 
     private void small(String s, float x, int colour) {
         p.setTypeface(MainActivity.narrow());
-        p.setTextSize(22);
+        p.setTextSize(21);
         p.setTextAlign(Paint.Align.CENTER);
         p.setColor(colour);
-        c.drawText(s, x, 322, p);
+        c.drawText(s, x, 297, p);
     }
 
     private void car(int ink) {
@@ -160,14 +165,14 @@ final class Preview extends View {
             box(140, 72, 360, 4, 2, day ? 0x400C1A23 : 0x38FFFFFF);
             box(140, 72, 150, 4, 2, Ui.WHITE);
         }
-        keys(600, 44, 64, ink);
+        keys(600, 44, 64, 70, ink);
         if (player == 1) { disc(600, 44, 32, accent); glyph(R.drawable.ms_play_arrow_f, 600, 44, 42, day ? Ui.WHITE : 0xFF04222B); }
     }
 
-    private void keys(float x, float y, float size, int ink) {
+    private void keys(float x, float y, float size, float apart, int ink) {
         for (int s = -1; s < 2; s += 2) {
-            disc(x + s * size * 1.1f, y, size * .4f, day ? 0x8CFFFFFF : 0x33FFFFFF);
-            glyph(s < 0 ? R.drawable.ms_skip_previous_f : R.drawable.ms_skip_next_f, x + s * size * 1.1f, y, size * .5f, ink);
+            disc(x + s * apart, y, size * .4f, day ? 0x8CFFFFFF : 0x33FFFFFF);
+            glyph(s < 0 ? R.drawable.ms_skip_previous_f : R.drawable.ms_skip_next_f, x + s * apart, y, size * .5f, ink);
         }
         disc(x, y, size / 2, Ui.WHITE);
         glyph(R.drawable.ms_play_arrow_f, x, y, size * .65f, 0xFF000000);
