@@ -1065,20 +1065,35 @@ public class SettingsActivity extends Activity {
 
     private void report() {
         Dlg d = new Dlg(this, "Diagnostic " + Updater.currentVersion(this));
-        LinearLayout both = row(this);   // side by side: everything on one photo
-        for (String part : prefs.getString("report", "Revenez à l'accueil puis réessayez").split("(?=NAVIGATION\n)")) {
-            TextView t = d.say(part.trim(), 18, 600, d.ink);
+        LinearLayout both = row(this);   // side by side, keys beside the title: everything on one photo
+        both.setGravity(android.view.Gravity.TOP);
+        both.setBaselineAligned(false);
+        String[] parts = prefs.getString("report", "Revenez à l'accueil puis réessayez").split("(?=MONITEUR\n)");
+        TextView[] texts = new TextView[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            TextView t = texts[i] = d.say(parts[i].trim(), 20, 600, d.ink);
+            t.setTypeface(MainActivity.narrow());
             t.setSingleLine(false);
-            t.setLineSpacing(px(3), 1);
-            t.setPadding(0, 0, px(20), 0);
+            t.setLineSpacing(px(2), 1);
+            t.setPadding(i == 0 ? 0 : px(24), 0, 0, 0);
             both.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
         }
-        d.body(both, 1220)
-                .key("Effacer la mémoire GPS", () -> {
+        int high = 0, room = getWindow().getDecorView().getHeight() - px(24 + 18 + 72 + 26);   // margins and title of the window
+        for (int size = 20; size >= 14; size--) {   // the largest size that holds; below, it scrolls
+            high = 0;
+            for (TextView t : texts) {
+                t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px(size));
+                t.measure(View.MeasureSpec.makeMeasureSpec(px(1256 - 56) / texts.length, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
+                high = Math.max(high, t.getMeasuredHeight());
+            }
+            if (high <= room) break;
+        }
+        d.body(both, 1256)
+                .corner(0, "Effacer la mémoire GPS", () -> {
                     prefs.edit().remove("nav_task").remove("nav_tasks").remove("nav_window_failed").remove("nav_fails").remove("tw_opening").remove("tw_crashes").remove(CarLink.MARK).putBoolean("dirty", true).apply();
                     MainActivity.forget();
                     toast(this, "Mémoire effacée. Fermez aussi le GPS une fois dans les applis récentes.");
                 })
-                .mainKey("Fermer", null).show();
+                .corner(0, "Fermer", null).show();
     }
 }

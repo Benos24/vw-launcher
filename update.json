@@ -1,5 +1,5 @@
 {
-  "version": "4.1",
-  "apk": "releases/VW-Launcher-4.1.apk",
-  "notes": "• Volume : le chiffre affiché ne revient plus en arrière\n• CarPlay : le bouton lecture / pause n'est plus inversé\n• CarPlay : le titre est redemandé à chaque changement ; s'il n'arrive pas, la tuile affiche « CarPlay » au lieu d'un ancien titre\n• Tuile Météo : maximum et minimum sur une seule ligne\n• Mode nuit : traits de séparation des barres plus visibles"
+  "version": "4.2",
+  "apk": "releases/VW-Launcher-4.2.apk",
+  "notes": "• CarPlay : quand le téléphone se déconnecte, la tuile affiche « Aucune lecture » au lieu de garder l'ancien titre\n• Diagnostic : tout tient sur un seul écran, une seule photo suffit"
 }

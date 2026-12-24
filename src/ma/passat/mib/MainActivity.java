@@ -144,7 +144,7 @@ public class MainActivity extends Activity {
         nav = new NavWindow(this);
         tw = new Tw(this, new Tw.Listener() {
             @Override public void onCar() { showCar(); followVolume(); }
-            @Override public void onMedia() { if (tw.source != pickedSource || tw.phone != pickedPhone) refreshController(); showMedia(); }
+            @Override public void onMedia() { if (tw.source != pickedSource || tw.phone != pickedPhone || tw.goneAt != pickedGone) refreshController(); showMedia(); }
             @Override public void onReverse(boolean on) { MainActivity.this.onReverse(on); }
             @Override public void onIgnition(boolean on) { MainActivity.this.onIgnition(on); }
             @Override public void onVolume(int level, boolean muted, int max) { MainActivity.this.onVolume(level, muted, max); }
@@ -2830,6 +2830,7 @@ public class MainActivity extends Activity {
         noteTitles();
         pickedSource = tw.source;
         pickedPhone = tw.phone;
+        pickedGone = tw.goneAt;
         List<MediaController> usable = allowed(list);
         controller = pick(usable, HomeService.lastApp, mediaPackage());
         if (phoneLinked() && !plays(controller)) for (MediaController c : usable) if (isPhone(c.getPackageName())) { controller = c; break; }
@@ -2838,6 +2839,7 @@ public class MainActivity extends Activity {
 
     private int pickedSource = -1;   // state of the unit when the player was chosen
     private boolean pickedPhone;
+    private long pickedGone;
 
     private static boolean plays(MediaController c) {
         PlaybackState s = c == null ? null : c.getPlaybackState();
@@ -2849,8 +2851,15 @@ public class MainActivity extends Activity {
     /** A phone is on CarPlay: ZLINK said so, or left a session (the launcher can start after it). */
     private boolean phoneLinked() {
         if (tw.phone) return true;
-        for (MediaController c : watched) if (isPhone(c.getPackageName())) return true;
+        if (tw.goneAt == 0) for (MediaController c : watched) if (isPhone(c.getPackageName())) return true;
         return false;
+    }
+
+    /** What a phone gone from CarPlay left behind: the session of ZLINK, and the last title in the one of Bluetooth. Not once it plays or says something new. */
+    private boolean leftover(MediaController c) {
+        if (tw.goneAt == 0 || plays(c)) return false;
+        Said t = said.get(c.getSessionToken());
+        return isPhone(c.getPackageName()) || t != null && t.at < tw.goneAt;
     }
 
     /** The radio app keeps its last station in its session: worth nothing once the unit has left the tuner, above all with CarPlay on. */
@@ -2950,7 +2959,7 @@ public class MainActivity extends Activity {
 
     private List<MediaController> allowed(List<MediaController> all) {
         List<MediaController> l = new java.util.ArrayList<>();
-        if (all != null) for (MediaController c : all) if (isDefault(c.getPackageName()) && !oldStation(c)) l.add(c);
+        if (all != null) for (MediaController c : all) if (isDefault(c.getPackageName()) && !oldStation(c) && !leftover(c)) l.add(c);
         return l;
     }
 
@@ -3371,23 +3380,27 @@ public class MainActivity extends Activity {
     /** Every player Android knows, and its state (3 = playing): tells why the tile shows this one. */
     private String players() {
         StringBuilder s = new StringBuilder("\nLecteurs :");
+        java.util.Map<String, Integer> lines = new java.util.LinkedHashMap<>();   // the unit's Bluetooth app has several empty sessions: one line for all
         for (MediaController c : watched) {
             PlaybackState p = c.getPlaybackState();
             MediaMetadata m = c.getMetadata();
-            s.append("\n  ").append(c.getPackageName()).append(" (").append(p == null ? "–" : p.getState()).append(") ").append(m == null ? "" : m.getString(MediaMetadata.METADATA_KEY_TITLE));
-            if (isPhone(c.getPackageName()) && m != null) s.append(" ").append(m.keySet());
+            String title = m == null ? null : m.getString(MediaMetadata.METADATA_KEY_TITLE);
+            String line = c.getPackageName() + " (" + (p == null ? "–" : p.getState()) + ")" + (title == null ? "" : " " + title);
+            if (isPhone(c.getPackageName()) && m != null) line += " " + m.keySet();
             Said t = said.get(c.getSessionToken());
-            if (t != null && !t.title.isEmpty()) s.append(", depuis ").append((SystemClock.elapsedRealtime() - t.at) / 1000).append(" s");
+            if (t != null && !t.title.isEmpty()) line += ", depuis " + (SystemClock.elapsedRealtime() - t.at) / 1000 + " s";
+            lines.merge(line, 1, Integer::sum);
         }
+        for (java.util.Map.Entry<String, Integer> e : lines.entrySet()) s.append("\n  ").append(e.getKey()).append(e.getValue() > 1 ? "  ×" + e.getValue() : "");
         s.append("\nÉmission : ").append(tw.programme.now(SystemClock.elapsedRealtime())).append("  dit par l'appli radio : ").append(radioSays());
-        s.append("\nBoutons radio : ").append(stationWays).append("\nAccès aux titres : ").append(listenerEnabled()).append("\nNotification ZLINK : ").append(MediaListener.zlink);
+        s.append("\nBoutons radio : ").append(stationWays).append("  accès aux titres : ").append(listenerEnabled()).append("\nNotification ZLINK : ").append(MediaListener.zlink);
         try { s.append("  version ").append(getPackageManager().getPackageInfo("com.zjinnova.zlink", 0).versionName); } catch (Exception ignored) { }
         return s.append("\nAffiché : ").append(cur == null ? "–" : cur.pkg).toString();
     }
 
     /** Shown by the settings screen; kept in preferences because it lives in another activity. */
     private void saveReport() {
-        prefs.edit().putString("report", tw.report() + players() + "\n\nNAVIGATION\n" + nav.report() + "\nFenêtres libres : " + freeformSupported() + "  pages au-dessus de la carte : " + (carSheet != null)
+        prefs.edit().putString("report", tw.report() + players() + "\n\nMONITEUR\n" + tw.carReport() + "\n\nNAVIGATION\n" + nav.report() + "\nFenêtres libres : " + freeformSupported() + "  pages au-dessus de la carte : " + (carSheet != null)
                 + "\n\nJour / nuit : launcher " + (day ? "jour" : "nuit") + ", Android " + (androidNight() ? "nuit" : "jour") + ", GPS " + (prefs.getBoolean("gps_night", true) ? "suit" : "libre") + ", thèmes d'origine " + (Tw.themed(this) ? "actifs" : "non") + "\nMétéo : " + weatherState
                 + "\n\nÉcran : Android " + android.os.Build.VERSION.RELEASE + " (niveau " + android.os.Build.VERSION.SDK_INT + ")  " + android.os.Build.DISPLAY).apply();
     }

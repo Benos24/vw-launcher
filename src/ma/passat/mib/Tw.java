@@ -102,6 +102,7 @@ final class Tw implements ServiceConnection {
     private long btPos, btDur, btAt, id3At = -60_000;
 
     private long linkAt;   // CarPlay on: what Bluetooth said before is worth nothing
+    long goneAt;           // when the phone left CarPlay, 0 while it is there or if nothing was said: ZLINK and Bluetooth keep their sessions after it
     private long id3Asked = -60_000, skipped = -60_000;
 
     /** CarPlay heard or not, from what came last: ZLINK (it opens and closes the sound), our own button, else Android. Its session never says it. */
@@ -385,10 +386,10 @@ final class Tw implements ServiceConnection {
                 hear(i.getExtras());
                 String st = i.getStringExtra("status");
                 if (st == null) break;   // an order for ZLINK, not news from it
-                if (st.equals("MAIN_AUDIO_START") || st.equals("MAIN_AUDIO_STOP")) { zlinkSpoke = true; phonePlays = st.endsWith("START"); l.onMedia(); break; }
+                if (st.equals("MAIN_AUDIO_START") || st.equals("MAIN_AUDIO_STOP")) { zlinkSpoke = true; phonePlays = st.endsWith("START"); if (phonePlays) goneAt = 0; l.onMedia(); break; }
                 zlink = st + " " + i.getStringExtra("phoneMode");
-                if (st.equals("CONNECTED")) { if (!phone) { linkAt = now; if (!zlinkSpoke) phonePlays = active; ui.post(askTitles); } phone = true; }
-                else if (st.equals("DISCONNECT")) phone = zlinkSpoke = phonePlays = false;
+                if (st.equals("CONNECTED")) { if (!phone) { linkAt = now; if (!zlinkSpoke) phonePlays = active; ui.post(askTitles); } phone = true; goneAt = 0; }
+                else if (st.equals("DISCONNECT")) { phone = zlinkSpoke = phonePlays = false; goneAt = now; }
                 else break;
                 l.onMedia();
                 break;
@@ -629,13 +630,14 @@ final class Tw implements ServiceConnection {
     }
 
     String report() {
-        return "Service de commandes : " + (xt != null ? "connecté" : bound ? "en attente" : "absent")
-                + "\nTWUtil : " + utilState
-                + "\nSource : " + source + "  volume : " + volume + "  muet : " + muted
-                + "\nRadio : " + frequency(band, freq) + "  " + station + "\n  textes reçus : " + texts
+        return "Commandes : " + (xt != null ? "connecté" : bound ? "en attente" : "absent") + "  TWUtil : " + utilState
+                + "\nSource : " + source + "  volume : " + volume + "  muet : " + muted + "  phares : " + lights + "  marche arrière : " + reversing
+                + "\nRadio : " + frequency(band, freq) + "  " + station + "  textes : " + texts
                 + "\nMusique : " + title + "  " + musicPos / 1000 + "/" + musicDur / 1000 + " s"
                 + "\nBluetooth : " + btTitle + (id3At < 0 ? "" : ", dit il y a " + (SystemClock.elapsedRealtime() - id3At) / 1000 + " s") + "  lecture : " + btPlaying
-                + "\nTempérature de la voiture : " + (Float.isNaN(outside()) ? "rien reçu" : outside + " °C") + "\nCarPlay : " + zlink + "  relié : " + phone + "  joue : " + phonePlays + " (Android : " + active + ")\n  " + heard()
-                + "\nSon gardé au retour : " + kept + "\nPhares : " + lights + "  marche arrière : " + reversing + "\n\nMONITEUR\n" + drive.report(SystemClock.elapsedRealtime());
+                + "\nSon gardé au retour : " + kept
+                + "\nCarPlay : " + zlink + "  relié : " + phone + "  joue : " + phonePlays + " (Android : " + active + ")" + (heard.isEmpty() ? "" : "\n  " + heard());
     }
+
+    String carReport() { return drive.report(SystemClock.elapsedRealtime()) + "\nTempérature : " + (Float.isNaN(outside()) ? "rien reçu" : outside + " °C"); }
 }
