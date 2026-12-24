@@ -1,5 +1,5 @@
 {
-  "version": "4.6",
-  "apk": "releases/VW-Launcher-4.6.apk",
-  "notes": "• CarPlay : essai des titres donnés par ZLINK (ligne « Morceau dit par ZLINK » du diagnostic)"
+  "version": "4.7",
+  "apk": "releases/VW-Launcher-4.7.apk",
+  "notes": "• Couleur des boutons : Color s'ouvre toute seule derrière l'accueil à chaque démarrage\n• Réglages → Système → Au démarrage : choix de l'appli et du délai\n• Bouton « Exporter ZLINK » retiré"
 }

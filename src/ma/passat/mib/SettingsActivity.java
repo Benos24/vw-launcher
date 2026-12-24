@@ -948,7 +948,20 @@ public class SettingsActivity extends Activity {
                 line(R.drawable.ms_car_repair_f, "Diagnostic", "À prendre en photo", more(), this::report));
         two(line(R.drawable.ms_restart_alt, "Tout remettre à zéro", "Demande confirmation", more(), () -> new Dlg(this, "Tout remettre à zéro ?")
                         .message("Raccourcis, applis choisies, adresses, couleurs et noms seront effacés.")
-                        .key("Annuler", null).redKey("Remettre à zéro", this::reset).show()), new View(this));
+                        .key("Annuler", null).redKey("Remettre à zéro", this::reset).show()), atStart());
+    }
+
+    /** The app opened behind the home screen at each start, and how long after. */
+    private View atStart() {
+        Apps.AppInfo a = Apps.slot(this, "start");
+        int now = prefs.getInt("start_delay", MainActivity.START_DELAY);
+        View after = null;
+        if (a != null) {
+            after = button(0, "Après " + now + " s", false);
+            after.setOnClickListener(v -> set(prefs.edit().putInt("start_delay", now < 10 ? 10 : now < 20 ? 20 : now < 30 ? 30 : 5)));
+            after.setLayoutParams(lp(-2, 58));
+        }
+        return line(R.drawable.ms_apps_f, "Au démarrage", a == null ? "Aucune appli" : "Lance " + a.label, after, () -> chooseFor("start", "Appli ouverte derrière l'accueil"));
     }
 
     private void reset() {
@@ -979,28 +992,6 @@ public class SettingsActivity extends Activity {
         link = null;
     }
 
-    /** The unit's file manager always starts on its first page; elsewhere Android can show Download itself. */
-    private void openFiles() {
-        Intent i = getPackageManager().getLaunchIntentForPackage("com.tw.twfileexplore");
-        MainActivity.left();   // the GPS must not come back over it
-        open(i != null ? i : new Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS));
-    }
-
-    /** Trial: the unit's Car info app and what was heard, for the PC. */
-    private void copyCarInfo(Car from, CarLink heard, View key) {
-        key.setEnabled(false);   // one copy at a time
-        StringBuilder s = new StringBuilder("VW Launcher " + Updater.currentVersion(this) + "\n" + from.programs() + "\n\n" + from.state());
-        for (Car.Info x : from.infos) s.append("\n").append(x.name).append(" : envoyé ").append(x.sent).append(", lu ").append(x.read);
-        String log = s.append("\n\n").append(heard.log()).toString();
-        new Thread(() -> {
-            String done = CarLink.export(getApplicationContext(), log);
-            runOnUiThread(() -> {
-                key.setEnabled(true);
-                if (!isFinishing() && !isDestroyed()) new Dlg(this, "Export de Car info et ZLINK").message(done).key("Ouvrir les fichiers", this::openFiles).mainKey("Fermer", null).show();
-            });
-        }).start();
-    }
-
     /** Trial page: everything the car's service can give, as it comes, on one screen to photograph. */
     private void carData() {
         Car mine = car = new Car(this);
@@ -1008,9 +999,6 @@ public class SettingsActivity extends Activity {
         LinearLayout r = row(this);
         TextView state = say("", 22, 800, ink);
         r.addView(state);
-        View copy = button(R.drawable.ms_download, "Exporter ZLINK", true);
-        copy.setOnClickListener(v -> copyCarInfo(mine, direct, copy));
-        r.addView(copy, at(-2, 54, 20, 0));
         View out = button(R.drawable.ms_arrow_back, "Système", false);
         out.setOnClickListener(v -> { carPage = false; refresh(); });
         r.addView(out, at(-2, 54, 20, 0));

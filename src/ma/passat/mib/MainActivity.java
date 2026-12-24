@@ -161,6 +161,7 @@ public class MainActivity extends Activity {
         pf.addDataScheme("package");
         registerReceiver(packages, pf);
         Updater.watchNetwork(getApplicationContext());
+        startSoon();
         // Service or boot start, then Home: Android makes a second copy of this screen. Two copies fight over the map: keep the newest.
         if (home != null && home != this) home.finishAndRemoveTask();
         home = this;
@@ -232,6 +233,7 @@ public class MainActivity extends Activity {
         bindMedia();
         showCachedWeather();
         updateIndicators();
+        if (startDue) { ui.removeCallbacks(startApp); ui.postDelayed(startApp, Math.max(3000, startAt - SystemClock.elapsedRealtime())); }
         Updater.autoCheck(this);
         ui.removeCallbacks(mediaTicker);
         ui.post(mediaTicker);
@@ -319,6 +321,7 @@ public class MainActivity extends Activity {
     @Override protected void onDestroy() {
         unregisterReceiver(tick);
         unregisterReceiver(packages);
+        passed();
         removeSheets(false);
         try { msm.removeOnActiveSessionsChangedListener(sessionsCb); } catch (Exception ignored) { }
         for (MediaController c : watched) c.unregisterCallback(mediaCb);
@@ -345,7 +348,7 @@ public class MainActivity extends Activity {
 
     /** Every launch from the home screen covers the nav window, except the nav window itself. */
     @Override public void startActivityForResult(Intent intent, int code, Bundle options) {
-        if (!launchingNav) { nav.shown = false; navLaunchAt = 0; navFocus(); holdNav(); ui.postDelayed(leftHome, 400); }
+        if (!launchingNav) { if (!opening) passed(); nav.shown = false; navLaunchAt = 0; navFocus(); holdNav(); ui.postDelayed(leftHome, 400); }
         super.startActivityForResult(intent, code, options);
     }
 
@@ -423,7 +426,7 @@ public class MainActivity extends Activity {
     static void forget() { if (home != null) { home.nav.forget(); home.tw.retry(); } }
 
     /** An app opens, wherever it was asked from (tile, bar, steering wheel). */
-    static void left() { if (home != null) { home.nav.left(); home.veil(false); } }
+    static void left() { if (home != null) { home.passed(); home.nav.left(); home.veil(false); } }
 
     /** Back with the menu open closes the menu. */
     static boolean backTaken(boolean up) {
@@ -436,6 +439,7 @@ public class MainActivity extends Activity {
     /** Our bar and pages lie above the camera's picture: they step aside at once and come back with the same state. */
     private void onReverse(boolean on) {
         if (on) { dropDrawer(); Ui.closeDialogs(); dropOld(); }
+        if (footSheet != null) footSheet.cover(on);
         if (volumeSheet != null) { volumeSheet.cover(on); stillSheet.cover(on); if (on) still.stepBack(); else shootSoon(1500); }
         if (barSheet != null) barSheet.cover(on);
         monitor.run(!on && homePage == MONITOR && !paused);   // nothing to draw behind the camera
@@ -446,6 +450,7 @@ public class MainActivity extends Activity {
     private void onIgnition(boolean on) {
         if (!on) { savePlace(); saveReport(); return; }
         HomeService.wake();
+        startSoon();
         asked = null;
         matchNight();
         updateClock();
@@ -460,6 +465,7 @@ public class MainActivity extends Activity {
 
     void hideSheets() {
         ui.removeCallbacks(hideSheets);
+        if (passing != null) return;   // they hide the app of the start
         ui.removeCallbacks(reserve);
         veil(false);
         dropOld();
@@ -592,7 +598,7 @@ public class MainActivity extends Activity {
         boolean allowed = overOthers = Settings.canDrawOverlays(this);
         // shortcut: without "over other apps" the service's windows do the job, but they also cover dialogs; the permission is the better way
         boolean sheets = navWindowOn() && Apps.slot(this, "nav") != null && (allowed || HomeService.running);
-        View pager = home(sheets), bottom = bottomBar();
+        View pager = home(sheets), bottom = foot = bottomBar();
         middle.addView(pager, new FrameLayout.LayoutParams(-1, -1));
         View menu = drawer();
         // Margins inside the pages, not around them: the car page then covers the shadow Android draws around the map window, visible by day.
@@ -2318,8 +2324,9 @@ public class MainActivity extends Activity {
     private long resumedAt;     // Android says "top" later than "resumed"
 
     boolean veil(boolean on) {
+        if (!on && passing != null) return false;   // it hides that app until we are back
         ui.removeCallbacks(unveil);
-        if (stillSheet == null || on && (carSheet == null || homePage != 0 || paused || !topResumed && SystemClock.elapsedRealtime() - resumedAt > 3000 || tw.reversing)) return false;
+        if (stillSheet == null || on && (carSheet == null || homePage != 0 || paused || passing == null && !topResumed && SystemClock.elapsedRealtime() - resumedAt > 3000 || tw.reversing)) return false;
         if (!on && still.veil == null) return false;
         still.veil = on ? c -> drawTiles(c, homePages[0]) : null;
         still.invalidate();
@@ -2332,7 +2339,7 @@ public class MainActivity extends Activity {
     private final Runnable unveil = this::unveil;
 
     private void unveil() {
-        if (stillSheet == null || still.veil == null) return;
+        if (stillSheet == null || still.veil == null || passing != null) return;
         if (volumeFrozen) veil(false);
         else still.animate().alpha(0).setDuration(140).withEndAction(() -> veil(false)).start();
     }
@@ -3449,8 +3456,103 @@ public class MainActivity extends Activity {
         t.setLetterSpacing(0.03f);
     }
 
-    // ---------------------------------------------------------------- navigation window (PIP)
+    // ---------------------------------------------------------------- app opened at each start
 
+    private boolean startDue;      // not opened yet since the last start
+    private long startAt;
+    private String passing;        // that app, while it is behind our windows
+    private String appBefore;
+    private int startTries;
+    private boolean opening;       // it is being opened: not a choice of the driver
+    private View foot;             // bottom bar
+    private Sheet footSheet;       // the same, above that app
+
+    static final int START_DELAY = 10;   // seconds
+
+    /** The app starts, or the key is turned on: the driver's app (Color: it only gives the keys their colour back when it is opened) follows a little later. */
+    private void startSoon() {
+        startDue = true;
+        int wait = prefs.getInt("start_delay", START_DELAY) * 1000;
+        startAt = SystemClock.elapsedRealtime() + wait;
+        ui.removeCallbacks(startApp);
+        ui.postDelayed(startApp, wait);
+    }
+
+    /** Only from the home screen at rest: never over another app or the reversing camera. Otherwise it waits for the next time the home screen is back. */
+    private final Runnable startApp = new Runnable() {
+        @Override public void run() {
+            ui.removeCallbacks(this);
+            if (!startDue || paused || home != MainActivity.this || isDestroyed()) return;
+            if (tw.reversing || touching || volumeOpen || pulling || menuOpen() || Ui.dialogOpen()) { ui.postDelayed(this, 2000); return; }
+            startDue = false;
+            Apps.AppInfo a = Apps.slot(MainActivity.this, "start");
+            if (a == null || a.cn.getPackageName().equals(navPackage())) return;   // the map is opened anyway
+            pass(a);
+        }
+    };
+
+    /** Opens the app full screen under our own windows, which stay, then comes back in front of it. */
+    private void pass(Apps.AppInfo a) {
+        appBefore = HomeService.lastApp;
+        startTries = 0;
+        if (carSheet != null && foot.getWidth() > 0) {
+            View bar = foot;
+            View copy = new View(this) {
+                @Override protected void onDraw(Canvas c) { bar.draw(c); }
+                @Override public boolean onTouchEvent(MotionEvent e) { return bar.dispatchTouchEvent(e); }
+            };
+            int[] p = new int[2];
+            bar.getLocationOnScreen(p);
+            footSheet = new Sheet(this, copy, !Settings.canDrawOverlays(this));
+            footSheet.place(new android.graphics.Rect(p[0], p[1], p[0] + bar.getWidth(), p[1] + bar.getHeight()));
+            footSheet.show(true);
+        }
+        passing = a.cn.getPackageName();
+        veil(true);   // tiles page
+        ui.postDelayed(() -> {   // our windows are drawn first
+            if (passing == null) return;
+            if (paused || tw.reversing) { passed(); startDue = true; return; }
+            opening = true;
+            try {
+                startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(a.cn).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), Apps.still(this, Apps.WINDOWING_FULLSCREEN, null));
+            } catch (Exception e) { passed(); return; }
+            finally { opening = false; }
+            ui.postDelayed(comeBack, 1500);
+        }, 120);
+    }
+
+    private final Runnable comeBack = new Runnable() {
+        @Override public void run() {
+            if (passing == null) return;
+            if (tw.reversing) { ui.postDelayed(this, 1000); return; }   // the camera is in front
+            String now = HomeService.running ? HomeService.lastApp : passing;
+            if (!passing.equals(now)) {
+                boolean other = now != null && !now.equals(appBefore);
+                if (!other && ++startTries < 5) { ui.postDelayed(this, 600); return; }   // slow to open
+                if (other) { passed(); return; }   // a call, CarPlay…: it stays in front
+            }
+            navHeldUntil = 0;
+            comeToFront();
+            ui.postDelayed(passedSoon, 1000);   // Android slides the home screen in: once it is still
+        }
+    };
+
+    private final Runnable passedSoon = this::passed;
+
+    private void passed() {
+        ui.removeCallbacks(comeBack);
+        ui.removeCallbacks(passedSoon);
+        if (passing == null) return;
+        passing = null;
+        ui.removeCallbacks(unveil);
+        ui.postDelayed(unveil, 100);
+        if (footSheet != null) footSheet.remove();
+        footSheet = null;
+        // something else is in front (settings, a call…): our windows leave it. Not when only the map paused us.
+        if (paused && !(nav.shown && SystemClock.elapsedRealtime() - navLaunchAt < 2000)) hideSheets();
+    }
+
+    // ---------------------------------------------------------------- navigation window (PIP)
     private boolean navWindowOn() { return prefs.getBoolean("nav_window", true) && !prefs.getBoolean("nav_window_failed", false); }
 
     private final Runnable showNavRunnable = () -> showNav(false);

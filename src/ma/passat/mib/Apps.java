@@ -107,6 +107,7 @@ final class Apps {
         DEFAULTS.put("carplay", "zlink|car ?play|android ?auto");
         DEFAULTS.put("weather", "weather|m[ée]t[ée]o");
         DEFAULTS.put("speed", "car ?info");
+        DEFAULTS.put("start", "^color$");   // opened behind the home screen at each start
     }
 
     /** Drawer order on first launch: the apps used while driving come first. */
