@@ -2889,8 +2889,9 @@ public class MainActivity extends Activity {
         return n;
     }
 
-    /** ZLINK gives no title: the phone may still say it over Bluetooth. Only what is being said right now, never an old title. */
+    /** ZLINK's own word first, when it gives one; else the phone may still say it over Bluetooth. Only what is being said right now, never an old title. */
     private void borrow(Tw.Now n) {
+        if (CarPlaySong.it.known()) { CarPlaySong.it.lend(n); return; }
         for (MediaController c : watched) {
             if (!isPhone(c.getPackageName()) && !c.getPackageName().equals("com.android.bluetooth") || !plays(c)) continue;
             describe(n, c.getPlaybackState(), c.getMetadata());

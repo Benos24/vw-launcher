@@ -177,6 +177,17 @@ final class Tw implements ServiceConnection {
         if (android.os.Build.VERSION.SDK_INT >= 33) c.registerReceiver(info, f, Context.RECEIVER_EXPORTED); else c.registerReceiver(info, f);
         openUtil();
         askTitles.run();
+        if (c.getPackageManager().getLaunchIntentForPackage(ZLINK) != null) CarPlaySong.it.open(song);
+    }
+
+    /** ZLINK itself said something of the song. */
+    private final Runnable song = () -> ui.post(this::onSong);
+
+    private void onSong() {
+        Boolean p = CarPlaySong.it.playing();
+        if (closed || !phone && p == null) return;
+        if (p != null) { zlinkSpoke = true; phonePlays = p; if (p) goneAt = 0; }
+        l.onMedia();
     }
 
     /** Read in com.tw.bt: it only passes the titles of the phone on after having been asked once, and forgets it when it restarts. */
@@ -223,6 +234,7 @@ final class Tw implements ServiceConnection {
 
     void close() {
         closed = true;
+        CarPlaySong.it.close(song);
         ui.removeCallbacksAndMessages(null);
         c.unregisterReceiver(info);
         if (util != null) for (String m : new String[]{"stop", "close"}) try { util.getClass().getMethod(m).invoke(util); } catch (Throwable ignored) { }
@@ -410,7 +422,7 @@ final class Tw implements ServiceConnection {
                 if (st.equals("MAIN_AUDIO_START") || st.equals("MAIN_AUDIO_STOP")) { zlinkSpoke = true; phonePlays = st.endsWith("START"); if (phonePlays) goneAt = 0; l.onMedia(); break; }
                 zlink = st + " " + i.getStringExtra("phoneMode");
                 if (st.equals("CONNECTED")) { if (!phone) { linkAt = now; if (!zlinkSpoke) phonePlays = active; ui.post(askTitles); } phone = true; goneAt = 0; }
-                else if (st.equals("DISCONNECT")) { phone = zlinkSpoke = phonePlays = false; goneAt = now; }
+                else if (st.equals("DISCONNECT")) { phone = zlinkSpoke = phonePlays = false; goneAt = now; CarPlaySong.it.forget(); }
                 else break;
                 l.onMedia();
                 break;
@@ -684,7 +696,7 @@ final class Tw implements ServiceConnection {
                 + "\nMusique : " + title + "  " + musicPos / 1000 + "/" + musicDur / 1000 + " s"
                 + "\nBluetooth : " + btTitle + (id3At < 0 ? "" : ", dit il y a " + (SystemClock.elapsedRealtime() - id3At) / 1000 + " s") + "  lecture : " + btPlaying
                 + "\nSon gardé au retour : " + kept
-                + "\nCarPlay : " + zlink + "  relié : " + phone + "  joue : " + phonePlays + " (Android : " + active + ")" + (heard.isEmpty() ? "" : "\n  " + heard());
+                + "\nCarPlay : " + zlink + "  relié : " + phone + "  joue : " + phonePlays + " (Android : " + active + ")" + (heard.isEmpty() ? "" : "\n  " + heard()) + "\nMorceau dit par ZLINK : " + CarPlaySong.it.report();
     }
 
     String carReport() { return drive.report(SystemClock.elapsedRealtime()) + "\nÉtat demandé " + asks + " fois" + (asks == 0 ? "" : stateSaid == 0 ? ", pas de réponse" : ", réponse en " + (stateSaid - stateAsked) + " ms") + "\nTempérature : " + (Float.isNaN(outside()) ? "rien reçu" : outside + " °C"); }

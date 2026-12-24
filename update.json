@@ -1,5 +1,5 @@
 {
-  "version": "4.5",
-  "apk": "releases/VW-Launcher-4.5.apk",
-  "notes": "• Infos voiture : bouton « Exporter ZLINK » pour chercher les titres CarPlay sur le PC"
+  "version": "4.6",
+  "apk": "releases/VW-Launcher-4.6.apk",
+  "notes": "• CarPlay : essai des titres donnés par ZLINK (ligne « Morceau dit par ZLINK » du diagnostic)"
 }

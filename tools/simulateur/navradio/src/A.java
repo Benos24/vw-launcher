@@ -42,5 +42,6 @@ public class A extends android.app.Activity {
         n = (n + d) % 4;
         s.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, N[n]).putString(MediaMetadata.METADATA_KEY_ARTIST, show == null ? "FM" : show).build());
         getApplicationContext().sendBroadcast(new Intent("fausse.radio").putExtra("freq", F[n]));
+        if (d != 0) android.widget.Toast.makeText(getApplicationContext(), N[n] + " - " + F[n] / 100f + " MHz", 0).show();   // la pastille vue dans la voiture
     }
 }

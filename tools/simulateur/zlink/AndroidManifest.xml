@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.zjinnova.zlink">
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="25" />
+    <uses-permission android:name="android.permission.INTERNET" />
     <application android:label="ZLINK">
         <activity android:name=".A" android:exported="true"><intent-filter>
             <action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" />
