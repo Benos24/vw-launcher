@@ -996,7 +996,7 @@ public class SettingsActivity extends Activity {
             String done = CarLink.export(getApplicationContext(), log);
             runOnUiThread(() -> {
                 key.setEnabled(true);
-                if (!isFinishing() && !isDestroyed()) new Dlg(this, "Export de Car info").message(done).key("Ouvrir les fichiers", this::openFiles).mainKey("Fermer", null).show();
+                if (!isFinishing() && !isDestroyed()) new Dlg(this, "Export de Car info et ZLINK").message(done).key("Ouvrir les fichiers", this::openFiles).mainKey("Fermer", null).show();
             });
         }).start();
     }
@@ -1008,7 +1008,7 @@ public class SettingsActivity extends Activity {
         LinearLayout r = row(this);
         TextView state = say("", 22, 800, ink);
         r.addView(state);
-        View copy = button(R.drawable.ms_download, "Exporter Car info", true);
+        View copy = button(R.drawable.ms_download, "Exporter ZLINK", true);
         copy.setOnClickListener(v -> copyCarInfo(mine, direct, copy));
         r.addView(copy, at(-2, 54, 20, 0));
         View out = button(R.drawable.ms_arrow_back, "Système", false);

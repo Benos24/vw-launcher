@@ -1,5 +1,5 @@
 {
-  "version": "4.4",
-  "apk": "releases/VW-Launcher-4.4.apk",
-  "notes": "• Radio : NavRadio s'ouvre à la place de la radio d'origine au démarrage\n• Tuile radio : elle suit NavRadio, même avec les commandes au volant (Medina FM ne revient plus)\n• Diagnostic : ligne « Au contact »"
+  "version": "4.5",
+  "apk": "releases/VW-Launcher-4.5.apk",
+  "notes": "• Infos voiture : bouton « Exporter ZLINK » pour chercher les titres CarPlay sur le PC"
 }

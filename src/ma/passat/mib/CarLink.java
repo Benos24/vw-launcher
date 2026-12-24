@@ -137,6 +137,9 @@ final class CarLink {
         for (PackageInfo p : c.getPackageManager().getInstalledPackages(0))
             if (p.packageName.startsWith("com.tw.car") && !p.packageName.equals("com.tw.carchoose"))
                 files.put(p.packageName + "_" + p.versionName + ".apk", () -> new FileInputStream(p.applicationInfo.publicSourceDir));
+        boolean zlink = false;
+        for (PackageInfo p : c.getPackageManager().getInstalledPackages(0))   // CarPlay: does it give the song away somewhere?
+            if (p.packageName.startsWith("com.zjinnova.zlink")) { zlink = true; whole(p, files); }
         boolean carInfo = false;
         for (String n : files.keySet()) carInfo |= n.startsWith("com.tw.car_");
         files.put("infos-voiture.txt", () -> new java.io.ByteArrayInputStream(log.getBytes(StandardCharsets.UTF_8)));
@@ -147,10 +150,24 @@ final class CarLink {
                 String r = v.getMediaStoreVolumeName() == null ? "refusé" : copy(c, files, v.getMediaStoreVolumeName());
                 if (stick == null || r.isEmpty()) stick = r;   // one good stick is enough
             }
-        String names = "\n\n" + String.join("\n", files.keySet()) + (carInfo ? "" : "\n\nCar info (com.tw.car) n'est pas installée ici.");
+        String names = "\n\n" + String.join("\n", files.keySet()) + (carInfo ? "" : "\n\nCar info (com.tw.car) n'est pas installée ici.") + (zlink ? "" : "\n\nZLINK n'est pas installée ici.");
         if ("".equals(stick)) return "C'est sur la clé USB, dans son dossier Download :" + names;
         return (here.isEmpty() ? "C'est dans le dossier Download de l'écran :" + names : "La copie a échoué : " + here)
                 + (stick == null ? "\n\nAucune clé USB vue. Branchez-la avant d'exporter pour copier directement dessus." : "\n\nLa clé USB a refusé la copie (" + stick + ").");
+    }
+
+    /** An app with its split parts, and its native programs when they are kept outside of it. */
+    private static void whole(PackageInfo p, Map<String, Source> files) {
+        String name = p.packageName + "_" + p.versionName;
+        android.content.pm.ApplicationInfo a = p.applicationInfo;
+        files.put(name + ".apk", () -> new FileInputStream(a.publicSourceDir));
+        String[] parts = a.splitPublicSourceDirs == null ? new String[0] : a.splitPublicSourceDirs;
+        for (String s : parts) files.put(name + "_" + new java.io.File(s).getName(), () -> new FileInputStream(s));
+        try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(a.publicSourceDir)) {
+            if (parts.length > 0 || z.stream().anyMatch(e -> e.getName().startsWith("lib/"))) return;
+        } catch (java.io.IOException ignored) { }
+        java.io.File[] libs = a.nativeLibraryDir == null ? null : new java.io.File(a.nativeLibraryDir).listFiles();
+        if (libs != null) for (java.io.File f : libs) if (f.isFile() && f.canRead()) files.put(name + "_" + f.getName(), () -> new FileInputStream(f));
     }
 
     /** Empty when everything went through, else why not. */
@@ -168,7 +185,7 @@ final class CarLink {
         r.delete(all, MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " + MediaStore.MediaColumns.OWNER_PACKAGE_NAME + "=?", new String[]{name, c.getPackageName()});
         ContentValues v = new ContentValues();
         v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
-        v.put(MediaStore.MediaColumns.MIME_TYPE, name.endsWith(".apk") ? "application/vnd.android.package-archive" : "text/plain");
+        v.put(MediaStore.MediaColumns.MIME_TYPE, name.endsWith(".apk") ? "application/vnd.android.package-archive" : name.endsWith(".txt") ? "text/plain" : "application/octet-stream");
         v.put(MediaStore.MediaColumns.IS_PENDING, 1);
         Uri u = r.insert(all, v);
         if (u == null) throw new java.io.IOException();
