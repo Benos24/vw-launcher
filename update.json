@@ -1,5 +1,5 @@
 {
-  "version": "4.2",
-  "apk": "releases/VW-Launcher-4.2.apk",
-  "notes": "• CarPlay : quand le téléphone se déconnecte, la tuile affiche « Aucune lecture » au lieu de garder l'ancien titre\n• Diagnostic : tout tient sur un seul écran, une seule photo suffit"
+  "version": "4.3",
+  "apk": "releases/VW-Launcher-4.3.apk",
+  "notes": "• Moniteur, onglet État : ceinture, lave-glace et frein à main sont demandés à la voiture dès le démarrage, sans attendre\n• Diagnostic : temps de réponse de la voiture et recherche de l'image envoyée par CarPlay"
 }

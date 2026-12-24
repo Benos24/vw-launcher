@@ -1063,12 +1063,20 @@ public class SettingsActivity extends Activity {
         });
     }
 
+    /** ZLINK says REFRESH_JEPG, documented nowhere: does it leave a picture (the cover?) where others can read it? Only its place and its age. */
+    private String lastPicture() {
+        try (android.database.Cursor c = getContentResolver().query(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, new String[]{"_data", "date_modified"}, null, null, "date_modified DESC")) {
+            return c == null || !c.moveToFirst() ? "aucune" : c.getString(0) + ", il y a " + (System.currentTimeMillis() / 1000 - c.getLong(1)) + " s";
+        } catch (Exception e) { return "refusé"; }
+    }
+
     private void report() {
         Dlg d = new Dlg(this, "Diagnostic " + Updater.currentVersion(this));
         LinearLayout both = row(this);   // side by side, keys beside the title: everything on one photo
         both.setGravity(android.view.Gravity.TOP);
         both.setBaselineAligned(false);
         String[] parts = prefs.getString("report", "Revenez à l'accueil puis réessayez").split("(?=MONITEUR\n)");
+        if (parts[0].contains("REFRESH_JEPG")) parts[0] = parts[0].trim() + "\nDernière image : " + lastPicture();
         TextView[] texts = new TextView[parts.length];
         for (int i = 0; i < parts.length; i++) {
             TextView t = texts[i] = d.say(parts[i].trim(), 20, 600, d.ink);

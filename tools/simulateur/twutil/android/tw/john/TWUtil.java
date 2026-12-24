@@ -25,14 +25,23 @@ public class TWUtil {
             km += v / 3600 * .2;
             int k = (int) km;
             h.obtainMessage(1281, 65, 13, new byte[]{2, (byte) (t >> 8), (byte) t, (byte) (x >> 8), (byte) x, (byte) (b >> 8), (byte) b, 0, (byte) 170, (byte) (k >> 16), (byte) (k >> 8), (byte) k, (byte) litres}).sendToTarget();
-            h.obtainMessage(1281, 65, 2, new byte[]{1, (byte) etat}).sendToTarget();
             h.postDelayed(this, rythme);
         }
     };
+    private boolean sourde; private int avant = -1;
+    /** Comme la Passat (diagnostic du 24 decembre 2026) : l'etat vient si on le demande, sinon seulement a un changement (suppose). --ez sourde true : ne repond jamais. */
+    public int write(int a, int b, int c, Object o) {
+        byte[] q = (byte[]) o;
+        android.util.Log.i("FAUXTW", "boitier " + a + " " + b + " " + c + " " + java.util.Arrays.toString(q));
+        if (h == null || rouler == 0 || sourde || a != 1281 || b != 144 || q[0] != 65) return 0;
+        avant = etat;
+        h.sendMessageDelayed(h.obtainMessage(1281, 65, 2, new byte[]{q[1], (byte) (q[1] == 1 ? etat : 0)}), 60);
+        return 0;
+    }
     private final BroadcastReceiver r = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             if (i.hasExtra("dehors")) { int t = i.getIntExtra("dehors", 0); h.obtainMessage(1281, 65, 13, new byte[]{2, 6, 0x19, 0x1F, 0x40, 5, 0x5F, (byte) (t >> 8), (byte) t, 2, 0x64, 0x32, 12}).sendToTarget(); return; }
-            if (i.hasExtra("rouler")) { rouler = i.getIntExtra("rouler", 0); litres = i.getIntExtra("litres", 42); etat = i.getIntExtra("etat", 32); rythme = i.getIntExtra("rythme", 200); h.removeCallbacks(route); depart = android.os.SystemClock.elapsedRealtime(); if (rouler != 0) h.post(route); return; }
+            if (i.hasExtra("rouler")) { rouler = i.getIntExtra("rouler", 0); litres = i.getIntExtra("litres", 42); etat = i.getIntExtra("etat", 32); rythme = i.getIntExtra("rythme", 200); h.removeCallbacks(route); depart = android.os.SystemClock.elapsedRealtime(); if (i.hasExtra("sourde")) sourde = i.getBooleanExtra("sourde", false); if (rouler != 0) { h.post(route); if (etat != avant && avant >= 0 && !sourde) h.obtainMessage(1281, 65, 2, new byte[]{1, (byte) etat}).sendToTarget(); avant = etat; } return; }
             if (i.hasExtra("retard")) { retard = i.getIntExtra("retard", 40); return; }
             if (i.hasExtra("vol")) { vol = i.getIntExtra("vol", 0); h.obtainMessage(515, vol, 30).sendToTarget(); return; }
             if (i.hasExtra("trame")) { h.obtainMessage(1281, i.getIntExtra("trame", 0), 3, new byte[]{1, (byte) 0xA5, 0}).sendToTarget(); return; }

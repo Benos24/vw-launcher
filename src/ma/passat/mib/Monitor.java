@@ -33,6 +33,7 @@ final class Monitor extends View {
     private static final int[] FLOORS = {R.drawable.mo_floor_d, R.drawable.mo_floor_e, R.drawable.mo_floor_p};
 
     private static int tab;                                  // kept when the screen is rebuilt
+    Runnable onState;                                        // the « État » tab comes on screen: the car has to be asked
     private final Drive drive;
     int style, tile, shownTab = -1;                          // shownTab: the settings show one tab, whatever the page is on
     boolean byDay;                                           // settings: their own mode and accent
@@ -63,6 +64,7 @@ final class Monitor extends View {
                 tab = i;
                 turnAt = AnimationUtils.currentAnimationTimeMillis();
                 fresh();
+                if (tab == STATE && onState != null) onState.run();
                 return true;
             }
             @Override public void onLongPress(MotionEvent e) {
@@ -97,7 +99,7 @@ final class Monitor extends View {
     /** On screen: looks at every picture of the screen (60 a second) whether the car has said something, and draws only then. */
     void run(boolean on) {
         removeCallbacks(tick);
-        if (on) { fresh(); postOnAnimation(tick); }
+        if (on) { fresh(); postOnAnimation(tick); if (tab == STATE && onState != null) onState.run(); }
     }
 
     private void fresh() { readAt = 0; if (read(SystemClock.elapsedRealtime())) invalidate(); System.arraycopy(aim, 0, at, 0, at.length); invalidate(); }

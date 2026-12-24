@@ -857,6 +857,7 @@ public class MainActivity extends Activity {
         monitor = new Monitor(this, tw.drive);
         monitor.style = prefs.getInt("mon_style", Monitor.PLAIN);
         monitor.tile = prefs.getInt("mon_tile", Monitor.GLASS);
+        monitor.onState = tw::askState;
         monitor.prepare();
         homePages = new View[]{homeTiles(), homeCar(), monitor};
         pager.addView(homePages[0], new FrameLayout.LayoutParams(-1, -1));

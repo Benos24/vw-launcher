@@ -59,7 +59,7 @@ final class Tw implements ServiceConnection {
             VOL_MUTE = 42, GET_VOLUME = 46, GET_REVERSE = 52, MEDIA_NEXT = 55, MEDIA_PREV = 56, EXTENDED = 67;
     // TWUtil messages
     private static final int U_MUTE = 515, U_LIGHTS = 516, U_SOURCE = 769, U_RADIO = 1025, U_RDS = 1028;
-    private static final int U_BOX = 1281, BOX_CAR = 65;   // the car's box: only listened to, never write to it, it sets the car
+    private static final int U_BOX = 1281, BOX_CAR = 65;   // the car's box. Only askState may write to it, any other order sets the car
 
     private final Context c;
     private final Listener l;
@@ -396,6 +396,7 @@ final class Tw implements ServiceConnection {
             case ACC_OFF: outside = Float.NaN; drive.stop(); keepDrive(); l.onCar(); l.onIgnition(false); break;
             case ACC_ON:   // the unit closes apps while it sleeps: ask everything again
                 drive.start();
+                tries = 0;
                 if (xt == null) lost(null); else { call(GET_VOLUME); call(GET_REVERSE); }
                 for (int q : new int[]{U_MUTE, U_LIGHTS, U_SOURCE, U_RADIO, U_RDS}) ask(q);
                 l.onIgnition(true);
@@ -487,6 +488,27 @@ final class Tw implements ServiceConnection {
     void setVolume(int v) { write(U_MUTE, 1, v); }
     void mute(boolean on) { write(U_MUTE, 0, on ? 1 : 0); }
 
+    private long stateAsked = -60_000, stateSaid;
+    private int asks, tries;
+
+    /**
+     * Belt, washer, brake, then the alerts: by itself the car only says them late, on a change it seems. The very question the stock Car info app asks each time it opens
+     * (order 144, frame 65, kind 1 then 3), agreed with the owner. Never any other order here.
+     */
+    void askState() {
+        long now = SystemClock.elapsedRealtime();
+        if (util == null || now - stateAsked < 1000) return;
+        stateAsked = now;
+        stateSaid = 0;
+        asks++;
+        askBox(1);
+        ui.postDelayed(() -> askBox(3), 100);   // the stock app leaves the same gap
+    }
+
+    private void askBox(int kind) {
+        if (util != null) try { util.getClass().getMethod("write", int.class, int.class, int.class, Object.class).invoke(util, U_BOX, 144, 2, new byte[]{BOX_CAR, (byte) kind}); } catch (Throwable ignored) { }
+    }
+
     private void write(int code, int a, int b) {
         if (util != null) try { util.getClass().getMethod("write", int.class, int.class, int.class).invoke(util, code, a, b); } catch (Throwable ignored) { }
     }
@@ -507,6 +529,8 @@ final class Tw implements ServiceConnection {
         else if (what == U_BOX && a1 == BOX_CAR && o instanceof byte[]) {   // several times a second
             long now = SystemClock.elapsedRealtime();
             drive.frame((byte[]) o, now);
+            if (((byte[]) o).length > 1 && ((byte[]) o)[0] == 1) { tries = 0; if (stateSaid == 0) stateSaid = now; }
+            else if (drive.on(now) && drive.brake(now) < 0 && tries < 25 && now - stateAsked > (tries < 5 ? 3000 : 30_000)) { tries++; askState(); }   // the box starts slowly, and only says it by itself on a change, minutes later
             if (drive.changed || now - driveSavedAt > 60_000) keepDrive();
             float t = outside((byte[]) o);
             if (Float.isNaN(t)) return;
@@ -639,5 +663,5 @@ final class Tw implements ServiceConnection {
                 + "\nCarPlay : " + zlink + "  relié : " + phone + "  joue : " + phonePlays + " (Android : " + active + ")" + (heard.isEmpty() ? "" : "\n  " + heard());
     }
 
-    String carReport() { return drive.report(SystemClock.elapsedRealtime()) + "\nTempérature : " + (Float.isNaN(outside()) ? "rien reçu" : outside + " °C"); }
+    String carReport() { return drive.report(SystemClock.elapsedRealtime()) + "\nÉtat demandé " + asks + " fois" + (asks == 0 ? "" : stateSaid == 0 ? ", pas de réponse" : ", réponse en " + (stateSaid - stateAsked) + " ms") + "\nTempérature : " + (Float.isNaN(outside()) ? "rien reçu" : outside + " °C"); }
 }
