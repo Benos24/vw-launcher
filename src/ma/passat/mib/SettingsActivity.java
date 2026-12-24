@@ -412,14 +412,15 @@ public class SettingsActivity extends Activity {
     // ---------------------------------------------------------------- pages
 
     private void display() {
-        head(PAGES[0], tabs(look, i -> look = i, "Thème", "Tuiles", "Lecteur", "Détails"));
-        if (look == 0) theme(); else if (look == 1) tiles(); else if (look == 2) player(); else details();
+        head(PAGES[0], tabs(look, i -> look = i, "Thème", "Tuiles", "Lecteur", "Moniteur", "Détails"));
+        if (look == 0) theme(); else if (look == 1) tiles(); else if (look == 2) player(); else if (look == 3) monitor(); else details();
     }
 
     /** The look the launcher was designed with. The day / night choice is left as it is. */
     private boolean original() {
         return prefs.getInt("accent", CYAN) == CYAN && prefs.getInt("bg", 0) == 0 && prefs.getInt("mini_style", 0) == 0
-                && prefs.getInt("tile_look", Ui.RAISED) == Ui.RAISED && prefs.getBoolean("vw_icons", true);
+                && prefs.getInt("tile_look", Ui.RAISED) == Ui.RAISED && prefs.getBoolean("vw_icons", true)
+                && prefs.getInt("mon_style", Monitor.PLAIN) == Monitor.PLAIN && prefs.getInt("mon_tile", Monitor.GLASS) == Monitor.GLASS;
     }
 
     private void theme() {
@@ -453,7 +454,7 @@ public class SettingsActivity extends Activity {
         LinearLayout def = button(mine ? R.drawable.ms_check : R.drawable.ms_restart_alt, "Thème par défaut", false);
         if (mine) def.setBackground(box(card, 16, acc, 4));
         def.setOnClickListener(v -> {
-            prefs.edit().remove("accent").remove("bg").remove("mini_style").remove("tile_look").remove("vw_icons").putBoolean("dirty", true).apply();
+            prefs.edit().remove("accent").remove("bg").remove("mini_style").remove("tile_look").remove("vw_icons").remove("mon_style").remove("mon_tile").putBoolean("dirty", true).apply();
             build();
         });
         left.addView(def, at(300, 58, 0, 10));
@@ -507,6 +508,39 @@ public class SettingsActivity extends Activity {
         f.addView(preview(Preview.CAR, light, ground()), lp(494, 278));
         r.addView(f, at(500, 284, 18, 0));
         page.addView(r, at(-1, -2, 0, 12));
+    }
+
+    /** Third page of the home screen: its tiles seen from near, then its colours on the whole page. Each row follows the choice made in the other. */
+    private void monitor() {
+        int tile = prefs.getInt("mon_tile", Monitor.GLASS), style = prefs.getInt("mon_style", Monitor.PLAIN);
+        sub(page, "Tuiles du moniteur", 16);
+        String[] tiles = {"Verre", "Relief", "Biseau"}, colours = {"Bleu", "Couleurs"};
+        LinearLayout r = row(this);
+        for (int i = 0; i < 3; i++) {
+            final int n = i;
+            r.addView(pick(sample(i, style, true), -2, tiles[i], 0, tile == i, () -> set(prefs.edit().putInt("mon_tile", n))), share(-2, i == 0 ? 0 : 14));
+        }
+        page.addView(r, at(-1, -2, 0, 10));
+        sub(page, "Couleurs du moniteur", 16);
+        r = row(this);
+        for (int i = 0; i < 2; i++) {
+            final int n = i;
+            r.addView(pick(sample(tile, i, false), -2, colours[i], 0, style == i, () -> set(prefs.edit().putInt("mon_style", n))), share(-2, i == 0 ? 0 : 14));
+        }
+        page.addView(r, at(-1, -2, 0, 10));
+    }
+
+    private Monitor sample(int tile, int style, boolean near) {
+        Monitor m = new Monitor(this, null);
+        m.tile = tile;
+        m.style = style;
+        m.near = near;
+        m.byDay = light;
+        int a = prefs.getInt("accent", CYAN);
+        m.accent = light ? deep(a) : a;
+        m.shownTab = near ? Monitor.STATE : Monitor.DRIVING;
+        m.setBackgroundColor(light ? 0xFFC6D6E0 : ground());
+        return m;
     }
 
     private void details() {

@@ -74,6 +74,8 @@ final class Tw implements ServiceConnection {
 
     int volume = -1, lights = -1, source = -1;   // -1: not reported yet
     boolean muted;
+    final Drive drive = new Drive();     // what the monitor page shows
+    private long driveSavedAt;
     private float outside = Float.NaN;   // °C outside, measured by the car
     private long outsideAt;
     int band, freq;
@@ -113,7 +115,10 @@ final class Tw implements ServiceConnection {
 
     Tw(Context c, Listener l) { this.c = c; this.l = l; }
 
+    private void keepDrive() { driveSavedAt = SystemClock.elapsedRealtime(); Apps.prefs(c).edit().putString("drive", drive.save()).apply(); }
+
     void open() {
+        drive.load(Apps.prefs(c).getString("drive", null));
         link.run();
         IntentFilter f = new IntentFilter("com.tw.music.info");
         f.addAction("com.tw.launcher.music_progress_duration");
@@ -352,8 +357,9 @@ final class Tw implements ServiceConnection {
                 if (st.equals("CONNECTED")) { if (!phone) linkAt = now; phone = true; } else if (st.equals("DISCONNECT")) phone = false; else break;
                 l.onMedia();
                 break;
-            case ACC_OFF: outside = Float.NaN; l.onCar(); l.onIgnition(false); break;
+            case ACC_OFF: outside = Float.NaN; drive.stop(); keepDrive(); l.onCar(); l.onIgnition(false); break;
             case ACC_ON:   // the unit closes apps while it sleeps: ask everything again
+                drive.start();
                 if (xt == null) lost(null); else { call(GET_VOLUME); call(GET_REVERSE); }
                 for (int q : new int[]{U_MUTE, U_LIGHTS, U_SOURCE, U_RADIO, U_RDS}) ask(q);
                 l.onIgnition(true);
@@ -445,6 +451,9 @@ final class Tw implements ServiceConnection {
         else if (what == U_RADIO && a1 == 2) { if (a2 != freq) { station = ""; named = null; texts.clear(); programme.tuned(freq, a2, SystemClock.elapsedRealtime()); } freq = a2; if (o instanceof String && !((String) o).trim().isEmpty()) onRds((String) o, 0); l.onMedia(); }
         else if (what == U_RDS && o instanceof String) { onRds((String) o, a2); l.onMedia(); }
         else if (what == U_BOX && a1 == BOX_CAR && o instanceof byte[]) {   // several times a second
+            long now = SystemClock.elapsedRealtime();
+            drive.frame((byte[]) o, now);
+            if (drive.changed || now - driveSavedAt > 60_000) keepDrive();
             float t = outside((byte[]) o);
             if (Float.isNaN(t)) return;
             boolean changed = Float.isNaN(outside()) || Math.round(t) != Math.round(outside);
@@ -574,6 +583,6 @@ final class Tw implements ServiceConnection {
                 + "\nMusique : " + title + "  " + musicPos / 1000 + "/" + musicDur / 1000 + " s"
                 + "\nBluetooth : " + btTitle + "  lecture : " + btPlaying
                 + "\nTempérature de la voiture : " + (Float.isNaN(outside()) ? "rien reçu" : outside + " °C") + "\nCarPlay : " + zlink + "  relié : " + phone + "\n  messages : " + heard
-                + "\nSon gardé au retour : " + kept + "\nPhares : " + lights + "  marche arrière : " + reversing;
+                + "\nSon gardé au retour : " + kept + "\nPhares : " + lights + "  marche arrière : " + reversing + "\n\nMONITEUR\n" + drive.report(SystemClock.elapsedRealtime());
     }
 }

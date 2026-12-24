@@ -20,6 +20,7 @@ import java.util.List;
 
 /** View factory. Every size is given in "design pixels" of the 1280x720 mockup and scaled to the real screen. */
 final class Ui {
+    static final android.os.Handler UI = new android.os.Handler(android.os.Looper.getMainLooper());
     static float scale = 1f;
     static final int WHITE = Color.WHITE, GREY = 0xFFB8BBC0, TILE = 0xFF050607;
 

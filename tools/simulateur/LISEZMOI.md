@@ -12,3 +12,4 @@
 - Méthode et liste de contrôle : `AUDIT.md`.
 - `doigts/Doigts.java` : gestes à un ou plusieurs doigts, à vitesse réelle. Compiler (javac, d8), copier dans `/data/local/tmp/doigts.jar`, puis `CLASSPATH=/data/local/tmp/doigts.jar app_process / Doigts doigt,début,durée,x0,y0,x1,y1…` (un argument par doigt).
 - `volume` : faux panneau de volume d'origine. `am broadcast -n com.tw.service/.R1 -a fausse.radio --ei vol 9` l'ouvre, `am broadcast -a fausse.radio --ei vol 9` donne le niveau au launcher : envoyer les deux ensemble.
+- Moniteur : `am broadcast -a fausse.radio --ei rouler 1` (boucle de 40 s : départ, 130 km/h, freinage) ou `--ei rouler 87` (vitesse fixe), avec `--ei litres 8` et `--ei etat 192` pour les alertes ; `--ei rouler 0` arrête la voiture. Calculs : `tools/DriveCheck.java` (commande en tête du fichier).

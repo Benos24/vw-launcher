@@ -1,5 +1,5 @@
 {
-  "version": "3.9",
-  "apk": "releases/VW-Launcher-3.9.apk",
-  "notes": "• Volume : la barre du haut entière devient le volume et se remplit ; glissez le doigt, ou touchez + et −\n• Nouveau bouton volume dans la barre du bas\n• Le panneau de volume d'origine ne passe plus par-dessus l'accueil\n• La carte revient dans sa tuile sans glisser\n• Un appui long juste après Accueil ne change plus de page\n• Réglages et menu répondent plus vite après le retour à l'accueil\n• Si la barre de volume ne s'affiche pas : désactivez puis réactivez « VW Launcher » dans l'accessibilité d'Android"
+  "version": "4.0",
+  "apk": "releases/VW-Launcher-4.0.apk",
+  "notes": "• Nouvelle page : le moniteur de la voiture, à droite de la page voiture, avec trois onglets\n• Conduite : autonomie, consommation, rapport, régime et vitesse\n• État : ceinture, carburant, batterie, lave-glace, frein à main et kilométrage\n• Performance : puissance, régime, couple, accélération, 0 à 100, vitesse moyenne et note de conduite\n• Réglages → Affichage → Moniteur : style des tuiles et couleurs\n• Radio : le nom court de la station n'est plus pris pour une émission\n• « ≈ » = valeur calculée ; « -- » = la voiture n'a encore rien envoyé"
 }

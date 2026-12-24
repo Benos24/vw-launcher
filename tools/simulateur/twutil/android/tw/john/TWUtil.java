@@ -7,14 +7,32 @@ import android.os.Handler;
  * Fausse classe du constructeur, pour l'émulateur seulement (jamais dans l'APK publié).
  * am broadcast -a fausse.radio --ei freq 10030 [--es rds "HIT RADIO"]
  * Voiture (page Infos voiture) : répond 18 °C, 13,45 V, 831 tr/min ; am broadcast -a fausse.radio --ei trame 56 envoie une trame 1281.
+ * Moniteur : am broadcast -a fausse.radio --ei rouler 1 (boucle de 40 s) ou --ei rouler 87 (vitesse fixe) [--ei litres 8] [--ei etat 192] [--ei rythme 100] (ms entre deux messages) ; --ei rouler 0 arrête tout.
  * Température de la barre du bas, en dixièmes de degré : am broadcast -a fausse.radio --ei dehors 190 ; volume : --ei vol 12 (panneau : fausse appli volume)
  */
 public class TWUtil {
     private Handler h;
-    private int vol;
+    private int vol, rouler, litres, etat, rythme = 200;
+    private long depart;
+    private double km = 142380;
+    /** rouler 1 : 0 a 130, puis freinage, en boucle de 40 s ; autre valeur : vitesse fixe en km/h. etat : octet de la trame 1 (32 = tout va bien, 192 = ceinture, lave-glace, frein). */
+    private final Runnable route = new Runnable() {
+        @Override public void run() {
+            double s = (android.os.SystemClock.elapsedRealtime() - depart) / 1000. % 40;
+            double v = rouler > 1 ? rouler : s < 4 ? 0 : s < 20 ? Math.min(130, (s - 4) * 9.4) : s < 30 ? 90 + 40 * Math.exp(20 - s) : Math.max(0, 90 - (s - 30) * 12);
+            double[] r = {121.2, 71.7, 45.5, 31.5, 23.6, 19.6};
+            int g = v < 25 ? 0 : v < 45 ? 1 : v < 65 ? 2 : v < 85 ? 3 : v < 105 ? 4 : 5, t = v < 7 ? 830 : (int) (v * r[g]), x = (int) (v * 100), b = v < 1 ? 1390 : 1410;
+            km += v / 3600 * .2;
+            int k = (int) km;
+            h.obtainMessage(1281, 65, 13, new byte[]{2, (byte) (t >> 8), (byte) t, (byte) (x >> 8), (byte) x, (byte) (b >> 8), (byte) b, 0, (byte) 170, (byte) (k >> 16), (byte) (k >> 8), (byte) k, (byte) litres}).sendToTarget();
+            h.obtainMessage(1281, 65, 2, new byte[]{1, (byte) etat}).sendToTarget();
+            h.postDelayed(this, rythme);
+        }
+    };
     private final BroadcastReceiver r = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             if (i.hasExtra("dehors")) { int t = i.getIntExtra("dehors", 0); h.obtainMessage(1281, 65, 13, new byte[]{2, 6, 0x19, 0x1F, 0x40, 5, 0x5F, (byte) (t >> 8), (byte) t, 2, 0x64, 0x32, 12}).sendToTarget(); return; }
+            if (i.hasExtra("rouler")) { rouler = i.getIntExtra("rouler", 0); litres = i.getIntExtra("litres", 42); etat = i.getIntExtra("etat", 32); rythme = i.getIntExtra("rythme", 200); h.removeCallbacks(route); depart = android.os.SystemClock.elapsedRealtime(); if (rouler != 0) h.post(route); return; }
             if (i.hasExtra("vol")) { vol = i.getIntExtra("vol", 0); h.obtainMessage(515, vol, 30).sendToTarget(); return; }
             if (i.hasExtra("trame")) { h.obtainMessage(1281, i.getIntExtra("trame", 0), 3, new byte[]{1, (byte) 0xA5, 0}).sendToTarget(); return; }
             h.obtainMessage(1025, 1, i.getIntExtra("band", 0)).sendToTarget();

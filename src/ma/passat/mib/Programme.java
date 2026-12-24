@@ -111,6 +111,7 @@ final class Programme {
             if (k.isEmpty() && t.codePoints().filter(Character::isLetter).count() > 2) return t;   // Arabic
             return null;
         }
+        if (Stations.called(k, name)) return null;   // « MEDI1 » for « Medi 1 Radio »
         return n.length() > 3 && n.startsWith(k) && k.length() >= Math.min(8, n.length() - 1) ? null : t;   // name cut at 8 letters
     }
 

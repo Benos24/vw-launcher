@@ -77,6 +77,12 @@ final class Stations {
         return null;
     }
 
+    /** The text (A-Z, 0-9 only) is nothing but a short name of this station, as sent by RDS. */
+    static boolean called(String text, String name) {
+        for (String[] s : ALL) if (s[2].equals(name)) for (int i = 3; i < s.length; i++) if (text.equals(s[i]) || text.equals(s[i] + "FM")) return true;
+        return false;
+    }
+
     private String byFrequency(int freq, double lat, double lon) {
         boolean known = !Double.isNaN(lat);
         String id = null;

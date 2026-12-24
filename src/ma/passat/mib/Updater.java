@@ -118,6 +118,8 @@ final class Updater {
                 post(status, "Téléchargement de la version " + tag + "…");
                 install(c, url);
                 post(status, "Installation de la version " + tag + "…");
+            } catch (java.net.UnknownHostException | java.net.SocketException | java.net.SocketTimeoutException e) {
+                post(status, "Pas de connexion Internet : réessayez plus tard");
             } catch (Exception e) {
                 post(status, "Échec de la mise à jour : " + e.getMessage());
             } finally {

@@ -1,0 +1,118 @@
+package ma.passat.mib;
+
+/** A made-up car driven through frames like those of the real one: what Drive works out is compared with what that car really does.
+ * javac -d x src/ma/passat/mib/Drive.java tools/DriveCheck.java ; java -cp x ma.passat.mib.DriveCheck */
+class DriveCheck {
+    static final float[] RATIO = {14.26f, 8.44f, 5.35f, 3.71f, 2.78f, 2.30f};
+    static Drive d;
+    static long t;
+    static int step = 200;
+    static double v, km = 142380, tank = 42.5;
+    static float tyre = 1;
+
+    static byte[] frame(int rpm, double kmh, double bat, int km, int fuel) {
+        int s = (int) Math.round(kmh * 100), b = (int) Math.round(bat * 100);
+        return new byte[]{2, (byte) (rpm >> 8), (byte) rpm, (byte) (s >> 8), (byte) s, (byte) (b >> 8), (byte) b, 0, (byte) 170, (byte) (km >> 16), (byte) (km >> 8), (byte) km, (byte) fuel};
+    }
+    static int rpm(int gear) { return gear == 0 ? 830 : (int) Math.max(830, v * RATIO[gear - 1] * 8.5 * tyre); }
+    /** Drives "seconds" at a given acceleration, burning "per100". */
+    static void go(double seconds, double a, int gear, double per100) {
+        for (int i = 0; i < seconds * 1000 / step; i++) {
+            t += step;
+            v = Math.max(0, v + a * 3.6 * step / 1000);
+            double gone = v / 3600 * step / 1000;
+            km += gone;
+            tank -= gone * per100 / 100;
+            d.frame(frame(rpm(gear), v, 14.1, (int) km, (int) tank), t);
+        }
+    }
+    static void fresh() { d = new Drive(); t = 1_000_000; v = 0; km = 142380; tank = 42.5; step = 200; tyre = 1; }
+    static void near(String what, double got, double want, double off) {
+        if (!(Math.abs(got - want) <= off)) throw new AssertionError(what + " : " + got + " au lieu de " + want + " +- " + off);
+    }
+    static void yes(String what, boolean b) { if (!b) throw new AssertionError(what); }
+
+    public static void main(String[] a) {
+        fresh();
+        yes("rien recu", Float.isNaN(d.speed(t)) && d.range(t) < 0 && d.belt(t) < 0 && d.gear(t) == 0 && d.score(t) < 0 && !d.fuelAlert(t) && !d.batteryAlert(t));
+        d.frame(new byte[]{2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, t);          // key just turned: nothing measured
+        d.frame(null, t); d.frame(new byte[]{2}, t); d.frame(new byte[]{9, 9, 9}, t);
+        yes("trame vide", Float.isNaN(d.speed(t)));
+
+        d.frame(frame(2050, 87, 14.1, 142380, 42), t);
+        near("vitesse", d.speed(t), 87, .01); near("regime", d.rpm(t), 2050, 0); near("volts", d.volts(t), 14.1, .01);
+        near("km", d.km(t), 142380, 0); near("litres", d.litres(t), 42, 0);
+        yes("silence", Float.isNaN(d.speed(t + 6000)));
+        yes("batterie bonne", !d.batteryAlert(t));
+        d.frame(frame(830, 0, 11.7, 142380, 42), t); yes("batterie faible", d.batteryAlert(t));
+        d.frame(frame(830, 0, 11.9, 142380, 42), t); yes("batterie juste assez", !d.batteryAlert(t));
+        d.frame(new byte[]{3, 64}, t); yes("batterie, dit par la voiture", d.batteryAlert(t));
+        d.frame(new byte[]{3, 0}, t); yes("plus d'alerte", !d.batteryAlert(t)); d.frame(frame(2050, 87, 14.1, 142380, 42), t);
+
+        d.frame(new byte[]{1, 32}, t); yes("tout va bien", d.belt(t) == 1 && d.washer(t) == 1 && d.brake(t) == 1 && !d.beltAlert(t));
+        d.frame(new byte[]{1, (byte) 192}, t); yes("ceinture, lave-glace, frein", d.beltAlert(t) && d.washer(t) == 0 && d.brake(t) == 0);
+        d.frame(frame(830, 0, 14.1, 142380, 9), t + 1000);
+        yes("a l'arret, pas d'alerte", !d.beltAlert(t + 1000));
+
+        for (float tr : new float[]{.95f, 1, 1.05f}) for (int g = 1; g <= 6; g++) {   // other tyres, or a dashboard that flatters
+            fresh(); tyre = tr; v = 2300 / (RATIO[g - 1] * 8.5 * tr); go(4, 0, g, 6);
+            yes("rapport " + g + " pneu " + tr + " -> " + d.gear(t), d.gear(t) == g);
+        }
+
+        fresh(); v = 90; go(5, 0, 6, 5);                                          // steady on the flat: 9.6 kW at the wheels
+        near("puissance a 90", d.hp(t), 14.5, 2); near("conso a 90", d.instant(t), 4.2, .8); near("acceleration", d.g(t), 0, .002);
+        go(3, 1, 6, 5);
+        near("couple = puissance", d.nm(t), d.hp(t) * 7024 / d.rpm(t), 1); near("g", d.g(t), .102, .004);
+        go(4, -1.5, 6, 0); near("pied leve", d.instant(t), 0, .2); near("puissance nulle", d.hp(t), 0, 0);
+        yes("maximum garde", d.maxHp() > 40 && d.maxRpm() > 1500); d.start(); near("maximum remis a zero", d.maxHp() + d.maxRpm(), 0, 0);
+
+        for (int every : new int[]{50, 100, 200}) {                               // foot down, foot off: the dials have to follow at once
+            fresh(); step = every; v = 60; go(4, 0, 4, 5); float calm = d.hp(t);
+            go(.4, 1.5, 4, 8); float soon = d.hp(t); go(2, 1.5, 4, 8);
+            yes("puissance en 0,4 s, trame " + every + " : " + calm + " " + soon + " " + d.hp(t), soon - calm > .75 * (d.hp(t) - calm));
+            go(.4, -1, 4, 0); near("pied leve en 0,4 s, trame " + every, d.hp(t), 0, 1);
+        }
+
+        fresh(); v = 90;                                                          // 5 % up: the altitude makes the difference
+        for (int i = 0; i < 25; i++) { go(1, 0, 6, 5); d.altitude(100 + i * 25 * .05 + (i % 2 == 0 ? 1 : -1), t); }
+        near("cote de 5 %", d.hp(t), 14.5 + 1650 * 9.81 * .05 * 25 / 735.5, 6);
+
+        for (int every : new int[]{100, 200, 500}) {                               // 0 to 100 at a steady 2.7 m/s²: 10.29 s
+            fresh(); step = every; go(3, 0, 0, 0); go(6, 2.7, 2, 6);
+            yes("defile", d.hundred.running(t)); near("en direct", d.hundred.value(t), 6, .4);
+            go(6, 2.7, 4, 6);
+            near("0 a 100, une trame toutes les " + every, d.hundred.value(t), 100 / 3.6 / 2.7, every / 1000. + .05);
+            yes("fini", !d.hundred.running(t));
+        }
+        go(8, -4, 4, 0); go(3, 0, 0, 0);
+        float kept = d.hundred.value(t);
+        go(5, .9, 2, 6); yes("depart tranquille", !d.hundred.running(t)); near("ancien temps garde", d.hundred.value(t), kept, 0);
+        go(8, -3, 2, 0); go(3, 2.7, 2, 6); yes("repart", d.hundred.running(t));
+        go(1, -3, 2, 0); yes("abandon", !d.hundred.running(t)); near("ancien temps revenu", d.hundred.value(t), kept, 0);
+        fresh(); go(60, 0, 0, 0); yes("moyenne avant le depart", Float.isNaN(d.mean(t)));     // 60 s standing do not count, stops on the way do
+        v = 60; go(60, 0, 4, 6); near("vitesse moyenne", d.mean(t), 60, 1); v = 0; go(60, 0, 0, 0); near("avec un arret", d.mean(t), 30, 1);
+        yes("silence, moyenne", Float.isNaN(d.mean(t + 6000))); d.start(); yes("nouveau trajet", Float.isNaN(d.mean(t)));
+        String s = null;
+        fresh(); step = 500; v = 100; go(1500, 0, 6, 6);                           // 41 km
+        yes("trop tot", Float.isNaN(d.average()) && d.range(t) < 0);
+        go(5400, 0, 6, 6);
+        near("moyenne", d.average(), 6, .35); near("autonomie", d.range(t), d.litres(t) / 6. * 100, 40); near("conso recalee", d.instant(t), 6, .6);
+        s = d.save();
+        Drive old = d;
+        d = new Drive(); d.load(s); near("moyenne relue", d.average(), old.average(), .001);
+        yes("meme memoire", d.save().equals(s));
+        tank = 65.5; go(1800, 0, 6, 6); near("apres le plein", d.average(), 6, .5); go(5400, 0, 6, 6); near("plus loin", d.average(), 6, .35);
+        float before = d.average();
+        for (int i = 0; i < 40; i++) { double full = tank; tank += i % 2 == 0 ? 2 : -2; go(8, 0, 6, 6); tank = full; }   // bends: the level swings
+        near("virages", d.average(), before, .3);
+        for (String bad : new String[]{null, "", "2;", "2;x;y;z;1;2;3;4;5", "2;a", s.substring(0, s.length() / 2)}) new Drive().load(bad);
+
+        fresh(); go(2, 0, 0, 0); near("note de depart", d.score(t), 100, 0);
+        go(12, 1.5, 3, 6); near("souplesse", d.score(t), 100, 0);
+        go(3, -7, 3, 0); yes("gros freinage " + d.score(t), d.score(t) < 90 && d.score(t) > 70);
+        int low = d.score(t); go(1, 1.5, 1, 6); go(120, 0, 1, 6); near("remonte", d.score(t), low + 6, 1.5);
+        d.stop(); yes("contact coupe", Float.isNaN(d.speed(t)) && d.score(t) < 0); d.start();
+        yes(d.report(t), d.report(t).contains("Rythme"));
+        System.out.println("conduite OK");
+    }
+}

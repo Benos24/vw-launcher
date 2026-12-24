@@ -16,6 +16,7 @@ final class Still extends View {
     private final android.graphics.Paint pen = new android.graphics.Paint();
     private final Rect map = new Rect(), row = new Rect();
     private boolean painted;          // the tiles come from "now", not from the picture
+    private int head;
 
     private final int top;            // of the pages on the screen
     private final java.util.function.Supplier<View> pages;
@@ -39,8 +40,10 @@ final class Still extends View {
     boolean ready() { return last != null; }
     long age() { return android.os.SystemClock.elapsedRealtime() - lastAt; }
 
-    void take(Bitmap b, Rect map, Rect row) {
+    /** head: top of the map itself, a little lower than the picture kept of it. */
+    void take(Bitmap b, Rect map, Rect row, int head) {
         this.map.set(map);
+        this.head = head;
         this.row.set(row);
         painted = false;
         if (before != null) before.recycle();
@@ -74,10 +77,14 @@ final class Still extends View {
     void row(java.util.function.Consumer<Canvas> painter) {
         if (row.isEmpty()) return;
         was = painted ? now : null;
-        now = Bitmap.createBitmap(row.width(), row.height(), Bitmap.Config.ARGB_8888);
+        now = Bitmap.createBitmap(row.right - map.left, row.height(), Bitmap.Config.ARGB_8888);   // the strip of background over the map too
         Canvas c = new Canvas(now);
-        c.translate(-row.left, -row.top);
+        c.translate(-map.left, -row.top);
+        c.save();
         painter.accept(c);
+        c.restore();
+        c.clipRect(map.left, head, map.right, row.bottom);
+        c.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR);
         painted = true;
         nowAt = android.os.SystemClock.uptimeMillis();
         invalidate();
@@ -88,11 +95,11 @@ final class Still extends View {
         if (veil != null) { c.save(); veil.accept(c); c.restore(); if (!held) return; }
         if (last == null) return;
         c.drawBitmap(last, map, map, null);
-        if (was != null) c.drawBitmap(was, row.left, row.top, null); else c.drawBitmap(last, row, row, null);
+        if (was != null) c.drawBitmap(was, map.left, row.top, null); else c.drawBitmap(last, row, row, null);
         if (!painted) return;
         float in = Math.min(1, (android.os.SystemClock.uptimeMillis() - nowAt) / 160f);
         pen.setAlpha(Math.round(255 * in));
-        c.drawBitmap(now, row.left, row.top, pen);
+        c.drawBitmap(now, map.left, row.top, pen);
         if (in < 1) postInvalidateOnAnimation();
     }
 

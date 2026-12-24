@@ -143,6 +143,9 @@ class ProgrammeCheck {
         clean("HIT RADIO - Momo Morning Show", "Momo Morning Show");
         clean("Momo Morning Show | HIT RADIO 100.3", "Momo Morning Show");
         clean("MOMO MORNING SHOW / 0530 30 30 30", "MOMO MORNING SHOW");   // as sent by NavRadio in the car
+        for (String[] s : new String[][]{{"MEDI1", "Medi 1 Radio"}, {"2M", "Radio 2M"}, {"MFM", "MFM Radio"}, {"ASWAT FM", "Radio Aswat"}, {"HIT", "Hit Radio"}, {"CORAN", "Radio Mohammed\u00A0VI"}})
+            TopwayCheck.eq(call("clean", new Class<?>[]{String.class, String.class}, s[0], s[1]), null);   // short name of the station, no programme
+        TopwayCheck.eq(call("clean", new Class<?>[]{String.class, String.class}, "MEDI1 MATIN", "Medi 1 Radio"), "MEDI1 MATIN");
         clean("MOMO MORNING SHOW / 0530303030", "MOMO MORNING SHOW");
         clean("Top 50 2026", "Top 50 2026");
         clean("Le Morning de Momo", "Le Morning de Momo");
