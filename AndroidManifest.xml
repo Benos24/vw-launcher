@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="ma.passat.mib"
-    android:versionCode="54"
-    android:versionName="4.3">
+    android:versionCode="55"
+    android:versionName="4.4">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.BIND_APPWIDGET" />
@@ -18,6 +18,8 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+    <!-- the stock radio left behind the driver's own (StockRadio) -->
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
     <!-- moveTaskToFront: places, enlarges and hides the nav window -->
     <uses-permission android:name="android.permission.REORDER_TASKS" />
     <!-- cover inside the file the stock Music app is playing -->

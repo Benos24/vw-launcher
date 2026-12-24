@@ -113,6 +113,7 @@ public class HomeService extends AccessibilityService {
     };
 
     private void watchStock() {
+        StockRadio.chosen = false;
         for (int ms : new int[]{500, 2000, 5000}) new android.os.Handler(getMainLooper()).postDelayed(() -> {
             if (me != this) return;
             AccessibilityNodeInfo r = getRootInActiveWindow();
@@ -157,6 +158,13 @@ public class HomeService extends AccessibilityService {
         }, 400);
     }
 
+    /** Is this app the one in front? */
+    static boolean front(String pkg) {
+        HomeService s = me;
+        AccessibilityNodeInfo r = s == null ? null : s.getRootInActiveWindow();
+        return r != null && pkg.contentEquals(String.valueOf(r.getPackageName()));
+    }
+
     static String swcSlot(int keyCode) { return "swc_" + keyCode; }
 
     @Override protected boolean onKeyEvent(KeyEvent e) {
@@ -190,6 +198,7 @@ public class HomeService extends AccessibilityService {
         me = this;
         if (changed != null) changed.run();
         registerReceiver(screenOn, new android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_ON));
+        for (int ms : new int[]{1500, 4000}) new android.os.Handler(getMainLooper()).postDelayed(() -> StockRadio.again(this), ms);   // it may have come before us
         // Right after power-on: Android lets this service bring the launcher forward, unlike the boot receiver alone.
         if (android.os.SystemClock.elapsedRealtime() < 180_000 && Apps.prefs(this).getBoolean("boot_start", true))
             startActivity(new android.content.Intent(this, MainActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -198,6 +207,7 @@ public class HomeService extends AccessibilityService {
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
         CharSequence p = e.getPackageName();
         if (p != null && e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            if (p.toString().equals(Tw.PKG_RADIO)) StockRadio.seen(this);
             if (p.toString().equals("com.dofun.variety")) lastClass = String.valueOf(e.getClassName());
             if (stockHome(p.toString(), String.valueOf(e.getClassName()))) replaceStock();
         }

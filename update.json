@@ -1,5 +1,5 @@
 {
-  "version": "4.3",
-  "apk": "releases/VW-Launcher-4.3.apk",
-  "notes": "• Moniteur, onglet État : ceinture, lave-glace et frein à main sont demandés à la voiture dès le démarrage, sans attendre\n• Diagnostic : temps de réponse de la voiture et recherche de l'image envoyée par CarPlay"
+  "version": "4.4",
+  "apk": "releases/VW-Launcher-4.4.apk",
+  "notes": "• Radio : NavRadio s'ouvre à la place de la radio d'origine au démarrage\n• Tuile radio : elle suit NavRadio, même avec les commandes au volant (Medina FM ne revient plus)\n• Diagnostic : ligne « Au contact »"
 }

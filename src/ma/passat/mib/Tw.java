@@ -81,16 +81,37 @@ final class Tw implements ServiceConnection {
     int band, freq;
     String station = "";
     final Programme programme = new Programme();
-    private String[] named;                       // station recognised by its RDS name on this frequency: the next texts can be a programme
+    private final StationName name = new StationName();
     private final java.util.ArrayDeque<String> texts = new java.util.ArrayDeque<>();   // last RDS texts, for the diagnostic
 
     /** The station has said something: its name, or a piece of the programme. */
     private void onRds(String s, int kind) {
+        long now = SystemClock.elapsedRealtime();
+        if (!name.rds(s, table(), now - rdsAsked < 1500, now) || name.foreign(s, table())) return;
         station = s.trim();
-        if (named == null) named = Stations.byName(station);
         programme.rds(s, stationName(), SystemClock.elapsedRealtime());
         String seen = station + (kind > 255 ? "/" + (kind >> 8) : "");
         if (!station.isEmpty() && !texts.contains(seen)) { texts.add(seen); if (texts.size() > 14) texts.remove(); }
+    }
+
+    private long rdsAsked = -60_000;
+
+    private void tune(int to) {
+        long now = SystemClock.elapsedRealtime();
+        station = "";
+        texts.clear();
+        name.tuned(freq, to, now);
+        if (!name.told()) programme.tuned(freq, to, now);   // the app tells better when the station changes
+        freq = to;
+    }
+
+    /** Title of the radio app at the tuner, every second: it knows its station even when the unit has not followed. */
+    void hearApp(String title) {
+        String was = stationName();
+        long now = SystemClock.elapsedRealtime();
+        int f = band == 2 ? 0 : name.app(title, freq, now);
+        if (f > 0) tune(f);
+        else if (was != null && !was.equals(stationName())) { station = ""; programme.tuned(-1, -2, now); }   // the unit may not have followed: no frequency to give
     }
 
     /** Null when neither the frequency nor the RDS tells which station it is. */
@@ -516,6 +537,7 @@ final class Tw implements ServiceConnection {
     private void ask(int code) {
         if (util == null) return;
         if (code == U_MUTE) volumeAsked = SystemClock.elapsedRealtime();
+        if (code == U_RDS || code == U_RADIO) rdsAsked = SystemClock.elapsedRealtime();
         try { util.getClass().getMethod("write", int.class, int.class).invoke(util, code, 255); } catch (Throwable ignored) { }
     }
 
@@ -524,7 +546,7 @@ final class Tw implements ServiceConnection {
         else if (what == U_LIGHTS) { lights = a1 == 1 ? 1 : 0; l.onCar(); }
         else if (what == U_SOURCE) setSource(a1 & 255);
         else if (what == U_RADIO && a1 == 1) { band = a2; l.onMedia(); }
-        else if (what == U_RADIO && a1 == 2) { if (a2 != freq) { station = ""; named = null; texts.clear(); programme.tuned(freq, a2, SystemClock.elapsedRealtime()); } freq = a2; if (o instanceof String && !((String) o).trim().isEmpty()) onRds((String) o, 0); l.onMedia(); }
+        else if (what == U_RADIO && a1 == 2) { if (a2 != freq) tune(a2); if (o instanceof String && !((String) o).trim().isEmpty()) onRds((String) o, 0); l.onMedia(); }
         else if (what == U_RDS && o instanceof String) { onRds((String) o, a2); l.onMedia(); }
         else if (what == U_BOX && a1 == BOX_CAR && o instanceof byte[]) {   // several times a second
             long now = SystemClock.elapsedRealtime();
@@ -564,14 +586,16 @@ final class Tw implements ServiceConnection {
     private String logoId;
     private Bitmap logo, logoSmall;
 
-    private String[] known() {
+    private String[] known() { return band == 2 ? null : name.get(table()); }
+
+    /** Station of this frequency in the nearest town, null when it is not known. */
+    private String[] table() {
         if (band == 2) return null;
-        if (named != null) return named;
         try {
             if (stations == null) stations = new Stations(c.getAssets().open("radios.txt"));
             SharedPreferences p = Apps.prefs(c);
             boolean here = p.contains("w_lat");
-            return stations.find(station, freq, here ? p.getFloat("w_lat", 0) : Double.NaN, here ? p.getFloat("w_lon", 0) : Double.NaN);
+            return stations.find("", freq, here ? p.getFloat("w_lat", 0) : Double.NaN, here ? p.getFloat("w_lon", 0) : Double.NaN);
         } catch (Exception e) { return null; }
     }
 
@@ -601,7 +625,7 @@ final class Tw implements ServiceConnection {
         n.title = s[2].toUpperCase(Locale.FRANCE);
         if (n.art == null) dress(n, s);
         String[] here = known();
-        if (freq > 0 && (here == null || here == s)) n.artist = frequency(band, freq);   // otherwise the tuner is not on this station
+        if (freq > 0 && !name.wrongFrequency(table()) && (here == null || here == s)) n.artist = frequency(band, freq);   // otherwise the tuner is not on this station
         else if (n.show != null) n.artist = "";
     }
 
@@ -613,9 +637,9 @@ final class Tw implements ServiceConnection {
             n.pkg = PKG_RADIO;
             String[] s = known();
             dress(n, s);
-            String name = s == null && station.isEmpty() ? null : (s != null ? s[2] : station).toUpperCase(Locale.FRANCE);
-            n.title = name != null ? name : frequency(band, freq);   // the name in large, the frequency under it
-            n.artist = name != null && freq > 0 ? frequency(band, freq) : band == 2 ? "AM" : "FM";
+            String called = s == null && station.isEmpty() ? null : (s != null ? s[2] : station).toUpperCase(Locale.FRANCE);
+            n.title = called != null ? called : frequency(band, freq);   // the name in large, the frequency under it
+            n.artist = called != null && freq > 0 && !name.wrongFrequency(table()) ? frequency(band, freq) : band == 2 ? "AM" : "FM";
             n.playing = !muted;
         } else if (source == MUSIC) {
             n.pkg = PKG_MUSIC;
@@ -656,7 +680,7 @@ final class Tw implements ServiceConnection {
     String report() {
         return "Commandes : " + (xt != null ? "connecté" : bound ? "en attente" : "absent") + "  TWUtil : " + utilState
                 + "\nSource : " + source + "  volume : " + volume + "  muet : " + muted + "  phares : " + lights + "  marche arrière : " + reversing
-                + "\nRadio : " + frequency(band, freq) + "  " + station + "  textes : " + texts
+                + "\nRadio : " + frequency(band, freq) + "  " + station + "  textes : " + texts + (name.refused.isEmpty() ? "" : "  refusés : " + name.refused)
                 + "\nMusique : " + title + "  " + musicPos / 1000 + "/" + musicDur / 1000 + " s"
                 + "\nBluetooth : " + btTitle + (id3At < 0 ? "" : ", dit il y a " + (SystemClock.elapsedRealtime() - id3At) / 1000 + " s") + "  lecture : " + btPlaying
                 + "\nSon gardé au retour : " + kept

@@ -226,6 +226,7 @@ final class Apps {
 
     static boolean launch(Context c, AppInfo a) {
         if (a == null) return false;
+        if (a.cn.getPackageName().equals(Tw.PKG_RADIO)) StockRadio.chosen = true;
         try {
             Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(a.cn)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);

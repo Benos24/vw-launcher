@@ -562,6 +562,7 @@ public class MainActivity extends Activity {
         if (toDay != null) toDay.cancel();
         theme(prefs.getBoolean("day", false), accent);
         shownApps = usedApps();
+        StockRadio.name(this);
         vw = prefs.getBoolean("vw_icons", true);
         tileStyle = prefs.getInt("tile_look", Ui.RAISED);
         FrameLayout root = new FrameLayout(this);
@@ -674,6 +675,8 @@ public class MainActivity extends Activity {
     }
 
     /** Key of the steering wheel: same as the icon of that app here, so the nav app grows from its tile instead of coming as a small window over another app. */
+    static boolean reversing() { MainActivity m = home; return m != null && !m.isDestroyed() && m.tw.reversing; }
+
     static void openFromKey(Context c, Apps.AppInfo a) {
         MainActivity m = home;
         String pkg = a.cn.getPackageName();
@@ -2701,8 +2704,10 @@ public class MainActivity extends Activity {
             }
             if (tw.heardByAndroid(audio.isMusicActive()) || cur != null && (cur.lent && !tw.btFresh() || cur.until > 0 && SystemClock.elapsedRealtime() > cur.until)) showMedia();
             if (radio()) {   // the programme changes without any other sign
+                String was = tw.stationName();
+                int at = tw.freq;
                 listenToRadio(cur);
-                if (!java.util.Objects.equals(cur.show, tw.programme.now(SystemClock.elapsedRealtime()))) showMedia();
+                if (at != tw.freq || !java.util.Objects.equals(was, tw.stationName()) || !java.util.Objects.equals(cur.show, tw.programme.now(SystemClock.elapsedRealtime()))) showMedia();
             }
             updateProgress();
             android.graphics.Rect tile = nav.shown ? navRect() : null;
@@ -3166,12 +3171,16 @@ public class MainActivity extends Activity {
 
     /** Name used to tell the station from the programme: the one of the tuner, else the title shown. */
     private void listenToRadio(Tw.Now n) {
+        MediaController c = otherRadio();
+        MediaMetadata m = c == null || !plays(c) ? null : c.getMetadata();
+        tw.hearApp(m == null ? null : m.getString(MediaMetadata.METADATA_KEY_TITLE));
         String name = tw.stationName();
         tw.programme.app(radioSays(), name != null ? name : n.title, SystemClock.elapsedRealtime());
     }
 
     private void onAir(Tw.Now n) {
         listenToRadio(n);
+        if (n.pkg.equals(Tw.PKG_RADIO)) { Tw.Now again = tw.now(); if (again != null) { n.title = again.title; n.artist = again.artist; n.art = again.art; n.small = again.small; n.square = again.square; n.tint = again.tint; } }   // the app may just have told another station
         n.show = tw.programme.now(SystemClock.elapsedRealtime());
         if (!n.pkg.equals(Tw.PKG_RADIO)) {
             tw.dressApp(n);
@@ -3394,6 +3403,7 @@ public class MainActivity extends Activity {
         }
         for (java.util.Map.Entry<String, Integer> e : lines.entrySet()) s.append("\n  ").append(e.getKey()).append(e.getValue() > 1 ? "  ×" + e.getValue() : "");
         s.append("\nÉmission : ").append(tw.programme.now(SystemClock.elapsedRealtime())).append("  dit par l'appli radio : ").append(radioSays());
+        s.append('\n').append(StockRadio.report(this));
         s.append("\nBoutons radio : ").append(stationWays).append("  accès aux titres : ").append(listenerEnabled()).append("\nNotification ZLINK : ").append(MediaListener.zlink);
         try { s.append("  version ").append(getPackageManager().getPackageInfo("com.zjinnova.zlink", 0).versionName); } catch (Exception ignored) { }
         return s.append("\nAffiché : ").append(cur == null ? "–" : cur.pkg).toString();
