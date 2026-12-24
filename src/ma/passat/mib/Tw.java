@@ -102,10 +102,34 @@ final class Tw implements ServiceConnection {
     private long btPos, btDur, btAt, id3At = -60_000;
 
     private long linkAt;   // CarPlay on: what Bluetooth said before is worth nothing
+    private long id3Asked = -60_000, skipped = -60_000;
+
+    /** CarPlay heard or not, from what came last: ZLINK (it opens and closes the sound), our own button, else Android. Its session never says it. */
+    boolean phonePlays;
+    private boolean zlinkSpoke, active;
+
+    /** Once a second. True when the picture of the button must change. ZLINK's word is worth more than Android's, which also hears the voice of the GPS. */
+    boolean heardByAndroid(boolean now) {
+        boolean was = phonePlays;
+        if (now != active && !zlinkSpoke) phonePlays = now;
+        active = now;
+        return phone && was != phonePlays;
+    }
+
+    /** Another song asked on CarPlay: the title at hand is no longer the right one, unless a new one comes. */
+    void skip() {
+        skipped = SystemClock.elapsedRealtime();
+        ui.postDelayed(this::askBtTitle, 700);
+        ui.postDelayed(l::onMedia, 1600);
+    }
+
+    /** Title said before the last skip: left 1.5 s, the time for the next one to come. */
+    boolean passed(long at) { return at < skipped && SystemClock.elapsedRealtime() - skipped > 1500; }
 
     /** Title said by the Bluetooth app since CarPlay is on, until the end of that song at most: later, the phone may be on another one. */
     boolean btFresh() {
-        return btTitle != null && !btTitle.trim().isEmpty() && id3At > linkAt && SystemClock.elapsedRealtime() - id3At < Math.max(5000, btDur - btPos + 3000);
+        return btTitle != null && !btTitle.trim().isEmpty() && id3At > linkAt && !passed(id3At)
+                && SystemClock.elapsedRealtime() - id3At < (btDur < 10_000 ? 300_000 : Math.max(5000, btDur - btPos + 3000));   // no length given: five minutes
     }
 
     /** Said since CarPlay is on, or just before: Bluetooth links up a few seconds ahead of it. */
@@ -130,7 +154,13 @@ final class Tw implements ServiceConnection {
         f.addAction(ACC_OFF);
         if (android.os.Build.VERSION.SDK_INT >= 33) c.registerReceiver(info, f, Context.RECEIVER_EXPORTED); else c.registerReceiver(info, f);
         openUtil();
+        askTitles.run();
     }
+
+    /** Read in com.tw.bt: it only passes the titles of the phone on after having been asked once, and forgets it when it restarts. */
+    private final Runnable askTitles = new Runnable() {
+        @Override public void run() { ui.removeCallbacks(this); if (phone || id3Asked < 0) askBtTitle(); ui.postDelayed(this, 60_000); }
+    };
 
     private static final String ACC_ON = "com.unisound.intent.action.ACC_ON", ACC_OFF = "com.unisound.intent.action.ACC_OFF";
     private static final String ZLINK = "com.zjinnova.zlink";   // CarPlay app: says when a phone comes and goes
@@ -310,7 +340,7 @@ final class Tw implements ServiceConnection {
     }
 
     /** The Bluetooth app only sends titles after having been asked once. */
-    private void askBtTitle() { c.sendBroadcast(new Intent("com.unisound.intent.action.GET_ID3_INFO")); }
+    private void askBtTitle() { id3Asked = SystemClock.elapsedRealtime(); c.sendBroadcast(new Intent("com.unisound.intent.action.GET_ID3_INFO")); }
 
     // ---------------------------------------------------------------- broadcasts of the stock players
 
@@ -339,13 +369,15 @@ final class Tw implements ServiceConnection {
             case "com.unisound.intent.action.SEND_ID3_INFO":
                 String t = i.getStringExtra("musicTitle"), a = i.getStringExtra("musicArtist");
                 boolean changed = !java.util.Objects.equals(t, btTitle) || !java.util.Objects.equals(a, btArtist);
+                boolean known = btTitle != null;
                 btTitle = t;
                 btArtist = a;
-                changed |= phone && !btFresh();
+                boolean stale = phone && !btFresh();
                 btPos = i.getIntExtra("musicProgress", 0);
                 btDur = i.getIntExtra("musicDuration", 0);
-                btAt = id3At = now;
-                if (changed) l.onMedia();
+                btAt = now;
+                if (changed && known || now - id3Asked > 1500) id3At = now;   // the answer to our question only repeats the last title, however old: news if it differs from the one we had
+                if (changed || stale) l.onMedia();
                 break;
             case "com.zjinnova.zlink.action.OUT_DARK_START": lights = 1; l.onCar(); break;
             case "com.zjinnova.zlink.action.OUT_DARK_STOP": lights = 0; l.onCar(); break;
@@ -353,8 +385,11 @@ final class Tw implements ServiceConnection {
                 hear(i.getExtras());
                 String st = i.getStringExtra("status");
                 if (st == null) break;   // an order for ZLINK, not news from it
+                if (st.equals("MAIN_AUDIO_START") || st.equals("MAIN_AUDIO_STOP")) { zlinkSpoke = true; phonePlays = st.endsWith("START"); l.onMedia(); break; }
                 zlink = st + " " + i.getStringExtra("phoneMode");
-                if (st.equals("CONNECTED")) { if (!phone) linkAt = now; phone = true; } else if (st.equals("DISCONNECT")) phone = false; else break;
+                if (st.equals("CONNECTED")) { if (!phone) { linkAt = now; if (!zlinkSpoke) phonePlays = active; ui.post(askTitles); } phone = true; }
+                else if (st.equals("DISCONNECT")) phone = zlinkSpoke = phonePlays = false;
+                else break;
                 l.onMedia();
                 break;
             case ACC_OFF: outside = Float.NaN; drive.stop(); keepDrive(); l.onCar(); l.onIgnition(false); break;
@@ -367,13 +402,31 @@ final class Tw implements ServiceConnection {
         }
     }
 
-    private final java.util.LinkedHashSet<String> heard = new java.util.LinkedHashSet<>();   // what ZLINK says, for the diagnostic: it is documented nowhere
+    /** What ZLINK says, how often and when last, for the diagnostic: it is documented nowhere. */
+    private final java.util.LinkedHashMap<String, long[]> heard = new java.util.LinkedHashMap<>();
 
     private void hear(Bundle b) {
         StringBuilder s = new StringBuilder();
-        try { for (String k : b.keySet()) { String v = String.valueOf(b.get(k)); s.append(k).append('=').append(v.length() > 60 ? v.substring(0, 60) : v).append("  "); } }
-        catch (Exception e) { return; }
-        if (heard.size() < 12) heard.add(s.toString());
+        try {
+            for (String k : b.keySet()) {
+                if (k.equals("phoneMode") || k.startsWith("device")) continue;   // known
+                String v = String.valueOf(b.get(k));
+                s.append(s.length() == 0 ? "" : " ").append(k.equals("status") ? "" : k + "=").append(v.length() > 60 ? v.substring(0, 60) : v);
+            }
+        } catch (Exception e) { return; }
+        String what = s.toString();
+        if (what.isEmpty() || heard.size() >= 14 && !heard.containsKey(what)) return;
+        long[] n = heard.get(what);
+        if (n == null) heard.put(what, n = new long[2]);
+        n[0]++;
+        n[1] = SystemClock.elapsedRealtime();
+    }
+
+    private String heard() {
+        StringBuilder s = new StringBuilder();
+        for (java.util.Map.Entry<String, long[]> e : heard.entrySet())
+            s.append(s.length() == 0 ? "" : ", ").append(e.getKey()).append(" ×").append(e.getValue()[0]).append(" (").append((SystemClock.elapsedRealtime() - e.getValue()[1]) / 1000).append(" s)");
+        return s.toString();
     }
 
     private boolean musicPlaying() { return musicAt > 0 && SystemClock.elapsedRealtime() - musicAt < 2600; }
@@ -581,8 +634,8 @@ final class Tw implements ServiceConnection {
                 + "\nSource : " + source + "  volume : " + volume + "  muet : " + muted
                 + "\nRadio : " + frequency(band, freq) + "  " + station + "\n  textes reçus : " + texts
                 + "\nMusique : " + title + "  " + musicPos / 1000 + "/" + musicDur / 1000 + " s"
-                + "\nBluetooth : " + btTitle + "  lecture : " + btPlaying
-                + "\nTempérature de la voiture : " + (Float.isNaN(outside()) ? "rien reçu" : outside + " °C") + "\nCarPlay : " + zlink + "  relié : " + phone + "\n  messages : " + heard
+                + "\nBluetooth : " + btTitle + (id3At < 0 ? "" : ", dit il y a " + (SystemClock.elapsedRealtime() - id3At) / 1000 + " s") + "  lecture : " + btPlaying
+                + "\nTempérature de la voiture : " + (Float.isNaN(outside()) ? "rien reçu" : outside + " °C") + "\nCarPlay : " + zlink + "  relié : " + phone + "  joue : " + phonePlays + " (Android : " + active + ")\n  " + heard()
                 + "\nSon gardé au retour : " + kept + "\nPhares : " + lights + "  marche arrière : " + reversing + "\n\nMONITEUR\n" + drive.report(SystemClock.elapsedRealtime());
     }
 }

@@ -68,7 +68,7 @@ final class Preview extends View {
         glyph(R.drawable.ms_volume_up_f, 899, 676, 54, accent);
         glyph(R.drawable.ms_view_carousel_f, 991, 676, 56, accent);
         glyph(day ? R.drawable.ms_dark_mode_f : R.drawable.ms_sunny_f, 1083, 676, 52, accent);
-        for (int x : new int[]{845, 1136}) box(x, 662, 2, 28, 0, day ? 0xFF1F3542 : 0xFF5A5D63);
+        for (int x : new int[]{845, 1136}) box(x, 662, 2.5f, 28, 0, day ? 0xFF1F3542 : 0xFFAEB6BC);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(4);
         p.setColor(accent);
@@ -105,10 +105,10 @@ final class Preview extends View {
             d.draw(c);
         }
         text("Météo", 913, 133, 23, 700, ink);
-        glyph(R.drawable.ms_partly_cloudy_day_f, 864, 173, 62, 0xFFFFB52E);
-        text("14°", 950, 197, 58, 800, ink);
-        text("↑ 19°", 913, 232, 24, 800, day ? 0xFF972F00 : 0xFFFF9A3C);
-        text("↓ 10°", 913, 263, 24, 800, day ? 0xFF004A80 : 0xFF4FC3F0);
+        glyph(R.drawable.ms_partly_cloudy_day_f, 864, 186, 62, 0xFFFFB52E);
+        text("14°", 950, 207, 58, 800, ink);
+        text("↑ 19°", 871, 257, 24, 800, day ? 0xFF972F00 : 0xFFFF9A3C);
+        text("↓ 10°", 955, 257, 24, 800, day ? 0xFF004A80 : 0xFF4FC3F0);
         small("Partiellement nuageux", 913, ink);
         text("Boussole", 1146, 133, 23, 700, ink);
         if (dial == null) { dial = new MainActivity.CompassView(getContext(), Ui.montserrat(getContext(), 800)); dial.layout(0, 0, 122, 122); }

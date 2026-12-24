@@ -1,5 +1,5 @@
 {
-  "version": "4.0",
-  "apk": "releases/VW-Launcher-4.0.apk",
-  "notes": "• Nouvelle page : le moniteur de la voiture, à droite de la page voiture, avec trois onglets\n• Conduite : autonomie, consommation, rapport, régime et vitesse\n• État : ceinture, carburant, batterie, lave-glace, frein à main et kilométrage\n• Performance : puissance, régime, couple, accélération, 0 à 100, vitesse moyenne et note de conduite\n• Réglages → Affichage → Moniteur : style des tuiles et couleurs\n• Radio : le nom court de la station n'est plus pris pour une émission\n• « ≈ » = valeur calculée ; « -- » = la voiture n'a encore rien envoyé"
+  "version": "4.1",
+  "apk": "releases/VW-Launcher-4.1.apk",
+  "notes": "• Volume : le chiffre affiché ne revient plus en arrière\n• CarPlay : le bouton lecture / pause n'est plus inversé\n• CarPlay : le titre est redemandé à chaque changement ; s'il n'arrive pas, la tuile affiche « CarPlay » au lieu d'un ancien titre\n• Tuile Météo : maximum et minimum sur une seule ligne\n• Mode nuit : traits de séparation des barres plus visibles"
 }

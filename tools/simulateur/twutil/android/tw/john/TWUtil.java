@@ -12,7 +12,7 @@ import android.os.Handler;
  */
 public class TWUtil {
     private Handler h;
-    private int vol, rouler, litres, etat, rythme = 200;
+    private int retard = 40, vol, rouler, litres, etat, rythme = 200;
     private long depart;
     private double km = 142380;
     /** rouler 1 : 0 a 130, puis freinage, en boucle de 40 s ; autre valeur : vitesse fixe en km/h. etat : octet de la trame 1 (32 = tout va bien, 192 = ceinture, lave-glace, frein). */
@@ -33,6 +33,7 @@ public class TWUtil {
         @Override public void onReceive(Context c, Intent i) {
             if (i.hasExtra("dehors")) { int t = i.getIntExtra("dehors", 0); h.obtainMessage(1281, 65, 13, new byte[]{2, 6, 0x19, 0x1F, 0x40, 5, 0x5F, (byte) (t >> 8), (byte) t, 2, 0x64, 0x32, 12}).sendToTarget(); return; }
             if (i.hasExtra("rouler")) { rouler = i.getIntExtra("rouler", 0); litres = i.getIntExtra("litres", 42); etat = i.getIntExtra("etat", 32); rythme = i.getIntExtra("rythme", 200); h.removeCallbacks(route); depart = android.os.SystemClock.elapsedRealtime(); if (rouler != 0) h.post(route); return; }
+            if (i.hasExtra("retard")) { retard = i.getIntExtra("retard", 40); return; }
             if (i.hasExtra("vol")) { vol = i.getIntExtra("vol", 0); h.obtainMessage(515, vol, 30).sendToTarget(); return; }
             if (i.hasExtra("trame")) { h.obtainMessage(1281, i.getIntExtra("trame", 0), 3, new byte[]{1, (byte) 0xA5, 0}).sendToTarget(); return; }
             h.obtainMessage(1025, 1, i.getIntExtra("band", 0)).sendToTarget();
@@ -55,11 +56,10 @@ public class TWUtil {
     }
     public int write(int a, int b, int c) {
         if (h != null && a == 1291 && b == 2) h.obtainMessage(1291, 0, 831).sendToTarget();
-        if (h != null && a == 515) {   // volume ou muet : l'ecran repond et ouvre son panneau
+        if (h != null && a == 515) {   // volume ou muet ; --ei retard 1500 : reponse lente
             android.util.Log.i("FAUXTW", "volume " + b + " " + c);
             if (b == 1) vol = c; else if (b == 0) vol = c == 1 ? vol | Integer.MIN_VALUE : vol & Integer.MAX_VALUE;
-            h.sendMessageDelayed(h.obtainMessage(515, vol, 30), 40);
-            try { ((Context) Class.forName("android.app.ActivityThread").getMethod("currentApplication").invoke(null)).sendBroadcast(new Intent("fausse.radio").setClassName("com.tw.service", "com.tw.service.R1").putExtra("vol", vol)); } catch (Exception ignored) { }
+            h.sendMessageDelayed(h.obtainMessage(515, vol, 30 | Integer.MIN_VALUE), retard);   // discret : la voiture confirme sans ouvrir son panneau (video du 24 decembre 2026)
         }
         return 0;
     }

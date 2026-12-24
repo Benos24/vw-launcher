@@ -34,7 +34,7 @@ final class Ui {
             ACCENT = 17, CAR_HI = 18, CAR_LO = 19, FOG = 20, RAIN = 21, SNOW = 22, WAIT = 23, PANEL = 24, DOT = 25, HAIR = 26, RIPPLE = 27, MAP_BOX = 28,
             STAT = 29, GLASS = 30, GLASS_EDGE = 31, RING = 32, RING_LOW = 33, TICK = 34, TICK_SMALL = 35, ICE = 36;
     static final int PHONE = 37;   // CarPlay logo on its blue tile
-    private static final int[] NIGHT = {0, WHITE, 0xFFD8DADD, 0xFF5A5D63, 0xFF5A5D63, 0xFFFF9A3C, 0xFF4FC3F0, 0xFFFFC23D, 0xFFFF8A1E, 0xFFFF3048, GREY,
+    private static final int[] NIGHT = {0, WHITE, 0xFFD8DADD, 0xFF5A5D63, 0xFFAEB6BC,0xFFFF9A3C, 0xFF4FC3F0, 0xFFFFC23D, 0xFFFF8A1E, 0xFFFF3048, GREY,
             WHITE, 0xE6FFFFFF, 0xD0FFFFFF, 0x33FFFFFF, 0x38FFFFFF, 0xFF1A1C20,
             0xFF2ED0EE, 0xFFFF8A1E, 0xFF5BC8E8, GREY, 0xFF5BC8E8, WHITE, GREY, 0xFF1B1B1D, 0xFF6A6D72, 0x009DB6C4, 0x33FFFFFF, 0xFF23262B,
             0xFF2A2D33, 0xFF0F3547, 0xFF050C11, 0xFF3C9DC6, 0xFF0A3244, 0xFFC9D6DC, 0xFF5F8494, 0xFF4DB4FF, WHITE};
@@ -315,7 +315,6 @@ final class Ui {
     static View separator(Context c) {
         View v = new View(c);
         v.setBackground(box(SEP, 0, 0, 0));
-        live(v, o -> ((View) o).setScaleX(.6f + .4f * light));   // bolder by day
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(Math.max(1, px(2.5f)), px(26));
         p.setMargins(px(6), 0, px(6), 0);
         v.setLayoutParams(p);

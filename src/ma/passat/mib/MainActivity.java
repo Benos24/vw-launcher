@@ -143,7 +143,7 @@ public class MainActivity extends Activity {
         host = new AppWidgetHost(this, WIDGETS);
         nav = new NavWindow(this);
         tw = new Tw(this, new Tw.Listener() {
-            @Override public void onCar() { showCar(); }
+            @Override public void onCar() { showCar(); followVolume(); }
             @Override public void onMedia() { if (tw.source != pickedSource || tw.phone != pickedPhone) refreshController(); showMedia(); }
             @Override public void onReverse(boolean on) { MainActivity.this.onReverse(on); }
             @Override public void onIgnition(boolean on) { MainActivity.this.onIgnition(on); }
@@ -1463,18 +1463,21 @@ public class MainActivity extends Activity {
         weatherTemp.setTypeface(montserrat(700));
         weatherTemp.setPadding(px(10), 0, 0, 0);
         r.addView(weatherTemp, new LinearLayout.LayoutParams(-2, -2));
+        // a quarter of the free room above the figures, the rest around the range: level with the middle of the dial, they were too far from the title
+        mid.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
         LinearLayout.LayoutParams now = new LinearLayout.LayoutParams(-2, px(64));   // the figures, without the empty room of the font: the words at the bottom need it
-        now.topMargin = px(2);   // clear of the title
+        now.bottomMargin = px(9);
         mid.addView(r, now);
-        mid.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
-        LinearLayout range = col(this);   // highest above lowest, arrows one under the other
+        LinearLayout range = row(this);   // highest and lowest side by side
+        range.setGravity(Gravity.CENTER);
         weatherHi = extreme(range, R.drawable.arrow_up_bold, HI);
-        range.addView(gap(this, 2));
+        range.addView(gap(this, 12));
         weatherLo = extreme(range, R.drawable.arrow_down_bold, LO);
-        range.setVisibility(View.GONE);
+        range.setVisibility(View.INVISIBLE);   // never GONE: its room keeps the figures in place
         weatherRange = range;
-        mid.addView(range, new LinearLayout.LayoutParams(-2, -2));
-        mid.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
+        LinearLayout.LayoutParams under = new LinearLayout.LayoutParams(-2, 0, 3);
+        under.bottomMargin = px(5);
+        mid.addView(range, under);
         weatherDesc = text(this, "En attente de position", 22, INK, false);
         shrinks(weatherDesc, 22);
         weatherDesc.setGravity(Gravity.CENTER);
@@ -2226,8 +2229,6 @@ public class MainActivity extends Activity {
     private boolean volumeLeaving;
     private Sheet volumeSheet;
     private VolumeBar volumeBar;
-    private int volumeHeard;    // last level said by the unit
-    private boolean volumeMute;
 
     /** The top bar as the volume, ready beside the screen. */
     private void volumeBar() {
@@ -2336,8 +2337,6 @@ public class MainActivity extends Activity {
     static void freeStill() { if (home != null && home.stillSheet != null && home.carSheet == null && !home.paused) home.stillSheet.standBy(); }
 
     private void onVolume(int level, boolean muted, int max) {
-        volumeHeard = level;
-        volumeMute = muted;
         if (volumeSheet == null || paused) return;
         panelUntil = SystemClock.elapsedRealtime() + 2650;
         freeze();
@@ -2374,8 +2373,6 @@ public class MainActivity extends Activity {
     }
 
     private void showVolume(int level, boolean muted, int max, int ms) {
-        volumeHeard = level;
-        volumeMute = muted;
         if (!volumeOpen) {
             volumeOpen = true;
             volumeSound();
@@ -2399,8 +2396,15 @@ public class MainActivity extends Activity {
         ui.postDelayed(volumeTruth, 900);
     }
 
-    /** The unit did not follow the finger: what it said last is what is heard. */
-    private final Runnable volumeTruth = () -> { if (volumeOpen && !volumeBar.held) volumeBar.set(volumeHeard, volumeMute, volumeBar.max); };
+    private final Runnable volumeTruth = this::followVolume;
+
+    /**
+     * What the unit said last is what is heard. Read where every answer is kept: it confirms our own orders with a silent message, which does
+     * not open its panel. Only the others were noted here, and the figure went back to the one before the slide (seen in the car, 4.0).
+     */
+    private void followVolume() {
+        if (volumeOpen && !volumeBar.held && SystemClock.elapsedRealtime() >= ownUntil && tw.level >= 0) volumeBar.set(tw.level, tw.muted, tw.levels);
+    }
 
     private final Runnable volumeOver = new Runnable() {
         @Override public void run() {
@@ -2694,7 +2698,7 @@ public class MainActivity extends Activity {
             if (n != null && cur != null && n.pkg.equals(cur.pkg)) {
                 if (n.playing != cur.playing || wantUntil > 0 && SystemClock.elapsedRealtime() > wantUntil) { if (SystemClock.elapsedRealtime() > wantUntil) wantUntil = 0; showMedia(); } else { cur.pos = n.pos; cur.dur = n.dur; cur.at = n.at; }
             }
-            if (cur != null && (cur.unnamed && cur.playing != audio.isMusicActive() || cur.lent && !tw.btFresh() || cur.until > 0 && SystemClock.elapsedRealtime() > cur.until)) showMedia();
+            if (tw.heardByAndroid(audio.isMusicActive()) || cur != null && (cur.lent && !tw.btFresh() || cur.until > 0 && SystemClock.elapsedRealtime() > cur.until)) showMedia();
             if (radio()) {   // the programme changes without any other sign
                 listenToRadio(cur);
                 if (!java.util.Objects.equals(cur.show, tw.programme.now(SystemClock.elapsedRealtime()))) showMedia();
@@ -2864,7 +2868,7 @@ public class MainActivity extends Activity {
         Tw.Now n = new Tw.Now();
         n.pkg = a.cn.getPackageName();
         n.title = "CarPlay";
-        n.playing = audio.isMusicActive();
+        n.playing = tw.phonePlays;
         n.unnamed = true;
         borrow(n);
         return n;
@@ -2883,15 +2887,19 @@ public class MainActivity extends Activity {
         MediaController from = null;
         for (MediaController c : watched) {
             Said t = said.get(c.getSessionToken());
-            if (t != null && !t.title.isEmpty() && t.at > best && tw.sinceLink(t.at) && now - t.at < TITLE_LIFE) { best = t.at; from = c; }
+            if (t != null && !t.title.isEmpty() && t.at > best && tw.sinceLink(t.at) && !tw.passed(t.at) && now - t.at < life(c)) { best = t.at; from = c; }
         }
         if (from == null) return;
         describe(n, from.getPlaybackState(), from.getMetadata());
         if (!plays(from)) n.dur = 0;   // its clock is stopped: no false progress
-        n.until = best + TITLE_LIFE;
+        n.until = best + life(from);
     }
 
-    private static final long TITLE_LIFE = 15 * 60_000;   // a title that never changes is no longer the one heard
+    /** The phone cuts Bluetooth once on CarPlay: at the end of the song nobody says the next title. Rather no title than a wrong one. */
+    private static long life(MediaController c) {
+        long d = c.getMetadata() == null ? 0 : c.getMetadata().getLong(MediaMetadata.METADATA_KEY_DURATION);
+        return d < 10_000 ? 5 * 60_000 : d + 5000;
+    }
 
     /** What a session of the unit's Bluetooth app says, and since when. */
     private static final class Said {
@@ -3047,7 +3055,10 @@ public class MainActivity extends Activity {
         n = new Tw.Now();
         n.pkg = controller.getPackageName();
         n.playing = s != null && s.getState() == PlaybackState.STATE_PLAYING;
-        if (isPhone(n.pkg)) n.title = "CarPlay";   // until it gives a title
+        if (isPhone(n.pkg)) {
+            n.title = "CarPlay";   // until it gives a title
+            if (s == null || s.getState() == PlaybackState.STATE_NONE) n.playing = tw.phonePlays;   // seen in the car: ZLINK's session has no state
+        }
         describe(n, s, controller.getMetadata());
         if ("CarPlay".equals(n.title)) borrow(n);
         return n;
@@ -3092,8 +3103,10 @@ public class MainActivity extends Activity {
         refreshController();
         if (key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && cur != null) {
             boolean want = !cur.playing;
+            if (isPhone(cur.pkg)) tw.phonePlays = want;
             ui.post(() -> { wantPlaying = want; wantUntil = SystemClock.elapsedRealtime() + 6000; showMedia(); });   // after the order below has left
         }
+        if (key != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && cur != null && isPhone(cur.pkg)) tw.skip();
         MediaController tuner = radio() && key != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ? otherRadio() : null;
         if (tuner != null) { station(tuner, key, 0); return; }
         if (cur != null && cur.pkg.startsWith("com.tw.") && stock() != null) {   // radio, music, Bluetooth of the unit
@@ -3312,7 +3325,7 @@ public class MainActivity extends Activity {
             for (TextView v : new TextView[]{p2Hi, p2Lo, p2Wind, p2Hum}) v.setText("–");
             for (ImageView v : new ImageView[]{weatherIcon, p2Icon}) { v.setImageResource(R.drawable.ms_cloud_f); tint(v, FOG); }
             for (TextView v : new TextView[]{weatherDesc, p2Desc}) v.setText(why);
-            weatherRange.setVisibility(View.GONE);
+            weatherRange.setVisibility(View.INVISIBLE);
             p2City.setVisibility(View.GONE);
             updateClock();
             return;
@@ -3334,7 +3347,7 @@ public class MainActivity extends Activity {
         float lo = prefs.getFloat("w_min", Float.NaN), hi = prefs.getFloat("w_max", Float.NaN);
         weatherDesc.setText(d);
         weatherCity.setText("Météo");
-        weatherRange.setVisibility(Float.isNaN(lo) || Float.isNaN(hi) ? View.GONE : View.VISIBLE);
+        weatherRange.setVisibility(Float.isNaN(lo) || Float.isNaN(hi) ? View.INVISIBLE : View.VISIBLE);
         weatherHi.setText(Math.round(hi) + "°");
         weatherLo.setText(Math.round(lo) + "°");
         if (p2Temp != null) {
