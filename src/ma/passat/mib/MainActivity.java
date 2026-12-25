@@ -280,8 +280,8 @@ public class MainActivity extends Activity {
         hideSheets();
         Ui.closeDialogs();   // they may be drawn above everything: never leave one over another app
         // Home hidden less than 2 s after the nav was sent to its tile: the unit opened it full screen instead.
-        // Not when a second copy of this screen or another app (radio, reversing camera, call) is what covered us: the map is fine.
-        if (home == this && !otherAppCame() && nav.shown && navLaunchAt > 0 && SystemClock.elapsedRealtime() - navLaunchAt < 2000)
+        // Not when a second copy of this screen, our settings or another app (radio, reversing camera, call) is what covered us: the map is fine.
+        if (home == this && !SettingsActivity.front && !otherAppCame() && nav.shown && navLaunchAt > 0 && SystemClock.elapsedRealtime() - navLaunchAt < 2000)
             prefs.edit().putInt("nav_fails", prefs.getInt("nav_fails", 0) + 1).apply();
         nav.shown = false;
         navLaunchAt = 0;
@@ -309,7 +309,7 @@ public class MainActivity extends Activity {
     @Override protected void onPause() {
         super.onPause();
         paused = true;
-        monitor.run(false);
+        if (passing == null) monitor.run(false);   // still in sight over the app of the start
         // another app is opening (but on some units showing the map itself pauses this screen)
         if (!(nav.shown && SystemClock.elapsedRealtime() - navLaunchAt < 2000)) ui.postDelayed(hideSheets, 300);
         try { loc.removeUpdates(locListener); } catch (Exception ignored) { }
@@ -514,6 +514,7 @@ public class MainActivity extends Activity {
         toDay.addUpdateListener(a -> {
             float at = (float) a.getAnimatedValue();
             recolour(at, at == (on ? 1 : 0) ? null : aside);
+            if (still != null && still.veil != null) still.invalidate();   // the tiles seen while the map comes back are painted there
             if (at == (on ? 1 : 0) && stillOld && volumeFrozen) still.row(this::drawRow);   // once: each painting costs a frame
         });
         // the picture has the old colours: thrown away, or, with the unit's panel under it, its tiles are painted again and the map waits for the end
@@ -643,6 +644,7 @@ public class MainActivity extends Activity {
         content.addView(middle, new LinearLayout.LayoutParams(-1, 0, 1));
         content.addView(bottom, new LinearLayout.LayoutParams(-1, px(88)));
         root.addView(content);
+        root.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);   // fingers only, see Sheet
         setContentView(root);
         applyImmersive();
         Ui.dialogTop = barSheet != null ? px(88) : 0;
@@ -972,7 +974,7 @@ public class MainActivity extends Activity {
                     break;
             }
             if (vt != null) vt.addMovement(e);
-                        boolean handled = swiped || super.dispatchTouchEvent(e);
+            boolean handled = swiped || super.dispatchTouchEvent(e);
             // Always keep the gesture: on empty parts of the car page nobody takes the touch-down,
             // and Android would then stop sending the move events here (the swipe "sometimes" failed).
             return handled || e.getActionMasked() == MotionEvent.ACTION_DOWN;
@@ -1869,7 +1871,7 @@ public class MainActivity extends Activity {
         f.addView(icon(this, icon, color, size), new FrameLayout.LayoutParams(px(size), px(size), Gravity.CENTER));
         f.setContentDescription(desc);
         f.setLayoutParams(new LinearLayout.LayoutParams(px(90), -1));
-        f.setOnClickListener(v -> miniMedia(key));
+        f.setOnClickListener(v -> media(key));
         press(f, 12);
         return f;
     }
@@ -1897,7 +1899,7 @@ public class MainActivity extends Activity {
         LinearLayout tx = col(this);
         tx.setPadding(px(MINI_GAP), 0, px(6), 0);
         tx.setGravity(Gravity.CENTER_HORIZONTAL);
-        miniTitle = new Ui.Ticker(this, 30, col(OVER), montserrat(800));
+        miniTitle = new Ui.Ticker(this, 30, style == 2 ? 22 : 30, col(OVER), montserrat(800));
         live(miniTitle, o -> ((Ui.Ticker) o).setColor(col(OVER)));
         tx.addView(miniTitle, new LinearLayout.LayoutParams(-1, -2));
         miniArtist = new Ui.Ticker(this, 19, WHITE, montserrat(600));
@@ -2120,7 +2122,6 @@ public class MainActivity extends Activity {
     private static int mix(int c) { return 255 - (255 - (c & 255)) / 3; }
 
     /** Buttons of the top-bar player act on the source actually playing. */
-    private void miniMedia(int key) { media(key); }
 
     /** FM cannot pause: with the radio only the station buttons are shown. */
     private boolean radio() { return cur != null && source(cur.pkg)[0].equals("Radio"); }
@@ -2209,7 +2210,7 @@ public class MainActivity extends Activity {
         @Override public boolean dispatchTouchEvent(MotionEvent e) {
             int a = e.getActionMasked();
             if (a == MotionEvent.ACTION_DOWN) shaded = !behind && Ui.dialogOpen();
-            if (shaded && a != MotionEvent.ACTION_OUTSIDE) { if (a == MotionEvent.ACTION_UP) Ui.closeDialogs(); return true; }   // darkened with the rest: a tap there closes the window, like anywhere around it
+            if (shaded && a != MotionEvent.ACTION_OUTSIDE) { if (a == MotionEvent.ACTION_UP) Ui.fadeDialogs(); return true; }   // darkened with the rest: a tap there closes the window, like anywhere around it
             if (a == MotionEvent.ACTION_OUTSIDE) {   // the unit's bar or panel is being used: a little longer, 20 s at most
                 if (pulling) pullUntil = Math.min(pulledAt + 20_000, SystemClock.elapsedRealtime() + 5000);
                 return false;
@@ -2243,8 +2244,8 @@ public class MainActivity extends Activity {
     /** The top bar as the volume, ready beside the screen. */
     private void volumeBar() {
         VolumeBar v = volumeBar = new VolumeBar(this, new VolumeBar.Knob() {
-            @Override public void level(int l) { freeze(); ordered(); tw.setVolume(l); }
-            @Override public void mute(boolean on) { freeze(); ordered(); tw.mute(on); }
+            @Override public void level(int l) { freeze(); wanted = l; wantedAt = SystemClock.elapsedRealtime(); ordered(); tw.setVolume(l); }
+            @Override public void mute(boolean on) { freeze(); wanted = -1; ordered(); tw.mute(on); }
             @Override public void released() { ui.removeCallbacks(volumeOver); ui.postDelayed(volumeOver, 2650); ordered(); }
         });
         still = new Still(this, px(88), () -> homePager);
@@ -2398,7 +2399,8 @@ public class MainActivity extends Activity {
         ui.postDelayed(volumeOver, ms);
     }
 
-    private long ownUntil;
+    private long ownUntil, wantedAt;
+    private int wanted = -1;   // last level asked, until the unit has said it
 
     /** The answers come late: with quick taps, the one to the first tap would put the figure back and lose a step. Ours stays until the unit has settled. */
     private void ordered() {
@@ -2414,6 +2416,12 @@ public class MainActivity extends Activity {
      * not open its panel. Only the others were noted here, and the figure went back to the one before the slide (seen in the car, 4.0).
      */
     private void followVolume() {
+        if (tw.level == wanted) wanted = -1;
+        if (wanted >= 0 && SystemClock.elapsedRealtime() - wantedAt < 2500) {   // a slow unit is still going through the steps of the slide: the figure would come back
+            ui.removeCallbacks(volumeTruth);
+            ui.postDelayed(volumeTruth, 300);
+            return;
+        }
         if (volumeOpen && !volumeBar.held && SystemClock.elapsedRealtime() >= ownUntil && tw.level >= 0) volumeBar.set(tw.level, tw.muted, tw.levels);
     }
 
@@ -3436,7 +3444,6 @@ public class MainActivity extends Activity {
         return slot;
     }
 
-    /** Header row of a tile: its title, and on the right the icon of the app it opens. */
     /** Tile title: centred, Montserrat SemiBold, no "+" (long press still changes the app). */
     private View tileHeader(TextView title, String slot) {
         styleTitle(title);
@@ -3498,7 +3505,7 @@ public class MainActivity extends Activity {
         if (carSheet != null && foot.getWidth() > 0) {
             View bar = foot;
             View copy = new View(this) {
-                @Override protected void onDraw(Canvas c) { bar.draw(c); }
+                @Override protected void onDraw(Canvas c) { bar.draw(c); postInvalidateOnAnimation(); }   // a few seconds: presses, colours and temperature show on it too
                 @Override public boolean onTouchEvent(MotionEvent e) { return bar.dispatchTouchEvent(e); }
             };
             int[] p = new int[2];
@@ -3548,6 +3555,7 @@ public class MainActivity extends Activity {
         ui.postDelayed(unveil, 100);
         if (footSheet != null) footSheet.remove();
         footSheet = null;
+        if (paused) monitor.run(false);
         // something else is in front (settings, a call…): our windows leave it. Not when only the map paused us.
         if (paused && !(nav.shown && SystemClock.elapsedRealtime() - navLaunchAt < 2000)) hideSheets();
     }
@@ -3643,7 +3651,7 @@ public class MainActivity extends Activity {
         // Android reuses an app already open full screen without the tile's size: it has to start from the tile once.
         new Ui.Dlg(this, "Navigation dans la tuile")
                 .message(n + " était déjà ouvert en plein écran, Android l'a gardé en grand.\n\n"
-                        + "Ferme-le une fois depuis les applis récentes (glisser vers le haut), puis touche la tuile : "
+                        + "Fermez-le une fois depuis les applis récentes (glisser vers le haut), puis touchez la tuile : "
                         + "il s'ouvrira dans la tuile et y reviendra ensuite à chaque retour à l'accueil.")
                 .key("Désactiver la fenêtre", () -> { prefs.edit().putBoolean("nav_window", false).apply(); rebuild(); })
                 .mainKey("OK", null)
@@ -3655,7 +3663,7 @@ public class MainActivity extends Activity {
                 .message("L'écran a ouvert le GPS en plein écran au lieu de la tuile.\n\n"
                         + "Pour l'activer : Réglages Android → Options pour les développeurs → « Forcer l'activation des fenêtres de forme libre » "
                         + "(et « Forcer le redimensionnement des activités »), puis redémarrer l'écran.\n\n"
-                        + "Ensuite, réactive « Navigation dans la tuile » (appui long sur la tuile).")
+                        + "Ensuite, réactivez « Navigation dans la tuile » (appui long sur la tuile).")
                 .key("Options développeurs", () -> safeStart(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)))
                 .mainKey("OK", null)
                 .show();

@@ -93,16 +93,22 @@ final class Monitor extends View {
     private String rpm, speed, gear, range, instant, average, hp, nm, maxHp, maxNm, maxRpm, g, hundred, mean, score, fuel, volts, km;
     private int belt, washer, brake;
     private boolean fuelBad, voltsBad, beltBad, runs1;
-    private final float[] aim = new float[8], at = new float[8];   // rings: rpm, speed, gear, range, fuel used, power, torque
+    // figures that run: rpm, speed, gear, range, fuel used, power, torque, g. Where they are (at), where they go (aim); the rings and the digits both show "at"
+    private static final float[] FULL = {Drive.MAX_RPM, 240, 6, 1100, 20, Drive.MAX_HP, Drive.MAX_NM, 1};
+    private final float[] aim = new float[8], at = new float[8];
     private long readAt;
+
+    private boolean running;
 
     /** On screen: looks at every picture of the screen (60 a second) whether the car has said something, and draws only then. */
     void run(boolean on) {
+        if (on == running) return;
+        running = on;
         removeCallbacks(tick);
         if (on) { fresh(); postOnAnimation(tick); if (tab == STATE && onState != null) onState.run(); }
     }
 
-    private void fresh() { readAt = 0; if (read(SystemClock.elapsedRealtime())) invalidate(); System.arraycopy(aim, 0, at, 0, at.length); invalidate(); }
+    private void fresh() { readAt = 0; long now = SystemClock.elapsedRealtime(); aim(now); System.arraycopy(aim, 0, at, 0, at.length); read(now); invalidate(); }
 
     private long shownAt, newsAt;
     private int news = -1;
@@ -116,16 +122,17 @@ final class Monitor extends View {
                 if (now - newsAt < 1500) gap += (now - newsAt - gap) * .2f;
                 news = drive.news;
                 newsAt = now;
-                aim(now);
+                readAt = 0;   // a new gear is shown on the very next picture
             }
+            aim(now);
             boolean moved = read(now) | from >= 0;
-            // there in about the time of one message: no later than that, and no jerks when they come slowly
-            float step = 1 - (float) Math.exp(-Math.min(100, now - shownAt) / Math.max(25, Math.min(80, gap * .35f)));
+            // between two messages the car goes on: the aim moves too (Drive.ahead), and the figures only have to soften what the next message sets right
+            float step = 1 - (float) Math.exp(-Math.min(100, now - shownAt) / Math.max(25, Math.min(70, gap * .35f)));
             shownAt = now;
             for (int i = 0; i < at.length; i++) {
                 float d = aim[i] - at[i];
                 if (d == 0) continue;
-                at[i] = Math.abs(d) < .002f ? aim[i] : at[i] + d * step;
+                at[i] = Math.abs(d) < .002f * FULL[i] ? aim[i] : at[i] + d * step;
                 moved = true;
             }
             if (moved) invalidate();
@@ -135,27 +142,36 @@ final class Monitor extends View {
     /** Where the rings have to go. */
     private void aim(long now) {
         Drive d = drive;
-        aim[0] = part(d.rpm(now), Drive.MAX_RPM);
-        aim[1] = part(d.speed(now), 240);
-        aim[2] = d.gear(now) / 6f;
-        aim[3] = part(Math.max(0, d.range(now)), 1100);
-        aim[4] = part(d.instant(now), 20);
-        aim[5] = part(d.hp(now), Drive.MAX_HP);
-        aim[6] = part(d.nm(now), Drive.MAX_NM);
+        aim[0] = or0(d.rpmNow(now));
+        aim[1] = or0(d.speedNow(now));
+        aim[2] = d.gear(now);
+        aim[3] = Math.max(0, d.range(now));
+        aim[4] = or0(d.instant(now));
+        aim[5] = or0(d.hp(now));
+        aim[6] = or0(d.nm(now));
+        aim[7] = or0(d.g(now));
     }
+
+    private static float or0(float v) { return Float.isNaN(v) ? 0 : v; }
+    /** How much of its ring a figure fills. */
+    private float ring(int i) { return Math.max(0, Math.min(1, at[i] / FULL[i])); }
 
     private static String n(float v, int decimals) { return Float.isNaN(v) ? "--" : String.format(Locale.FRANCE, "%." + decimals + "f", v).replace("-", "\u2212"); }
     private static String thousands(int v) { return v < 1000 ? "" + v : v / 1000 + " " + String.format(Locale.ROOT, "%03d", v % 1000); }
-    private static float part(float v, float of) { return Float.isNaN(v) ? 0 : Math.max(0, Math.min(1, v / of)); }
+    /** The running figure when the car has given one. */
+    private float run(float said, int i) { return Float.isNaN(said) ? said : at[i]; }
+
+    /** The running figure goes a little past the last one said by the car: the highest one is never shown below it. */
+    private static float top(float max, float now) { return Float.isNaN(now) ? max : Math.max(max, now); }
 
     /** True when something to draw has changed. */
     private boolean read(long now) {
         if (drive == null) {
             if (rpm != null) return false;
             rpm = "2 150"; speed = "87"; gear = "5"; range = "650"; instant = "10,6"; average = "6,4"; hp = "45"; nm = "147"; maxHp = "118"; maxNm = "296"; maxRpm = "3 900"; g = "0,06";
-            hundred = "10,4"; mean = "54"; score = "82"; fuel = "42 litres"; volts = "14,1 volts"; km = "142 380 km";
+            hundred = "10,4"; mean = "54,2"; score = "82"; fuel = "42 litres"; volts = "14,1 volts"; km = "142 380 km";
             belt = brake = 1;
-            float[] a = {.43f, .36f, 5 / 6f, .6f, .5f, 45 / 140f, 147 / 320f};
+            float[] a = {2150, 87, 5, 650, 10.6f, 45, 147, .06f};
             System.arraycopy(a, 0, at, 0, a.length);
             return true;
         }
@@ -164,7 +180,7 @@ final class Monitor extends View {
         if (now - readAt < 90) return false;   // ten times a second: faster, nobody can read a figure
         readAt = now;
         String was = said();
-        float r = d.rpm(now), v = d.speed(now), i = d.instant(now), h = d.hp(now), t = d.nm(now);
+        float r = run(d.rpm(now), 0), v = run(d.speed(now), 1), i = run(d.instant(now), 4), h = run(d.hp(now), 5), t = run(d.nm(now), 6);
         int k = d.range(now), l = d.litres(now), dist = d.km(now), e = d.gear(now), s = d.score(now);
         rpm = Float.isNaN(r) ? "--" : thousands(Math.round(r / 10) * 10);
         speed = n(v, 0);
@@ -173,20 +189,19 @@ final class Monitor extends View {
         instant = n(i, 1);
         average = n(d.average(), 1);
         hp = n(h, 0); nm = n(t, 0);
-        maxHp = d.maxHp() < 1 ? "--" : n(d.maxHp(), 0);
-        maxRpm = d.maxRpm() < 1 ? "--" : thousands(Math.round(d.maxRpm() / 10) * 10);
-        maxNm = d.maxNm() < 1 ? "--" : n(d.maxNm(), 0);
-        float a = d.g(now);
+        maxHp = d.maxHp() < 1 ? "--" : n(top(d.maxHp(), h), 0);
+        maxRpm = d.maxRpm() < 1 ? "--" : thousands(Math.round(top(d.maxRpm(), r) / 10) * 10);
+        maxNm = d.maxNm() < 1 ? "--" : n(top(d.maxNm(), t), 0);
+        float a = run(d.g(now), 7);
         g = n(Math.abs(a) < .005f ? 0 : a, 2);
         hundred = n(d.hundred.value(now), 1);
-        mean = n(d.mean(now), 0);
+        mean = n(d.mean(now), 1);
         score = s < 0 ? "--" : "" + s;
         fuel = l < 0 ? "--" : l + (l < 2 ? " litre" : " litres");
         volts = Float.isNaN(d.volts(now)) ? "--" : n(d.volts(now), 1) + " volts";
         km = dist < 0 ? "--" : thousands(dist) + " km";
         belt = d.belt(now); washer = d.washer(now); brake = d.brake(now);
         fuelBad = d.fuelAlert(now); voltsBad = d.batteryAlert(now); beltBad = d.beltAlert(now);
-        aim(now);
         return !said().equals(was);
     }
 
@@ -308,26 +323,26 @@ final class Monitor extends View {
         int n = begin(0, 295, 300, 690, 295, 110, 0, .97f);
         picture(R.drawable.mo_face, 295, 300, 690, 295, 1);
         end(n);
-        card(24, 225, R.drawable.mo_range, "Autonomie", range, "km", null, at[3], a);
-        card(24, 540, R.drawable.mo_drop, "Conso \u2248", instant, "l/100", "moyenne " + average, at[4], b);
-        card(1044, 225, R.drawable.mo_gear, "Rapport", gear, "sur 6", null, at[2], d);
-        card(1044, 540, R.drawable.mo_engine, "Régime", rpm, "tr/min", null, at[0], e);
+        card(24, 225, R.drawable.mo_range, "Autonomie", range, "km", null, ring(3), a);
+        card(24, 540, R.drawable.mo_drop, "Conso \u2248", instant, "l/100", "moyenne " + average, ring(4), b);
+        card(1044, 225, R.drawable.mo_gear, "Rapport", gear, "sur 6", null, ring(2), d);
+        card(1044, 540, R.drawable.mo_engine, "Régime", rpm, "tr/min", null, ring(0), e);
         link(236, 225, 347, 409, false, a);
         link(130, 494, 307, 440, true, b);
         link(1044, 225, 862, 392, false, d);
         link(1150, 494, 972, 440, true, e);
         n = begin(2, 598, 172, 84, 84, 0, 0, .8f);
         raised(598, 172, 84, 84, 42, 5, false, null);
-        ring(640, 214, 38, 5, at[1], colour(SKY));
+        ring(640, 214, 38, 5, ring(1), colour(SKY));
         pen(29, 700); even(true); centred(speed, 640, 217, mix(INK)); even(false);
         pen(14, 700); centred("km/h", 640, 237.5f, mix(INK));
         end(n);
     }
 
     private void power() {
-        dial(230, "Puissance \u2248", hp, "ch", maxHp, at[5], colour(ORANGE), false);
-        dial(640, "Régime", rpm, "tr/min", maxRpm, at[0], colour(VIOLET), true);
-        dial(1050, "Couple \u2248", nm, "Nm", maxNm, at[6], colour(CYAN), false);
+        dial(230, "Puissance \u2248", hp, "ch", maxHp, ring(5), colour(ORANGE), false);
+        dial(640, "Régime", rpm, "tr/min", maxRpm, ring(0), colour(VIOLET), true);
+        dial(1050, "Couple \u2248", nm, "Nm", maxNm, ring(6), colour(CYAN), false);
         small(24, R.drawable.mo_accel, "Accélération", g, "g", SKY, false);
         small(336, R.drawable.mo_chrono, "0 à 100 km/h", hundred, "s", VIOLET, runs1);
         small(648, R.drawable.mo_perf, "Vitesse moyenne", mean, "km/h", CYAN, false);

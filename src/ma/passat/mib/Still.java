@@ -92,7 +92,7 @@ final class Still extends View {
 
     @Override protected void onDraw(Canvas c) {
         c.translate(0, -top);
-        if (veil != null) { c.save(); veil.accept(c); c.restore(); if (!held) return; }
+        if (veil != null) { c.save(); veil.accept(c); c.restore(); postInvalidateDelayed(250); if (!held) return; }
         if (last == null) return;
         c.drawBitmap(last, map, map, null);
         if (was != null) c.drawBitmap(was, map.left, row.top, null); else c.drawBitmap(last, row, row, null);

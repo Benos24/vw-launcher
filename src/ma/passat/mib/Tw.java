@@ -161,10 +161,10 @@ final class Tw implements ServiceConnection {
 
     Tw(Context c, Listener l) { this.c = c; this.l = l; }
 
-    private void keepDrive() { driveSavedAt = SystemClock.elapsedRealtime(); Apps.prefs(c).edit().putString("drive", drive.save()).apply(); }
+    private void keepDrive() { driveSavedAt = SystemClock.elapsedRealtime(); Apps.prefs(c).edit().putString("drive", drive.save(System.currentTimeMillis())).apply(); }
 
     void open() {
-        drive.load(Apps.prefs(c).getString("drive", null));
+        drive.load(Apps.prefs(c).getString("drive", null), System.currentTimeMillis());
         link.run();
         IntentFilter f = new IntentFilter("com.tw.music.info");
         f.addAction("com.tw.launcher.music_progress_duration");
@@ -234,6 +234,7 @@ final class Tw implements ServiceConnection {
 
     void close() {
         closed = true;
+        if (drive.news > 0) keepDrive();
         CarPlaySong.it.close(song);
         ui.removeCallbacksAndMessages(null);
         c.unregisterReceiver(info);
@@ -469,8 +470,10 @@ final class Tw implements ServiceConnection {
     // ---------------------------------------------------------------- TWUtil
 
     private final Handler utilHandler = new Handler(Looper.getMainLooper()) {
-        @Override public void handleMessage(Message m) { onUtil(m.what, m.arg1, m.arg2, m.obj); }
+        @Override public void handleMessage(Message m) { sentAt = SystemClock.elapsedRealtime() - Math.max(0, SystemClock.uptimeMillis() - m.getWhen()); onUtil(m.what, m.arg1, m.arg2, m.obj); }
     };
+
+    private long sentAt;
 
     /** Native vendor code: when it kills the launcher while opening, the mark stays. Three times in a row: never tried again. Once can be the power cut at that moment. */
     private void openUtil() {
@@ -562,7 +565,7 @@ final class Tw implements ServiceConnection {
         else if (what == U_RDS && o instanceof String) { onRds((String) o, a2); l.onMedia(); }
         else if (what == U_BOX && a1 == BOX_CAR && o instanceof byte[]) {   // several times a second
             long now = SystemClock.elapsedRealtime();
-            drive.frame((byte[]) o, now);
+            drive.frame((byte[]) o, Math.min(now, sentAt));   // the time it came, not the time the screen was free to read it: the timers and the acceleration depend on it
             if (((byte[]) o).length > 1 && ((byte[]) o)[0] == 1) { tries = 0; if (stateSaid == 0) stateSaid = now; }
             else if (drive.on(now) && drive.brake(now) < 0 && tries < 25 && now - stateAsked > (tries < 5 ? 3000 : 30_000)) { tries++; askState(); }   // the box starts slowly, and only says it by itself on a change, minutes later
             if (drive.changed || now - driveSavedAt > 60_000) keepDrive();

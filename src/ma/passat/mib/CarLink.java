@@ -6,10 +6,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
 
-import java.util.Map;
-import java.util.TreeMap;
-import java.util.TreeSet;
-
 /**
  * Trial: what the car says through TWUtil, as the unit's own apps ask for it. A link of its own, open only while the car data page is shown,
  * so that a refusal or a crash cannot touch the radio (Tw.java). The car box (1281) is only listened to: never write to it, it sets the car.
@@ -23,7 +19,7 @@ final class CarLink {
     private String state;
     private int heard;
     String outside, speed, rpm, battery;   // null until received
-    private final Map<Integer, TreeSet<String>> frames = new TreeMap<>();   // car box: number of the frame, contents seen
+    private final java.util.Set<Integer> kinds = new java.util.HashSet<>();   // of messages
 
     CarLink(Context c) { this.c = c.getApplicationContext(); }
 
@@ -76,9 +72,7 @@ final class CarLink {
             speed = a1 >= 0 && a1 < 400 ? String.valueOf(a1) : null;
             rpm = a2 >= 0 && a2 < 10_000 ? String.valueOf(a2) : null;   // 65535: unknown
         }
-        TreeSet<String> seen = frames.get(what == BOX ? a1 : -what);
-        if (seen == null) frames.put(what == BOX ? a1 : -what, seen = new TreeSet<>());
-        if (seen.size() < 40) seen.add((what == BOX ? "" : a1 + " " + a2 + " : ") + hex(b));
+        kinds.add(what == BOX ? a1 : -what);
     }
 
     /** As the unit's status bar reads it: bit 0 of the first byte for °F, then signed degrees. */
@@ -93,12 +87,6 @@ final class CarLink {
         return b[0] < 0 ? null : Car.number((b[0] << 8 | b[1] & 255) / 100f) + " V";
     }
 
-    private static String hex(byte[] b) {
-        StringBuilder s = new StringBuilder();
-        for (byte x : b) s.append(String.format("%02X ", x));
-        return s.toString().trim();
-    }
-
     /** One line for the photo. */
-    String state() { return "TWUtil " + state + ", " + heard + " messages, " + frames.size() + " sortes"; }
+    String state() { return "TWUtil " + state + ", " + heard + " messages, " + kinds.size() + " sortes"; }
 }

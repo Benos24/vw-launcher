@@ -32,12 +32,24 @@ Une photo ne montre ni un saut, ni un clignotement, ni un appui perdu.
 | Réglages | chaque page, chaque onglet, chaque option, Diagnostic, Infos voiture, « Tout remettre à zéro » (annuler) | jour et nuit |
 | Marche arrière, contact | début et fin | volume, menu, fenêtre, balayage |
 | Système | redémarrage filmé, service d'accessibilité coupé puis remis, appli installée / retirée, panneau tiré vers le bas | |
+| Moniteur : temps réel | film des 3 onglets avec des messages comme dans la voiture (`--ei rythme 600 --ez gros true`) : rapport, régime, vitesse, puissance, couple, moyenne et note bougent sans attendre ni sauter ; aucun faux rapport | montée des rapports, freinage, arrêt |
+| Moniteur : trajet | moyenne et note gardées si l'appli est tuée (`kill` en root) puis relancée ; remises à zéro au contact ; note gelée à l'arrêt | voiture qui roule |
+| Moniteur : question à la voiture | `write(1281, 144, 2, {65, 1})` et `{65, 3}` seulement, jamais une autre | ouverture de l'onglet État |
+| CarPlay | titre par Bluetooth, par ZLINK (`fausse.morceau`), « suivant », lecture / pause, départ du téléphone, ZLINK absente puis relancée | volume, jour / nuit, changement de page |
+| Radio | radio d'origine et NavRadio, boutons, station inconnue, logo, émission, vieux nom RDS refusé, fréquence cachée | 3 styles du lecteur, jour et nuit |
+| Radio d'origine | elle s'ouvre seule : NavRadio la remplace, 3 fois au plus, jamais en marche arrière ; ouverte exprès : laissée | contact |
+| Appli au démarrage | filmée au contact depuis les 3 pages, jour et nuit : on ne doit jamais la voir ; interrompue par la marche arrière, le menu, le volume, un appui, une autre appli | délai 5, 10, 20, 30 s, « Aucune » |
+| Volume : réponse de l'écran | confirmation discrète, réponse lente (`--ei retard 1500`), touches du volant pendant que le doigt glisse | les 3 pages |
+| Fenêtres | ouverture et fermeture filmées (Annuler, à côté, sur la barre du haut, Retour) : fondu, barre du haut en même temps ; fenêtre sur fenêtre ; clavier | marche arrière, Accueil, jour / nuit |
+| Diagnostic | tout sur un écran, colonnes lisibles | CarPlay branché, radio, rien |
+| Météo | à jour, sans Internet, trop vieille, nuit, sans position | jour et nuit |
+| Mise à jour | de la version publiée à la nouvelle : réglages, apparence, rapports appris gardés | |
 | Hasard | `monkey` sur le launcher et la carte, avec volume et marche arrière en même temps, plusieurs milliers de gestes | mémoire et nombre de fenêtres avant / après |
 
 Simulateur lent : le fermer complètement et le relancer (demande de l'utilisateur), puis refaire la mesure ; ne jamais corriger le code sur une mesure faite sur un simulateur fatigué.
 
 Limites du simulateur : la touche Retour envoyée par `adb` ne passe pas par le service d'accessibilité ; l'appli Paramètres d'Android interdit les fenêtres superposées (le glissement de la carte s'y voit au retour) ; pas de vrai son, ni de vrai Waze, ni de vraie caméra.
 
-## Dernier audit complet : 24 décembre 2026
+## Dernier audit complet : 25 décembre 2026
 
-Toute la liste ci-dessus, 5 défauts corrigés (voir CLAUDE.md). 7 500 gestes au hasard avec volume et marche arrière, voiture en marche : aucun plantage, mémoire stable (57 à 70 Mo), 6 fenêtres au repos. Coût : moniteur 3 % d'un cœur en roulant, page voiture 0 % à l'arrêt. Reste à voir dans la voiture : tout ce qui vient du vrai écran (trames, volume, Waze, NavRadio, CarPlay).
+Toute la liste ci-dessus sauf les widgets Android ; 7 500 gestes au hasard, dont 5 000 avec volume, marche arrière et voiture en marche (version d'essai) : aucun plantage, 65 à 97 Mo, rien qui grimpe. Défauts corrigés : voir CLAUDE.md (4.8). Reste à voir dans la voiture : tout ce qui vient du vrai écran.

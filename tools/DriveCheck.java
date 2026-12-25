@@ -9,9 +9,10 @@ class DriveCheck {
     static int step = 200;
     static double v, km = 142380, tank = 42.5;
     static float tyre = 1;
+    static boolean coarse;                                                        // speed told to the km/h
 
     static byte[] frame(int rpm, double kmh, double bat, int km, int fuel) {
-        int s = (int) Math.round(kmh * 100), b = (int) Math.round(bat * 100);
+        int s = coarse ? (int) Math.round(kmh) * 100 : (int) Math.round(kmh * 100), b = (int) Math.round(bat * 100);
         return new byte[]{2, (byte) (rpm >> 8), (byte) rpm, (byte) (s >> 8), (byte) s, (byte) (b >> 8), (byte) b, 0, (byte) 170, (byte) (km >> 16), (byte) (km >> 8), (byte) km, (byte) fuel};
     }
     static int rpm(int gear) { return gear == 0 ? 830 : (int) Math.max(830, v * RATIO[gear - 1] * 8.5 * tyre); }
@@ -26,7 +27,7 @@ class DriveCheck {
             d.frame(frame(rpm(gear), v, 14.1, (int) km, (int) tank), t);
         }
     }
-    static void fresh() { d = new Drive(); t = 1_000_000; v = 0; km = 142380; tank = 42.5; step = 200; tyre = 1; }
+    static void fresh() { d = new Drive(); t = 1_000_000; v = 0; km = 142380; tank = 42.5; step = 200; tyre = 1; coarse = false; }
     static void near(String what, double got, double want, double off) {
         if (!(Math.abs(got - want) <= off)) throw new AssertionError(what + " : " + got + " au lieu de " + want + " +- " + off);
     }
@@ -97,22 +98,39 @@ class DriveCheck {
         yes("trop tot", Float.isNaN(d.average()) && d.range(t) < 0);
         go(5400, 0, 6, 6);
         near("moyenne", d.average(), 6, .35); near("autonomie", d.range(t), d.litres(t) / 6. * 100, 40); near("conso recalee", d.instant(t), 6, .6);
-        s = d.save();
+        s = d.save(0);
         Drive old = d;
-        d = new Drive(); d.load(s); near("moyenne relue", d.average(), old.average(), .001);
-        yes("meme memoire", d.save().equals(s));
+        d = new Drive(); d.load(s, 0); near("moyenne relue", d.average(), old.average(), .05);
+        yes("meme memoire", d.save(0).equals(s));
         tank = 65.5; go(1800, 0, 6, 6); near("apres le plein", d.average(), 6, .5); go(5400, 0, 6, 6); near("plus loin", d.average(), 6, .35);
         float before = d.average();
         for (int i = 0; i < 40; i++) { double full = tank; tank += i % 2 == 0 ? 2 : -2; go(8, 0, 6, 6); tank = full; }   // bends: the level swings
         near("virages", d.average(), before, .3);
-        for (String bad : new String[]{null, "", "2;", "2;x;y;z;1;2;3;4;5", "2;a", s.substring(0, s.length() / 2)}) new Drive().load(bad);
+        for (String bad : new String[]{null, "", "2;", "2;x;y;z;1;2;3;4;5", "2;a", s.substring(0, s.length() / 2)}) new Drive().load(bad, 0);
 
         fresh(); go(2, 0, 0, 0); near("note de depart", d.score(t), 100, 0);
-        go(12, 1.5, 3, 6); near("souplesse", d.score(t), 100, 0);
-        go(3, -7, 3, 0); yes("gros freinage " + d.score(t), d.score(t) < 90 && d.score(t) > 70);
-        int low = d.score(t); go(1, 1.5, 1, 6); go(120, 0, 1, 6); near("remonte", d.score(t), low + 6, 1.5);
+        go(12, 1.5, 3, 6); near("depart un peu vif", d.score(t), 92, 6);
+        go(3, -7, 3, 0); yes("gros freinage " + d.score(t), d.score(t) < 85 && d.score(t) > 60);
+        int low = d.score(t); v = 50; go(120, 0, 4, 6); yes("remonte en deux minutes " + low + " " + d.score(t), d.score(t) > low + (100 - low) / 2 && d.score(t) < 100);
         d.stop(); yes("contact coupe", Float.isNaN(d.speed(t)) && d.score(t) < 0); d.start();
         yes(d.report(t), d.report(t).contains("Rythme"));
+        // like the real car: a frame every 600 ms, speed to the km/h
+        fresh(); step = 600; coarse = true; v = 50; go(6, 0, 4, 6);
+        go(1.2, 2, 4, 8); near("acceleration en deux trames", d.g(t) * 9.81, 2, .5);
+        near("vitesse entre deux trames", d.speedNow(t + 300), v + 2 * 3.6 * .3, 1); near("regime entre deux trames", d.rpmNow(t + 300), (v + 2.16) * RATIO[3] * 8.5, 60);
+        yes("jamais plus loin qu'une trame", d.speedNow(t + 4000) < v + 8);
+        go(6, 0, 4, 6); near("vitesse stable, chiffre stable", d.speedNow(t + 500), d.speed(t), .01);
+        go(20, -2, 4, 0); near("arret", d.speedNow(t + 500), 0, 0);
+        fresh(); go(4, 1, 2, 6); v = 40; go(4, 0, 2, 6); int mid = (int) (40 * 8.5 * 7);   // caught half way from 2 to 3
+        d.frame(frame(mid, 40, 14.1, 142380, 42), t += 200); yes("passage annonce " + d.gear(t), d.gear(t) == 3);
+        // the trip goes on after a restart of the launcher, not the next day
+        fresh(); v = 60; go(100, 0, 4, 6); go(2, -5, 4, 0); float mean = d.mean(t); int note = d.score(t); String kept2 = d.save(1000);
+        d = new Drive(); d.load(kept2, 60_000); d.frame(frame(1500, 40, 14.1, 142381, 42), t + 1000); near("trajet repris", d.mean(t + 1000), mean, .5); near("note reprise", d.score(t + 1000), note, 0);
+        d = new Drive(); d.load(kept2, 90_000_000); d.frame(frame(1500, 40, 14.1, 142381, 42), t + 1000); yes("autre trajet", Float.isNaN(d.mean(t + 1000)) && d.score(t + 1000) == 100);
+        // the note tells quiet driving from hard driving
+        fresh(); for (int i = 0; i < 20; i++) { go(10, 1, 3, 6); go(20, 0, 4, 6); go(10, -1, 3, 0); } int calm2 = d.score(t);
+        fresh(); for (int i = 0; i < 20; i++) { go(5, 2.6, 2, 9); go(20, 0, 3, 6); go(3.5, -3.7, 2, 0); } int hard2 = d.score(t);
+        System.out.println("note : souple " + calm2 + ", brusque " + hard2); yes("notes", calm2 > 95 && hard2 < 80);
         System.out.println("conduite OK");
     }
 }

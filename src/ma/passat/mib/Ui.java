@@ -621,7 +621,7 @@ final class Ui {
             tp.topMargin = px(10);
             cell.addView(t, tp);
             press(cell, 16);
-            cell.setOnClickListener(v -> { d.dismiss(); cb.on(a); });
+            cell.setOnClickListener(v -> { d.quit(); cb.on(a); });
         }
         d.corner(R.drawable.ms_close, "Aucune", () -> cb.on(null)).corner(0, "Annuler", null).body(g, 1000).show();
     }
@@ -633,9 +633,11 @@ final class Ui {
         live(r, o -> ((android.graphics.drawable.RippleDrawable) o).setColor(android.content.res.ColorStateList.valueOf(col(RIPPLE))));
         v.setForeground(r);
         v.setClickable(true);
+        v.setFocusable(false);   // a finger only: a key of the wheel or a keyboard left the first button lit
     }
 
     static void pressRound(View v) {
+        v.setFocusable(false);
         GradientDrawable mask = circle(WHITE, 0, 0);
         v.setForeground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33FFFFFF), null, mask));
     }
@@ -648,20 +650,40 @@ final class Ui {
         return d;
     }
 
-    private static final java.util.Set<android.app.Dialog> OPEN = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+    private static final java.util.Set<Dlg> OPEN = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
 
     /** Height of the top bar when it lies above everything: tall dialogs stay below it. */
     static int dialogTop;
 
     static View dialogBar;   // that bar: darkened with the rest of the screen
 
-    static boolean dialogOpen() { for (android.app.Dialog d : OPEN) if (d != null && d.isShowing()) return true; return false; }
+    static boolean dialogOpen() { for (Dlg d : OPEN) if (d != null && d.isShowing()) return true; return false; }
 
-    static void closeDialogs() { for (android.app.Dialog d : new ArrayList<>(OPEN)) if (d.isShowing()) d.dismiss(); OPEN.clear(); }
+    /** At once: another screen, or the camera, is coming. */
+    static void closeDialogs() { for (Dlg d : new ArrayList<>(OPEN)) d.quit(); OPEN.clear(); }
+
+    /** The driver closes them: they fade. */
+    static void fadeDialogs() { for (Dlg d : new ArrayList<>(OPEN)) d.dismiss(); }
+
+    private static android.animation.ValueAnimator shading;
+
+    /** The top bar darkens and lights up together with the window. */
+    private static void shade() {
+        View bar = dialogBar;
+        if (shading != null) shading.cancel();
+        if (bar == null) return;
+        boolean on = dialogOpen();
+        Drawable f = bar.getForeground();
+        if (f == null) { if (!on) return; f = new android.graphics.drawable.ColorDrawable(Dlg.SHADE); f.setAlpha(0); bar.setForeground(f); }
+        Drawable d = f;
+        shading = android.animation.ValueAnimator.ofInt(d.getAlpha(), on ? Dlg.SHADE >>> 24 : 0).setDuration(on ? 150 : 120);
+        shading.addUpdateListener(a -> { d.setAlpha((int) a.getAnimatedValue() * 255 / (Dlg.SHADE >>> 24)); if (!on && (int) a.getAnimatedValue() == 0 && bar.getForeground() == d) bar.setForeground(null); });
+        shading.start();
+    }
 
     /** The home screen was built again: its new pages lie above a window still open, whose shade alone would show on the bars. In front again. */
     static void raiseDialogs() {
-        for (android.app.Dialog d : new ArrayList<>(OPEN)) {
+        for (Dlg d : new ArrayList<>(OPEN)) {
             if (!d.isShowing() || d.getWindow() == null) continue;
             View v = d.getWindow().getDecorView();
             android.view.WindowManager wm = d.getWindow().getWindowManager();
@@ -774,7 +796,7 @@ final class Ui {
             }
             k.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
             press(k, 18);
-            k.setOnClickListener(v -> { dismiss(); r.run(); });
+            k.setOnClickListener(v -> { if (leaving) return; quit(); r.run(); });
             cards.add(k);
             return this;
         }
@@ -807,8 +829,30 @@ final class Ui {
             if (icon != 0) { b.addView(icon(c, icon, colour, 26)); b.addView(gap(c, 10)); }
             b.addView(say(name, 21, 700, colour));
             press(b, 16);
-            b.setOnClickListener(v -> { dismiss(); if (r != null) r.run(); });
+            b.setOnClickListener(v -> { if (leaving) return; if (r == null) dismiss(); else { quit(); r.run(); } });
             return b;
+        }
+
+        private View all;          // the whole window
+        private boolean leaving;
+
+        /** Closed by the driver, without any choice: it fades as it came. */
+        @Override public void dismiss() {
+            if (leaving) return;
+            if (all == null || !isShowing()) { quit(); return; }
+            leaving = true;
+            OPEN.remove(this);
+            if (home) shade();
+            all.animate().alpha(0).setDuration(120);
+            UI.postDelayed(this::quit, 130);
+        }
+
+        /** At once: what was chosen appears in its place. */
+        void quit() {
+            leaving = true;
+            boolean open = OPEN.remove(this);
+            try { super.dismiss(); } catch (Exception ignored) { }   // its screen left meanwhile
+            if (open) shade();
         }
 
         @Override public void show() {
@@ -832,8 +876,12 @@ final class Ui {
                 box.addView(keys, p);
             }
             FrameLayout all = new FrameLayout(c);
+            this.all = all;
             all.setBackgroundColor(SHADE);
             all.setOnClickListener(v -> cancel());
+            all.setFocusable(false);   // fingers only, but for a text to type
+            box.setFocusable(false);
+            if (field == null) all.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
             FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(px(wide), -2, field == null ? Gravity.CENTER : Gravity.TOP | Gravity.CENTER_HORIZONTAL);   // text: above the keyboard
             all.setPadding(0, (home ? dialogTop : 0) + px(12), 0, px(12));
             all.addView(box, p);
@@ -860,14 +908,12 @@ final class Ui {
                 if (!android.provider.Settings.canDrawOverlays(c)) ((MainActivity) c).hideNav();   // else it opens under the map
             }
             super.show();
+            if (home) shade();
             if (field != null) field.requestFocus();
             all.setAlpha(0);
             all.animate().alpha(1).setDuration(150);
         }
 
         private static final int SHADE = 0x99000000;
-
-        @Override protected void onStart() { super.onStart(); if (home && dialogBar != null) dialogBar.setForeground(new android.graphics.drawable.ColorDrawable(SHADE)); }
-        @Override protected void onStop() { super.onStop(); if (home && dialogBar != null) dialogBar.setForeground(null); }
     }
 }

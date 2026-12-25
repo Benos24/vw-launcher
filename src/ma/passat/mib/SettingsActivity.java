@@ -63,9 +63,12 @@ public class SettingsActivity extends Activity {
         b.putBoolean("car", carPage);
     }
 
+    static boolean front;   // this screen is the one shown
+    @Override protected void onStart() { super.onStart(); front = true; }
+    @Override protected void onStop() { super.onStop(); front = false; }
     @Override protected void onResume() { super.onResume(); build(); }
 
-    @Override protected void onPause() { super.onPause(); closeCar(); if (learning != null) learning.dismiss(); HomeService.learn = null; }
+    @Override protected void onPause() { super.onPause(); closeCar(); if (learning != null) learning.quit(); HomeService.learn = null; }
 
     @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) fullScreen(); }
 
@@ -143,6 +146,7 @@ public class SettingsActivity extends Activity {
         page.setPadding(px(25), px(20), px(24), 0);
         r.addView(page, new LinearLayout.LayoutParams(0, -1, 1));
         root.addView(r, new FrameLayout.LayoutParams(-1, -1));
+        root.setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);   // fingers only, see Sheet
         setContentView(root);
         fullScreen();
         refresh();
@@ -306,9 +310,18 @@ public class SettingsActivity extends Activity {
         }
         l.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
         if (right != null) l.addView(right);
-        if (r != null) { press(l, 18); l.setOnClickListener(v -> r.run()); }
+        if (r != null) { press(l, 18); l.setOnClickListener(v -> { moved = title; r.run(); moved = null; }); }
+        ViewGroup k = right == null || !title.equals(moved) ? null : right.findViewWithTag(KNOB);
+        if (k != null) {   // it slides from the side it was on
+            View dot = k.getChildAt(0);
+            dot.setTranslationX(px("Activé".contentEquals(k.getContentDescription()) ? -32 : 32));
+            dot.animate().translationX(0).setDuration(160);
+        }
         return l;
     }
+
+    private String moved;   // title of the line just pressed
+    private static final String KNOB = "knob";
 
     private View more() { return icon(this, R.drawable.ms_chevron_right, ink, 36); }
 
@@ -322,6 +335,7 @@ public class SettingsActivity extends Activity {
         f.addView(k, p);
         f.setLayoutParams(lp(76, 44));
         f.setContentDescription(on ? "Activé" : "Désactivé");
+        f.setTag(KNOB);
         return f;
     }
 
@@ -342,14 +356,19 @@ public class SettingsActivity extends Activity {
 
     // ---------------------------------------------------------------- list of apps
 
-    private void closeChooser() { root.removeView(chooser); chooser = null; }
+    private void closeChooser() {
+        View v = chooser;
+        FrameLayout from = root;
+        chooser = null;
+        v.animate().alpha(0).setDuration(120).withEndAction(() -> from.removeView(v));
+    }
 
     /** All the apps as a grid. empty: the place may be left without an app. */
     private void choose(String title, boolean empty, String place, Picked cb) {
-        if (chooser != null) closeChooser();
+        if (chooser != null) root.removeView(chooser);
         FrameLayout over = new FrameLayout(this);
         over.setBackgroundColor(0xB8000000);
-        over.setOnClickListener(v -> closeChooser());
+        over.setOnClickListener(v -> { if (chooser == over) closeChooser(); });
         LinearLayout box = col(this);
         box.setBackground(box(bg, 24, edge, 2));
         box.setPadding(px(28), px(18), px(28), px(10));
@@ -358,11 +377,11 @@ public class SettingsActivity extends Activity {
         h.addView(say(title, 30, 800, ink), new LinearLayout.LayoutParams(0, -2, 1));
         if (empty) {
             View none = button(R.drawable.ms_close, "Aucune", false);
-            none.setOnClickListener(v -> { closeChooser(); cb.on(null); });
+            none.setOnClickListener(v -> { if (chooser != over) return; closeChooser(); cb.on(null); });
             h.addView(none, lp(-2, 60));
         }
         View no = button(0, "Annuler", false);
-        no.setOnClickListener(v -> closeChooser());
+        no.setOnClickListener(v -> { if (chooser == over) closeChooser(); });
         h.addView(no, at(-2, 60, 14, 0));
         box.addView(h, lp(-1, 70));
         ScrollView sv = new ScrollView(this);
@@ -373,7 +392,7 @@ public class SettingsActivity extends Activity {
             t.setGravity(Gravity.CENTER);
             cell.addView(t, at(-1, -2, 0, 10));
             press(cell, 16);
-            cell.setOnClickListener(v -> { closeChooser(); cb.on(a); });
+            cell.setOnClickListener(v -> { if (chooser != over) return; closeChooser(); cb.on(a); });
         }, 156));
         box.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
         over.addView(box, new FrameLayout.LayoutParams(px(1000), px(620), Gravity.CENTER));
@@ -790,10 +809,10 @@ public class SettingsActivity extends Activity {
         }
         Dlg d = new Dlg(this, "Touche du volant").message("Appuyez maintenant sur la touche du volant à utiliser…").key("Annuler", null);
         learning = d;
-        d.setOnDismissListener(x -> { HomeService.learn = null; learning = null; });
+        d.setOnDismissListener(x -> { if (learning == d) { HomeService.learn = null; learning = null; } });
         HomeService.learn = code -> {
             if (learning != d || isDestroyed()) return;   // left meanwhile
-            d.dismiss();
+            d.quit();
             if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_HOME) { toast(this, "Cette touche ne peut pas être réaffectée"); return; }
             choose(keyName(code), false, null, app -> { Apps.setSlot(this, HomeService.swcSlot(code), app); refresh(); });
         };

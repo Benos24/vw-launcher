@@ -26,6 +26,7 @@ final class Sheet {
         this.view = view;
         wm = overBar ? HomeService.windows() : a.getSystemService(WindowManager.class);
         view.setVisibility(View.GONE);
+        if (view instanceof android.view.ViewGroup) ((android.view.ViewGroup) view).setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);   // fingers only: after a key, the first button stayed lit
         lp = new WindowManager.LayoutParams(1, 1, overBar ? WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY : WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED

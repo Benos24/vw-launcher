@@ -42,11 +42,26 @@ final class Drive {
         if (b.length < 13) return;
         int r = u(b, 1), v = u(b, 3), dist = (b[9] & 255) << 16 | u(b, 10), fuel = b[12] & 255;
         if (r > 8000 || v > 30000 || dist == 0 || dist == 0xFFFFFF) return;   // nothing measured yet
-        if (engineAt > 0 && now - engineAt < 3000) { gaps.add((int) (now - engineAt)); if (gaps.size() > 60) gaps.remove(); }
+        if (engineAt > 0 && now - engineAt < 3000) { gaps.add((int) (now - engineAt)); every += (now - engineAt - every) * .2f; if (gaps.size() > 60) gaps.remove(); }
         engine(r, v / 100f, u(b, 5) / 100f, dist, fuel > 100 ? -1 : fuel, now);
     }
 
     private static int u(byte[] b, int i) { return (b[i] & 255) << 8 | b[i + 1] & 255; }
+
+    private float every = 600;                        // ms between two engine frames, lately
+
+    /**
+     * Seconds to add to the last frame: the car only speaks about twice a second, and what it does goes on in between. Never further than one frame, nothing
+     * when it hardly gains or loses speed.
+     */
+    private float ahead(long now) { return Math.abs(accel) < .15f ? 0 : Math.max(0, Math.min(now - engineAt, Math.min(800, every * 1.1f))) / 1000; }
+
+    /** Speed and engine speed at this very moment, worked out from the last frame. */
+    float speedNow(long now) { return !live(now) ? Float.NaN : ahead(now) == 0 ? speed : Math.max(0, exact + accel * 3.6f * ahead(now)); }
+    float rpmNow(long now) {
+        float s = ahead(now);
+        return !live(now) ? Float.NaN : s == 0 || !locked ? rpm : Math.max(Math.min(rpm, 800), rpm + accel * 3.6f * s * rpm / Math.max(1, speed));
+    }
 
     private boolean live(long now) { return now - engineAt <= SILENT; }
     boolean on(long now) { return live(now); }
@@ -70,8 +85,10 @@ final class Drive {
 
     // ---------------------------------------------------------------- what is worked out
 
-    private final ArrayDeque<float[]> speeds = new ArrayDeque<>();   // {ms since base, m/s}
+    private final ArrayDeque<float[]> speeds = new ArrayDeque<>();   // {ms since base, m/s as said, m/s by the engine, 1 = that one can be trusted}
     private long base;
+    private float exact;            // km/h: the car rounds its speed, the engine speed in a known gear tells it better
+    private boolean locked;         // this frame is right on a gear: engine and wheels turn together
     private float accel;            // m/s²
     private float hp, nm, maxHp, maxNm, maxRpm, flow;   // at the wheels; litres a second
     private float shownFlow;        // smoothed for the display
@@ -89,21 +106,39 @@ final class Drive {
         if (speeds.isEmpty()) base = now;
         rpm = r; volts = bat; km = dist;
         if (r > maxRpm) maxRpm = r;
-        speeds.add(new float[]{now - base, v / 3.6f});
         for (int x = Math.round(v * 100); x != 0; ) { int rest = grain % x; grain = x; x = rest; }
-        // as short as can be, power follows it: 0.4 s, a whole second when the speed comes in big steps; and three of them at least
-        while (speeds.size() > 3 && now - base - speeds.peek()[0] > (grain > 0 && grain < 15 ? 400 : 1000)) speeds.remove();
-        accel = slopeOf(speeds, 3);
+        findGear(v, now);
+        exact = locked && speed > 0 && v > 8 ? Math.max(v - .6f, Math.min(v + .6f, r / turns(gear - 1))) : v;
+        speeds.add(new float[]{now - base, v / 3.6f, exact / 3.6f, exact == v ? 0 : 1});
+        faster(now, dt);
         timers(speed, v, engineAt, now, dt > 0);
         if (tripMetres > 0 || v >= 1) { tripMetres += (speed + v) / 7.2 * dt; tripTime += dt; }   // from the first turn of the wheels, stops included
         speed = v;
         engineAt = now;
-        findGear(now);
         force();
         consume(dt);
         tank(fuel, now);
         score(dt);
         news++;
+    }
+
+    /** Gain of speed, as soon as can be: over 0.4 s, or the last two frames when they are further apart. Without a gear to tell it finely, a whole second and three frames. */
+    private void faster(long now, float dt) {
+        if (dt == 0) { speeds.clear(); accel = 0; return; }
+        while (speeds.size() > 2 && now - base - speeds.peek()[0] > 2500) speeds.remove();
+        ArrayList<float[]> fine = new ArrayList<>(), said = new ArrayList<>();
+        boolean good = true, small = grain > 0 && grain < 15;
+        for (Iterator<float[]> i = speeds.descendingIterator(); i.hasNext(); ) {
+            float[] q = i.next();
+            float age = now - base - q[0];
+            good &= q[3] == 1;
+            if (good && (fine.size() < 2 || age <= 400)) fine.add(new float[]{q[0], q[2]});
+            if (said.size() < 3 || age <= (small ? 400 : 1000)) said.add(q);
+        }
+        boolean two = fine.size() > 1 && fine.get(0)[0] - fine.get(fine.size() - 1)[0] >= 300;
+        float a = two ? slopeOf(fine, 2) : slopeOf(said, 3);
+        accel += (a - accel) * Math.max(two ? .4f : 1, Math.min(1, Math.abs(a - accel) / .5f));   // a real change at once, the shivers of a steady speed calmed
+        if (speed == 0 && said.get(0)[1] == 0) accel = 0;
     }
 
     /** Straight line through the points, {x, y}: how much y moves for 1000 of x. 0 with less than "least" points. */
@@ -114,18 +149,31 @@ final class Drive {
         return n < least || d <= 0 ? 0 : (float) (1000 * (n * sxy - sx * sy) / d);
     }
 
-    /** Which gear gives this engine speed at this road speed. The figures of the makers are a start; a steady one is then learnt, tyres and dashboard included. */
-    private void findGear(long now) {
-        if (speed < 3 || rpm < 500) { gear = 0; steadyAt = 0; return; }
-        float n = rpm / speed;
+    /**
+     * Which gear gives this engine speed at this road speed. The figures of the makers are a start; a steady one is then learnt, tyres and dashboard included.
+     * Caught between two gears, the box is on its way: the gear it goes to is shown at once, without waiting for the next frame.
+     */
+    private void findGear(float v, long now) {
+        locked = false;
+        if (v < 3 || rpm < 500) { gear = 0; steadyAt = 0; return; }
+        float n = rpm / v;
         int best = 0;
         float off = 9;
         for (int i = 0; i < 6; i++) { float d = (float) Math.abs(Math.log(n / turns(i))); if (d < off) { off = d; best = i; } }
         if (n > turns(0)) { gear = 1; steadyAt = 0; return; }   // the clutch slips: pulling away
-        if (off > .13f) { steadyAt = 0; return; }               // between two gears: the last one stays
+        float loose = .05f + .7f / v;                           // the speed is rounded: worth more at low speed
+        locked = off < loose;
+        if (!locked && gear > 0) {
+            float from = turns(gear - 1);
+            if (learnt[gear - 1] == 0) loose = Math.max(loose, .13f);   // not sure of this gear yet
+            if (n < from * (1 - loose) && gear < 6) best = Math.max(best, gear);            // on its way up
+            else if (n > from * (1 + loose) && gear > 1 && v > 15) best = Math.min(best, gear - 2);   // on its way down; slower, the clutch may simply be opening
+        }
+        if (off > .13f && gear > 0 && best == gear - 1) { steadyAt = 0; return; }
         gear = best + 1;
+        if (!locked || off > .13f) { steadyAt = 0; return; }
         if (steadyAt == 0 || Math.abs(n / steady - 1) > .015f) { steady = n; steadyAt = now; return; }
-        if (speed > 12 && now - steadyAt > 1500 && Math.abs(n / (RATIO[best] * RPM_KMH) - 1) < .1f)
+        if (v > 12 && now - steadyAt > 1500 && Math.abs(n / (RATIO[best] * RPM_KMH) - 1) < .1f)
             learnt[best] = learnt[best] == 0 ? n : learnt[best] + (n - learnt[best]) * .02f;
     }
 
@@ -212,13 +260,17 @@ final class Drive {
 
     private boolean refilled;
 
+    /** Part of the next litre burnt since the last one went, by our own reckoning: the car only tells whole litres. */
+    private float since() { return edges.isEmpty() || refilled ? 0 : Math.max(0, Math.min(1, (float) (used - edges.get(edges.size() - 1)[2]) * trust())); }
+
     /** Litres for 100 km, by the tank: after 50 km and 3 litres. */
     float average() {
         if (edges.size() < 2) return Float.NaN;
         float[] a = edges.get(0), z = edges.get(edges.size() - 1);
-        float dist = z[0] - a[0], l = z[1] - a[1];
+        float part = km < z[0] ? 0 : since();
+        float dist = (part > 0 ? km : z[0]) - a[0], l = z[1] - a[1] + part;
         float avg = 100 * l / dist;
-        return dist < 50 || l < 3 || avg < 2 || avg > 25 ? Float.NaN : avg;
+        return z[0] - a[0] < 50 || z[1] - a[1] < 3 || avg < 2 || avg > 25 ? Float.NaN : avg;
     }
 
     /** How far our reckoning is from the tank. */
@@ -232,7 +284,13 @@ final class Drive {
     /** Litres for 100 km right now; NaN when nearly standing, where it means nothing. */
     float instant(long now) { return !live(now) || speed < 10 ? Float.NaN : Math.min(30, shownFlow * trust() / (speed / 3.6f) * 100_000); }
 
-    int range(long now) { float a = average(); return Float.isNaN(a) || litres(now) < 0 ? -1 : Math.round(litres * 100 / a / 5) * 5; }
+    /** Kilometres left. A litre has just gone when the figure changes: the one shown is then still nearly full. */
+    int range(long now) {
+        float a = average();
+        if (Float.isNaN(a) || litres(now) < 0) return -1;
+        float left = litres == low && !refilled ? litres + 1 - since() : litres + .5f;
+        return Math.round(left * 100 / a);
+    }
 
     /** 1 to 6, 0 when standing or not known. */
     int gear(long now) { return live(now) ? gear : 0; }
@@ -242,16 +300,24 @@ final class Drive {
     float maxHp() { return maxHp; }
     float maxNm() { return maxNm; }
     float maxRpm() { return maxRpm; }
-    /** km/h since the start of this trip; after 200 m, before that it means nothing. */
-    float mean(long now) { return live(now) && tripMetres > 200 ? (float) (tripMetres / tripTime * 3.6) : Float.NaN; }
+    /** km/h since the start of this trip, stops included, up to this very moment; after 100 m, before that it means nothing. */
+    float mean(long now) {
+        if (!live(now) || tripMetres < 100) return Float.NaN;
+        double more = Math.min(now - engineAt, 1000) / 1000.;
+        return (float) ((tripMetres + speed / 3.6 * more) / (tripTime + more) * 3.6);
+    }
 
     // ---------------------------------------------------------------- score
 
-    /** 100 at each start. Loses on hard braking, hard acceleration and high engine speed, comes back slowly while driving smoothly. */
+    /**
+     * 100 at each start, then how the last minutes were driven. Every moment has its own mark: 100 when smooth, less for speeding up beyond 1 m/s2, braking beyond 1.2,
+     * an engine over 2500 rpm (this diesel is at its best around 1500 to 2200) and a speed over 125 km/h. The note goes to that mark, quickly down, slowly up; standing, it waits.
+     */
     private void score(float dt) {
         if (speed < 3 || dt == 0) return;
-        float lose = Math.max(0, accel - 2) * 1.5f + Math.max(0, -accel - 2.5f) * 2 + (rpm > 3000 ? .5f : 0);
-        score = Math.max(0, Math.min(100, score + dt * (lose > 0 ? -lose : .05f)));
+        float lose = Math.min(80, Math.max(0, accel - 1) * 32) + Math.min(90, Math.max(0, -accel - 1.2f) * 32) + Math.min(40, Math.max(0, rpm - 2500) / 25) + Math.min(30, Math.max(0, speed - 125) * 1.5f);
+        float mark = Math.max(0, 100 - lose);
+        score += (mark - score) * Math.min(1, dt / (mark < score ? 14 : 100));
     }
 
     int score(long now) { return live(now) ? Math.round(score) : -1; }
@@ -309,17 +375,20 @@ final class Drive {
 
     void stop() { engineAt = stateAt = alertAt = -SILENT - 1; gear = 0; heights.clear(); slope = 0; heightAt = 0; next = -1; }
 
-    String save() {
+    /** clock: the time of day in ms, to know how old this trip is when it is read again. */
+    String save(long clock) {
         changed = false;
-        StringBuilder s = new StringBuilder("2;").append(hundred.last).append(';').append(low).append(';').append(refilled ? 1 : 0).append(';').append(burnt).append(';').append(used).append(';');
+        StringBuilder s = new StringBuilder("3;").append(hundred.last).append(';').append(low).append(';').append(refilled ? 1 : 0).append(';').append(burnt).append(';').append(used).append(';');
         for (int i = 0; i < 6; i++) s.append(i == 0 ? "" : ",").append(learnt[i]);
         s.append(';');
         for (float[] e : edges) s.append(e[0]).append(',').append(e[1]).append(',').append(e[2]).append(' ');
+        s.append(';').append(clock).append(';').append(tripMetres).append(';').append(tripTime).append(';').append(score).append(';').append(maxHp).append(';').append(maxNm).append(';').append(maxRpm);
         return s.toString();
     }
 
-    void load(String s) {
-        if (s == null || !s.startsWith("2;")) return;
+    /** The trip goes on when the launcher has only been restarted; after ten minutes it is another one. */
+    void load(String s, long clock) {
+        if (s == null || !s.startsWith("2;") && !s.startsWith("3;")) return;
         try {
             String[] p = s.split(";", -1);
             float[] l = new float[6];
@@ -334,6 +403,10 @@ final class Drive {
             System.arraycopy(l, 0, learnt, 0, 6);
             edges.clear();
             edges.addAll(read);
+            if (p.length < 15 || Math.abs(clock - Long.parseLong(p[8])) > 600_000) return;
+            double m = Double.parseDouble(p[9]), sec = Double.parseDouble(p[10]);
+            float n = Float.parseFloat(p[11]), w = Float.parseFloat(p[12]), c = Float.parseFloat(p[13]), e = Float.parseFloat(p[14]);
+            tripMetres = m; tripTime = sec; score = n; maxHp = w; maxNm = c; maxRpm = e;
         } catch (RuntimeException ignored) { }   // damaged: starts again from nothing
     }
 

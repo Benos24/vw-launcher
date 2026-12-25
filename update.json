@@ -1,5 +1,5 @@
 {
-  "version": "4.7",
-  "apk": "releases/VW-Launcher-4.7.apk",
-  "notes": "• Couleur des boutons : Color s'ouvre toute seule derrière l'accueil à chaque démarrage\n• Réglages → Système → Au démarrage : choix de l'appli et du délai\n• Bouton « Exporter ZLINK » retiré"
+  "version": "4.8",
+  "apk": "releases/VW-Launcher-4.8.apk",
+  "notes": "• Moniteur : rapport, vitesse et régime plus vifs, calculés entre deux messages de la voiture\n• Vitesse moyenne dès 100 m, note de conduite refaite, trajet gardé après un arrêt de moins de 10 min\n• Volume, jour / nuit, fenêtres et démarrage : défauts corrigés"
 }
