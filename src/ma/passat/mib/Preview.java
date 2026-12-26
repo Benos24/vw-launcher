@@ -14,7 +14,7 @@ final class Preview extends View {
     static final int HOME = 0, CAR = 1, MAP = 2, PLAYER = 3, PAIR = 4;   // PAIR: the weather and compass tiles alone
 
     /** Places of the bar icons (centre) and of the tiles (left, top, right, bottom), also used by the zones to touch. */
-    static final Object[][] BAR = {{"top0", 728, 44}, {"top1", 804, 44}, {"top2", 880, 44}, {"top3", 956, 44}, {"top4", 1032, 44}, {"top5", 1123, 44},
+    static final Object[][] BAR = {{"top0", 728, 44}, {"top1", 804, 44}, {"top2", 880, 44}, {"top3", 956, 44}, {"top4", 1032, 44},
             {"bot0", 62, 676}, {"bot1", 154, 676}, {"bot2", 246, 676}, {"bot3", 338, 676}};
     static final Object[][] TILES = {{"nav", 28, 96, 788, 624}, {"weather", 804, 96, 1023, 320}, {"speed", 1037, 96, 1256, 320}, {"media", 804, 334, 1256, 624}};
 
@@ -65,8 +65,9 @@ final class Preview extends View {
             if (day) box(0, y, w, 88, 0, 0xFFC3D4DF); else shade(0, y, 0, 88, y == 0 ? 0xFF000000 : 0xFF071C24, 0xFF000000, y == 0 ? 0xFF071C24 : 0xFF000000);
         box(0, 86, w, 2, 0, day ? 0xFF8FA9B8 : 0xFF0F3547);
         box(0, 632, w, 2, 0, day ? 0xFF8FA9B8 : 0xFF0F3547);
-        glyph(R.drawable.ms_volume_up_f, 899, 676, 54, accent);
-        glyph(R.drawable.ms_view_carousel_f, 991, 676, 56, accent);
+        glyph(R.drawable.ms_view_carousel_f, 1123, 44, 56, accent);
+        glyph(R.drawable.mo_perf, 899, 676, 54, accent);
+        glyph(R.drawable.ms_volume_up_f, 991, 676, 58, accent);
         glyph(day ? R.drawable.ms_dark_mode_f : R.drawable.ms_sunny_f, 1083, 676, 52, accent);
         for (int x : new int[]{845, 1136}) box(x, 662, 2.5f, 28, 0, day ? 0xFF1F3542 : 0xFFAEB6BC);
         p.setStyle(Paint.Style.STROKE);

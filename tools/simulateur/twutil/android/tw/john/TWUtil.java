@@ -47,6 +47,7 @@ public class TWUtil {
             if (i.hasExtra("rouler")) { rouler = i.getIntExtra("rouler", 0); litres = i.getIntExtra("litres", 42); etat = i.getIntExtra("etat", 32); rythme = i.getIntExtra("rythme", 200); gros = i.getBooleanExtra("gros", false); h.removeCallbacks(route); depart = android.os.SystemClock.elapsedRealtime(); if (i.hasExtra("sourde")) sourde = i.getBooleanExtra("sourde", false); if (rouler != 0) { h.post(route); if (etat != avant && avant >= 0 && !sourde) h.obtainMessage(1281, 65, 2, new byte[]{1, (byte) etat}).sendToTarget(); avant = etat; } return; }
             if (i.hasExtra("retard")) { retard = i.getIntExtra("retard", 40); return; }
             if (i.hasExtra("vol")) { vol = i.getIntExtra("vol", 0); h.obtainMessage(515, vol, 30).sendToTarget(); return; }
+            if (i.hasExtra("phares")) { h.obtainMessage(516, i.getIntExtra("phares", 0), 0).sendToTarget(); return; }
             if (i.hasExtra("boite")) { String[] s = i.getStringExtra("octets").trim().split(" +"); byte[] b = new byte[s.length]; for (int k = 0; k < b.length; k++) b[k] = (byte) Integer.parseInt(s[k], 16); h.obtainMessage(1281, i.getIntExtra("boite", 0), b.length, b).sendToTarget(); return; }
             if (i.hasExtra("trame")) { h.obtainMessage(1281, i.getIntExtra("trame", 0), 3, new byte[]{1, (byte) 0xA5, 0}).sendToTarget(); return; }
             h.obtainMessage(1025, 1, i.getIntExtra("band", 0)).sendToTarget();

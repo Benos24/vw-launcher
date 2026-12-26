@@ -1,3 +1,3 @@
 . /data/local/tmp/lib.sh; logcat -c; n() { dumpsys gfxinfo $P 2>/dev/null | grep -m1 'Total frames' | tr -dc 0-9; }
-b --ei rouler 1 --ei rythme 600; page 2; t 440 125; acc ON; sleep 4; screenrecord --bit-rate 14000000 --time-limit 6 sb.mp4; s sb1; t 640 125; sleep 1; s sb2; b --ei rouler 1 --ei rythme 600; t 840 125; sleep 1.5; rev 1; sleep 1; a=$(n); sleep 2; echo "derriere la camera : $(( $(n)-a ))"; rev 0; sleep 2; s sb3
+b --ei rouler 1 --ei rythme 600; page 2; t 517 121; acc ON; sleep 4; screenrecord --bit-rate 14000000 --time-limit 6 sb.mp4; s sb1; t 763 121; sleep 1; s sb2; b --ei rouler 1 --ei rythme 600; t 899 676; sleep 1.5; rev 1; sleep 1; a=$(n); sleep 2; echo "derriere la camera : $(( $(n)-a ))"; rev 0; sleep 2; s sb3
 am start -n com.google.android.deskclock/com.android.deskclock.DeskClock >/dev/null 2>&1; sleep 2; a=$(n); sleep 3; echo "autre appli devant : $(( $(n)-a ))"; input keyevent HOME; sleep 2; s sb4; b --ei rouler 0; fin

@@ -1,0 +1,1 @@
+. /data/local/tmp/lib.sh; svc wifi disable; svc data disable; sleep 1; for q in 1 2; do kill $(pidof $P); n=$(( $(date +%s)*1000-3*3600*1000 )); sed -i -e "s/name=\"w_at\" value=\"[0-9]*\"/name=\"w_at\" value=\"$n\"/" $X; chown $(stat -c %u:%g /data/data/$P) $X; done; grep w_at $X; sync

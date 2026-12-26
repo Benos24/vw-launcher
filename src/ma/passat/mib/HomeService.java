@@ -224,7 +224,7 @@ public class HomeService extends AccessibilityService {
         registerReceiver(screenOn, new android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_ON));
         for (int ms : new int[]{1500, 4000}) new android.os.Handler(getMainLooper()).postDelayed(() -> StockRadio.again(this), ms);   // it may have come before us
         // Right after power-on: Android lets this service bring the launcher forward, unlike the boot receiver alone.
-        if (android.os.SystemClock.elapsedRealtime() < 180_000 && Apps.prefs(this).getBoolean("boot_start", true))
+        if (android.os.SystemClock.elapsedRealtime() < 180_000 && !MainActivity.inFront() && Apps.prefs(this).getBoolean("boot_start", true))
             startActivity(new android.content.Intent(this, MainActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
     }
     @Override public boolean onUnbind(android.content.Intent i) { try { unregisterReceiver(screenOn); } catch (Exception ignored) { } running = false; me = null; if (changed != null) changed.run(); learn = null; return super.onUnbind(i); }

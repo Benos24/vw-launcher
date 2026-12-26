@@ -1,0 +1,3 @@
+# apparences choisies dans les Reglages : $1 = couleurs (395 bleu, 643 couleurs), $2 = jauges de la 1re moitie ; Performance nuit et jour, Etat jour, Conduite nuit
+. /data/local/tmp/lib.sh; logcat -c; rm -f qa4*.png; b --ei rouler 50 --ei rythme 600 --ez gros true; home
+for x in 435 765 1098; do set1; t 128 125; sleep .4; t 908 51; sleep .6; t $x 260; sleep .5; t $1 540; sleep .5; t $2 540; sleep .6; input keyevent HOME; sleep 2; t 899 676; sleep 1; s qa4${x}a; t 1092 676; sleep .8; t 763 121; sleep .8; s qa4${x}b; t 899 676; sleep .6; page 2; t 763 121; sleep .8; s qa4${x}c; t 1092 676; sleep .8; t 517 121; sleep .8; s qa4${x}d; done; grep -oE '"mon_[a-z]*" value="[^"]*' $X; fin

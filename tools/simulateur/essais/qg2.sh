@@ -1,0 +1,3 @@
+# Off-road ouverte quand l'accueil se redessine (service coupé / remis) : elle doit rester sur Off-road ; rouverte après : Moteur
+. /data/local/tmp/lib.sh; logcat -c; page 1; t 899 676; sleep 1; input swipe 900 330 300 330 200; sleep 1.2; s qg2_a; settings put secure enabled_accessibility_services ''; sleep 5; s qg2_b; settings put secure enabled_accessibility_services $P/$P.HomeService; sleep 3; s qg2_c
+input swipe 300 330 900 330 200; sleep 1.2; s qg2_d; input swipe 300 330 900 330 200; sleep 1.2; s qg2_e; t 899 676; sleep 1; s qg2_f; t 899 676; sleep 1; logcat -d | grep -E "START u0|onNewIntent|topResumed|wm_" | cut -c1-180 | tail; fin

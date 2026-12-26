@@ -8,12 +8,12 @@ S=E:/VW-Simulateur; A=$S/Sdk/platform-tools/adb.exe; N=verif_$(date +%m%d_%H%M%S
 v() { am broadcast -n com.tw.service/.R1 -a fausse.radio --ei vol $1 >/dev/null & am broadcast -a fausse.radio --ei vol $1 >/dev/null; wait $!; }
 d() { CLASSPATH=/data/local/tmp/doigts.jar app_process / Doigts "$@"; }
 t() { input tap $1 $2; }
-p() { screencap -p $T/vf_$1.png; }
+p() { screencap -p > $T/vf_$1.png; }
 film() { screenrecord --bit-rate 16000000 --time-limit 36 $T/vf.mp4 & sleep 1; }
 logcat -c; input keyevent HOME; sleep 2; for i in 1 2; do input swipe 300 400 900 400 160; sleep .7; done; p 1_depart   # tout à gauche : page des tuiles
 film
 # pages : doigt qui hésite, puis bouton du bas appuyé vite, pendant le volume
-v 9; sleep .4; d 0,0,900,1000,400,300,410,900,400,250,400; sleep .4; d 0,0,900,300,400,900,410,350,400,1000,400; v 10; t 1003 678; sleep .12; t 1003 678; sleep .5; t 1003 678; sleep .5; t 1003 678; sleep .4; t 1003 678; sleep .4; t 1003 678; sleep 1
+v 9; sleep .4; d 0,0,900,1000,400,300,410,900,400,250,400; sleep .4; d 0,0,900,300,400,900,410,350,400,1000,400; v 10; t 1123 44; sleep .12; t 1123 44; sleep .5; t 1123 44; sleep .5; t 1123 44; sleep .4; t 1123 44; sleep .4; t 1123 44; sleep 1
 # menu, fenêtre d'une tuile, jour / nuit, pendant le volume
 v 12; t 640 678; sleep .6; v 13; t 640 678; sleep 1
 v 11; t 1092 678; sleep .8; v 12; t 1092 678; sleep 1
@@ -22,7 +22,7 @@ sleep 3; am start -n com.tw.radio/.A >/dev/null 2>&1; sleep 1.5; input keyevent 
 wait
 # marche arrière pendant le volume
 v 14; am broadcast -a fake --ei reverse 1 >/dev/null; sleep 1; p 3_marche_arriere; am broadcast -a fake --ei reverse 0 >/dev/null; sleep 4
-t 1003 678; sleep 1.2; p 4_voiture; t 1003 678; sleep 1.2; p 4b_moniteur; t 1003 678; sleep 1; t 1092 678; sleep 1.5; p 5_autre_mode; t 1092 678; sleep 3
+t 1123 44; sleep 1.2; p 4_voiture; t 1123 44; sleep 1.2; p 4b_moniteur; t 1123 44; sleep 1; t 1092 678; sleep 1.5; p 5_autre_mode; t 1092 678; sleep 3
 n() { dumpsys gfxinfo ma.passat.mib | grep -m1 'Total frames' | tr -dc 0-9; }
 a=$(n); sleep 4; b=$(n); echo "repos $((b-a))"
 echo "erreurs $(logcat -d | grep -cE 'ANR in ma.passat|Process: ma.passat')"

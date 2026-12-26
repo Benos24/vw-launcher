@@ -1,0 +1,3 @@
+# panneau d'Android ouvert $1 s apres un retour a l'accueil, geste long de $2 points en $3 ms : reste-t-il ouvert ?
+. /data/local/tmp/lib.sh; f() { dumpsys window 2>/dev/null | grep mCurrentFocus | grep -c NotificationShade; }
+for k in 1 2 3 4 5 6 7; do home; sleep $1; logcat -b all -c; input swipe 640 3 640 250 200; sleep .8; input swipe 640 3 640 $2 $3; a=$(f); sleep 1; b=$(f); echo "essai $k : tout de suite $a, apres 1 s $b"; [ $b = 0 ] && [ -z "$fait" ] && { fait=1; logcat -d -b events -b system -b main | grep -B4000 -m1 "notification_panel_hidden" | grep -E "START u0|wm_|input_focus|input_interaction|notification_panel|sysui_multi|am_|Shade|Panel|StatusBar|CentralSurf|passat|ActivityTask" | tail -45 | cut -c7-210; }; input keyevent BACK; sleep 6; done; fin

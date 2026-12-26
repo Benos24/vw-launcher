@@ -131,6 +131,35 @@ class DriveCheck {
         fresh(); for (int i = 0; i < 20; i++) { go(10, 1, 3, 6); go(20, 0, 4, 6); go(10, -1, 3, 0); } int calm2 = d.score(t);
         fresh(); for (int i = 0; i < 20; i++) { go(5, 2.6, 2, 9); go(20, 0, 3, 6); go(3.5, -3.7, 2, 0); } int hard2 = d.score(t);
         System.out.println("note : souple " + calm2 + ", brusque " + hard2); yes("notes", calm2 > 95 && hard2 < 80);
+        // hills: 5 % up over 1 km, flat, 4 % down over 500 m, with an altitude that wanders like that of a GPS
+        java.util.Random dice = new java.util.Random(5);
+        fresh(); step = 600; coarse = true; v = 50; float wander = 0; double h = 80;
+        yes("pas encore de pente", Float.isNaN(d.slope(t)) && Float.isNaN(d.climbed(t)) && Float.isNaN(d.highest(t)));
+        double[][] road = {{1000, .05}, {600, 0}, {500, -.04}, {800, 0}};
+        for (double[] part : road) {
+            double end = 0; float worst = 0; int late = 0;
+            while (end < part[0]) {
+                go(1.2, 0, 4, 6); end += v / 3.6 * 1.2; h += v / 3.6 * 1.2 * part[1];
+                wander = wander * .97f + (float) dice.nextGaussian() * .35f;
+                d.altitude(h + wander, t);
+                if (end > 200) worst = Math.max(worst, Math.abs(d.slope(t) - (float) part[1] * 100)); else if (Math.abs(d.slope(t) - part[1] * 100) > 1.5) late = (int) end;
+            }
+            System.out.println("pente " + part[1] * 100 + " % : juste après " + late + " m, écart au plus " + worst);
+            yes("pente affichée", worst < 2.2);
+        }
+        near("montée", d.climbed(t), 50, 7); near("descente", d.descended(t), 20, 7); near("point le plus haut", d.highest(t), 130, 4);
+        float climbed = d.climbed(t), gone = d.descended(t);
+        v = 50; for (int i = 0; i < 40; i++) { go(1.2, 0, 4, 6); d.altitude(h + (i > 9 && i < 20 ? -300 : 0), t); }   // the GPS is lost and says anything for a while
+        near("saut du GPS", d.climbed(t) + d.descended(t), climbed + gone, 8.1); yes("pente après le saut", Math.abs(d.slope(t)) < 1.5);
+        climbed = d.climbed(t); gone = d.descended(t);
+        v = 0; for (int i = 0; i < 600; i++) { go(1.2, 0, 0, 0); wander = wander * .97f + (float) dice.nextGaussian() * 1.2f; d.altitude(h + wander, t); }   // 12 min in a jam, a bad sky
+        near("à l'arrêt rien ne monte", d.climbed(t) + d.descended(t), climbed + gone, .01);
+        String trip = d.save(1000); Drive again = new Drive(); again.load(trip, 2000); again.frame(frame(1500, 40, 14.1, 142381, 42), t);
+        near("montée reprise", again.climbed(t), climbed, .01); near("sommet repris", again.highest(t), d.highest(t), .01);
+        again = new Drive(); again.load(trip.substring(0, trip.lastIndexOf(';', trip.lastIndexOf(';', trip.lastIndexOf(';') - 1) - 1)), 2000); yes("ancienne mémoire", Float.isNaN(again.highest(t)));
+        yes("GPS perdu", Float.isNaN(d.slope(t + 11_000))); d.start(); yes("nouveau trajet, montée", Float.isNaN(d.climbed(t)));
+        near("mer", Drive.sea("$GNGGA,123519,3334.03,N,00735.00,W,1,08,0.9,54.4,M,46.9,M,,*47"), 54.4, .01);
+        for (String no : new String[]{null, "", "$GPRMC,1,2", "$GNGGA,1,,,,,0,,,,,,,,*47", "$GNGGA,1,2", "$GNGGA,1,2,N,3,W,1,8,1,x,M,4,M,,"}) yes("pas la mer " + no, Float.isNaN(Drive.sea(no)));
         System.out.println("conduite OK");
     }
 }

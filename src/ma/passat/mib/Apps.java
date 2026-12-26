@@ -95,7 +95,6 @@ final class Apps {
         DEFAULTS.put("top2", "^radio$");
         DEFAULTS.put("top3", "car ?info");
         DEFAULTS.put("top4", "d3d|360|avm");
-        DEFAULTS.put("top5", "car ?settings");
         DEFAULTS.put("bot0", "^dsp$|equali");
         DEFAULTS.put("bot1", "ambient");
         DEFAULTS.put("bot2", "^color$");

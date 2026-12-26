@@ -1,0 +1,3 @@
+# deuxieme glissement du haut, huit fois : le panneau d'Android reste-t-il ouvert ? $1 = attente avant, $2 = duree du geste
+. /data/local/tmp/lib.sh; logcat -c; f() { dumpsys window 2>/dev/null | grep mCurrentFocus | grep -c NotificationShade; }
+home; sleep $1; for i in 1 2 3 4 5 6; do logcat -c; input swipe 640 3 640 250 200; sleep .8; input swipe 640 3 640 300 $2; a=$(f); sleep 1; b=$(f); echo "$i : tout de suite $a, apres 1 s $b"; [ $b = 0 ] && logcat -d | grep -iE "PanelView|ShadeController|collapse|START u0|moveTaskToFront|NotificationShade|FLING|fling" | tail -5 | cut -c1-170; input keyevent BACK; sleep 5.5; done; fin

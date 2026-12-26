@@ -1,0 +1,1 @@
+. /data/local/tmp/lib.sh; home; page 1; s maj$1_1; page 0; s maj$1_2; set1; t 128 590; sleep .8; s maj$1_3; t 128 125; sleep .6; t 908 51; sleep .6; s maj$1_4; input keyevent HOME; sleep 1; [ "$1" = b ] && { page 1; t 899 676; sleep 1; s maj$1_5; t 899 676; sleep .8; }; cp $X maj$1.xml; echo "reglages : $(wc -l < $X)"; fin

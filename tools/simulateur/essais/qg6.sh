@@ -1,0 +1,4 @@
+# Performance ouverte longtemps en roulant (2 pages), mémoire et images ; puis remise à zéro réelle (sauvegarde : /data/local/tmp/sauve.xml)
+. /data/local/tmp/lib.sh; logcat -c; m() { dumpsys meminfo $P | grep -E "TOTAL PSS|Views:" | tr -s ' ' | tr '\n' ' '; echo; }; j() { dumpsys gfxinfo $P | grep -E "Total frames|Janky frames:" | tr '\n' ' '; echo; }
+b --ei rouler 1 --ei rythme 600 --ez gros true; page 1; t 899 676; sleep 2; m; dumpsys gfxinfo $P reset >/dev/null; sleep 20; j; m; input swipe 900 330 300 330 200; sleep 2; dumpsys gfxinfo $P reset >/dev/null; sleep 15; j; m; t 899 676; b --ei rouler 0; sleep 1
+cp $X sauve.xml; set1; t 128 590; sleep .7; t 520 621; sleep .8; t 824 430; sleep 2.5; s qg6_1; input keyevent HOME; sleep 3; s qg6_2; page 1; s qg6_3; page 2; s qg6_4; t 899 676; sleep 1; s qg6_5; t 899 676; sleep .7; t 640 676; sleep 1; s qg6_6; t 640 676; set1; s qg6_7; input keyevent HOME; sleep 1; wc -l $X sauve.xml; fin

@@ -29,6 +29,7 @@ Une photo ne montre ni un saut, ni un clignotement, ni un appui perdu.
 | Moniteur : état | ceinture, lave-glace, frein (vert / rouge, jamais jaune), carburant sous 10 L ; alertes seulement quand il faut | 3 styles × 2 couleurs, jour et nuit |
 | Moniteur : 0 à 100 | temps juste, appui long efface, appui court non, gardé après redémarrage de l'appli | |
 | Moniteur : repos | aucune image dessinée quand la page n'est pas visible (appli ouverte, autre page, écran éteint) | voiture qui roule |
+| Page Performance | ouverture et fermeture (bouton, Retour, touche Accueil, changement de page, ouverture d’une appli), appuis rapides ; Moteur / Off-road par balayage et par titre ; jauges glissées vers le haut et le bas, rafales, à deux doigts : 4 informations sans doublon, choix gardé ; retour à la voiture par balayage ; styles Relief et Sport ; page gardée quand le service est coupé puis remis, même dans les 3 min après l’allumage | voiture qui roule, menu, volume, jour / nuit, clim, radar, porte, marche arrière, contact, appli du démarrage |
 | Tuiles | appui, appui long, changer l'appli, widget ; 5 styles, jour et nuit | radio, musique, Bluetooth, CarPlay, rien |
 | Lecteur du haut | 3 styles, jour et nuit, titre très long | les mêmes sources |
 | Menu | pages, déplacer, renommer, masquer, remettre d'origine | volume, marche arrière |
@@ -59,6 +60,14 @@ Simulateur lent ou en panne : le fermer complètement et le ROUVRIR, jamais `adb
 Limites du simulateur : la touche Retour envoyée par `adb` ne passe pas par le service d'accessibilité ; l'appli Paramètres d'Android interdit les fenêtres superposées (le glissement de la carte s'y voit au retour) ; pas de vrai son, ni de vrai Waze, ni de vraie caméra.
 
 Pièges des essais : la fausse voiture n'annonce que les changements ; la clim ne s'ouvre qu'au 2e message différent ; la radio d'origine n'est remplacée que 3 fois par minute ; `logcat -d` peut bloquer (`timeout`, `-t`) ; tuer le launcher (`kill`) a précédé deux pannes d'image : passer plutôt par ses réglages. `essais/reel.pl` et `taches.sh` donnent à la copie d'essai la vraie liste des applis, comme dans la voiture (« réels » dans le diagnostic).
+
+## Audit complet du 26 décembre 2026 (page Performance, avant la 5.0)
+
+Toute la liste ci-dessus, un essai à la fois, planches et films regardés. Final : 7 500 gestes au hasard en 3 séries (même processus, 0 plantage du launcher), mémoire stable sur Performance en roulant (87 → 82 Mo), vraie « Tout remettre à zéro », mise à jour signée par-dessus la 4.9 publiée (réglages, service gardés), porte ouverte au démarrage à froid, météo sans Internet. Une 4e série a été arrêtée par Google Maps (« ne répond pas »), sur un simulateur chargé. Corrigé : volume lent à répondre, balayage perdu pendant une fermeture, appuis perdus quand l’appli du démarrage s’ouvre, pastilles vertes à tort, fausse montée, « NaN % » du diagnostic, Off-road oubliée quand l’accueil se redessine, Performance et menu fermés quand le service revenait dans les 3 min après l’allumage (`inFront`).
+
+Limites connues : panneau d’Android (2e glissement) refermé tout seul 2 fois sur un simulateur surchargé, cause inconnue ; une autre appli ouverte hors du launcher moins d’un quart de seconde après un appui sur la carte laisse la carte par-dessus (Accueil répare) ; un appui pendant l’ouverture de l’appli du démarrage peut répondre 1,2 s plus tard. Rien n’a été essayé dans la voiture.
+
+Outils : `tools/essais_calcul.sh` (calculs, sans simulateur) ; `dem.sh` et `bo.sh` se lancent à la main dès la réouverture ; `pose.sh` rend les droits après une installation neuve ; `qe9.sh` = vraies touches (`uinput`) ; `nmea.sh`, `gps.sh` ; `--ei phares 1|0`. Ne jamais tuer le launcher (`kill`) dans un essai : anciennes images ensuite ; seuls quelques vieux essais le font encore, rouvrir le simulateur après. Noms courts interdits dans `screencap` / `screenrecord` directs (l’analyse des médias tourne en boucle) : passer par `lib.sh`. La fausse NavRadio se met elle-même derrière : ce n’est pas un défaut.
 
 ## Audit du 26 décembre 2026 (version finale avant la 4.9)
 

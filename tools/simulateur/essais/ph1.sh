@@ -1,0 +1,3 @@
+# rafales sur Performance : apres chacune, la page doit etre exactement en place (photos ph1a a ph1d), et les quatre informations toutes la
+. /data/local/tmp/lib.sh; logcat -c; rm -f ph*.png; page 1; b --ei rouler 50 --ei rythme 600 --ez gros true
+for r in a b c d; do t 899 676; sleep .5; for i in 1 2 3; do input swipe 640 420 640 230 60; input swipe 235 250 235 420 60; input swipe 800 400 400 400 60; input swipe 400 400 520 400 40; input swipe 520 400 380 400 40; input swipe 1045 420 1045 230 60; input swipe 400 400 800 400 60; input swipe 700 400 600 400 40; done; sleep 1.5; s ph1$r; grep -o 'perf_gauges">[0-9]*' $X; dumpsys window windows | grep -c "Window #.*VW Launcher"; input keyevent HOME; sleep .3; t 1123 44; sleep .5; page 1; done; fin

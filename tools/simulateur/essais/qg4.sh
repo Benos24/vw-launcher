@@ -1,0 +1,2 @@
+. /data/local/tmp/lib.sh; logcat -c; home; page 1; for k in 1 2 3 4; do t 899 676; sleep 1; input swipe 900 330 300 330 200; sleep 1; settings put secure enabled_accessibility_services ''; sleep 4; case $k in 1) a=3.6;; 2) a=4.2;; 3) a=4.8;; 4) a=5.3;; esac
+acc ON; sleep $a; settings put secure enabled_accessibility_services $P/$P.HomeService; sleep 4; s qg4_$k; echo "$k : perf $(logcat -d | grep -c 'cmp=com.tw.color')"; home; page 1; done; fin

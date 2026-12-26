@@ -16,6 +16,7 @@ public class BootReceiver extends BroadcastReceiver {
     }
 
     private static void open(Context c) {
+        if (MainActivity.inFront()) return;
         try {
             c.startActivity(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (Exception ignored) { } // background start can be refused; the HOME role still applies

@@ -1,5 +1,5 @@
 {
-  "version": "4.9",
-  "apk": "releases/VW-Launcher-4.9.apk",
-  "notes": "• Nouvelles fenêtres : climatisation, radar, portes et volume, au style du launcher (Réglages → Affichage → Fenêtres)\n• À couper dans Settings → Original : Air conditioning display sur Close, Door display et Front radar display éteints. Ne pas toucher à Reversing radar\n• Retour du GPS plein écran et guidage : défauts corrigés"
+  "version": "5.0",
+  "apk": "releases/VW-Launcher-5.0.apk",
+  "notes": "• Nouvelle page Performance (bouton dans la barre du bas) : Moteur et Off-road, glissez une jauge vers le haut ou le bas pour la changer\n• Deux styles de jauges : Réglages → Affichage → Moniteur\n• Changement de page dans la barre du haut, passe toujours par la page voiture\n• Audit complet, plusieurs défauts corrigés"
 }

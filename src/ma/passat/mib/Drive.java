@@ -212,19 +212,62 @@ final class Drive {
     private final ArrayDeque<float[]> heights = new ArrayDeque<>();   // {metres driven, altitude}
     private float slope, driven;
     private long heightAt;
+    private float shownSlope = Float.NaN;             // the same over a shorter stretch, livelier: for the eye only, the power keeps the calm one
 
     /** Altitude of the GPS: the slope of the last 300 m, when they are enough to believe it. */
     void altitude(double metres, long now) {
-        if (!live(now)) { heights.clear(); slope = 0; return; }
+        if (!live(now)) { heights.clear(); slope = 0; shownSlope = Float.NaN; return; }
         float dt = heightAt == 0 ? 0 : (now - heightAt) / 1000f;
+        if (heightAt != 0 && Math.abs(metres - lastHeight) > 20 + 10 * dt) {   // no road does that: the GPS finding its place, the slope starts again and nothing is climbed
+            heights.clear(); shownSlope = Float.NaN;
+            if (!Float.isNaN(calm)) { from += metres - calm; calm = (float) metres; }
+        }
+        lastHeight = metres;
+        climb((float) metres, now);
         heightAt = now;
-        if (dt > 10) heights.clear();
+        if (dt > 10) { heights.clear(); shownSlope = Float.NaN; }
         driven += speed / 3.6f * Math.min(dt, 10);
         if (!heights.isEmpty() && driven - heights.peekLast()[0] < 5) return;   // standing: the altitude wanders
         heights.add(new float[]{driven, (float) metres});
         while (heights.size() > 2 && driven - heights.peek()[0] > 300) heights.remove();
         float s = driven - heights.peek()[0] < 150 ? 0 : slopeOf(heights, 5) / 1000;
         slope = Math.max(-.12f, Math.min(.12f, s));
+        ArrayList<float[]> last = new ArrayList<>();
+        for (Iterator<float[]> i = heights.descendingIterator(); i.hasNext(); ) { float[] q = i.next(); if (driven - q[0] > 150 && last.size() > 3) break; last.add(q); }
+        if (last.get(0)[0] - last.get(last.size() - 1)[0] >= 75) shownSlope = Math.max(-.15f, Math.min(.15f, slopeOf(last, 4) / 1000));
+    }
+
+    /** Slope in %, to be shown; NaN before 75 m, or 10 s after the last position. */
+    float slope(long now) { return live(now) && now - heightAt < 10_000 ? shownSlope * 100 : Float.NaN; }
+
+    // What was climbed and gone down since the start, and the highest point. The altitude wanders by a few metres: it is calmed first, and only counts by steps of 4 m.
+    private static final float STEP = 4;
+    private float calm = Float.NaN, from = Float.NaN, highest = Float.NaN;
+    private double up, down;
+    private long calmAt;
+    private double lastHeight;
+
+    private void climb(float h, long now) {
+        if (Float.isNaN(calm)) { calm = h; calmAt = now; if (Float.isNaN(from)) from = h; }
+        if (speed < 3) { from += h - calm; calm = h; calmAt = now; return; }   // standing: whatever it does is not the road
+        calm += (h - calm) * Math.min(1, (now - calmAt) / 4000f);
+        calmAt = now;
+        if (Float.isNaN(highest) || calm > highest) highest = calm;
+        if (calm - from >= STEP) { up += calm - from; from = calm; } else if (from - calm >= STEP) { down += from - calm; from = calm; }
+    }
+
+    /** Metres since the start of the trip; NaN as long as the GPS has not said any altitude on the way. */
+    float climbed(long now) { return !live(now) || Float.isNaN(highest) ? Float.NaN : (float) up; }
+    float descended(long now) { return !live(now) || Float.isNaN(highest) ? Float.NaN : (float) down; }
+    /** As the GPS counts it, like the altitudes received (see above()). */
+    float highest(long now) { return live(now) ? highest : Float.NaN; }
+
+    /** Altitude above the sea in a GGA sentence of the GPS, NaN when it has none. The one Android gives is counted from a smooth model of the Earth, tens of metres away. */
+    static float sea(String nmea) {
+        if (nmea == null || nmea.length() < 7 || nmea.charAt(0) != '$' || !nmea.startsWith("GGA", 3)) return Float.NaN;
+        String[] p = nmea.split(",", -1);
+        try { return p.length < 11 || p[6].isEmpty() || p[6].equals("0") || !p[10].equals("M") ? Float.NaN : Float.parseFloat(p[9]); }
+        catch (NumberFormatException e) { return Float.NaN; }
     }
 
     // ---------------------------------------------------------------- tank
@@ -371,9 +414,9 @@ final class Drive {
     // ---------------------------------------------------------------- key, memory, diagnostic
 
     /** Key turned: a new trip. What the car said before the unit slept may have changed since: to be asked again. */
-    void start() { stateAt = alertAt = -SILENT - 1; score = 100; maxHp = maxNm = maxRpm = 0; tripMetres = tripTime = 0; }
+    void start() { stateAt = alertAt = -SILENT - 1; score = 100; maxHp = maxNm = maxRpm = 0; tripMetres = tripTime = 0; up = down = 0; calm = from = highest = Float.NaN; }
 
-    void stop() { engineAt = stateAt = alertAt = -SILENT - 1; gear = 0; heights.clear(); slope = 0; heightAt = 0; next = -1; }
+    void stop() { engineAt = stateAt = alertAt = -SILENT - 1; gear = 0; heights.clear(); slope = 0; shownSlope = Float.NaN; heightAt = 0; next = -1; }
 
     /** clock: the time of day in ms, to know how old this trip is when it is read again. */
     String save(long clock) {
@@ -382,7 +425,7 @@ final class Drive {
         for (int i = 0; i < 6; i++) s.append(i == 0 ? "" : ",").append(learnt[i]);
         s.append(';');
         for (float[] e : edges) s.append(e[0]).append(',').append(e[1]).append(',').append(e[2]).append(' ');
-        s.append(';').append(clock).append(';').append(tripMetres).append(';').append(tripTime).append(';').append(score).append(';').append(maxHp).append(';').append(maxNm).append(';').append(maxRpm);
+        s.append(';').append(clock).append(';').append(tripMetres).append(';').append(tripTime).append(';').append(score).append(';').append(maxHp).append(';').append(maxNm).append(';').append(maxRpm).append(';').append(up).append(';').append(down).append(';').append(highest);
         return s.toString();
     }
 
@@ -407,6 +450,9 @@ final class Drive {
             double m = Double.parseDouble(p[9]), sec = Double.parseDouble(p[10]);
             float n = Float.parseFloat(p[11]), w = Float.parseFloat(p[12]), c = Float.parseFloat(p[13]), e = Float.parseFloat(p[14]);
             tripMetres = m; tripTime = sec; score = n; maxHp = w; maxNm = c; maxRpm = e;
+            if (p.length < 18) return;
+            double climbed = Double.parseDouble(p[15]), gone = Double.parseDouble(p[16]);
+            highest = Float.parseFloat(p[17]); up = climbed; down = gone;
         } catch (RuntimeException ignored) { }   // damaged: starts again from nothing
     }
 
@@ -417,7 +463,7 @@ final class Drive {
         s.append("\nRythme : ").append(n == 0 ? "inconnu" : String.format(Locale.ROOT, "un toutes les %d ms, au plus %d ms", sum / n, longest));
         s.append("\nRapports appris (tr/min pour 1 km/h) :");
         for (int i = 0; i < 6; i++) s.append("  ").append(i + 1).append(" = ").append(learnt[i] == 0 ? "--" : String.format(Locale.ROOT, "%.1f", learnt[i]));
-        s.append(String.format(Locale.ROOT, "\nEn ce moment : %.0f tr/min, %.1f km/h, %d L, pente %.1f %%", rpm, speed, litres, slope * 100));
+        s.append(String.format(Locale.ROOT, "\nEn ce moment : %.0f tr/min, %.1f km/h, %d L, pente %.1f %%, affichée %s, montée %.0f m, descente %.0f m", rpm, speed, litres, slope * 100, Double.isNaN(shownSlope) ? "--" : String.format(Locale.ROOT, "%.1f %%", shownSlope * 100), up, down));
         s.append(String.format(Locale.ROOT, "\nRéservoir : %d litres suivis, moyenne %s, correction %.2f", Math.max(0, edges.size() - 1), Double.isNaN(average()) ? "--" : String.format(Locale.ROOT, "%.1f", average()), trust()));
         return s.toString();
     }

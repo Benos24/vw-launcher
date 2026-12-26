@@ -1,3 +1,3 @@
 . /data/local/tmp/lib.sh; logcat -c; page 1; sleep .5; acc ON; sleep 3; screenrecord --bit-rate 14000000 --time-limit 10 sa1.mp4 & sleep 2.2; t 1092 676; sleep .4; t 1092 676; sleep .4; t 1092 676; wait; s sa1
-page 2; t 440 125; b --ei rouler 1 --ei rythme 600; acc ON; sleep 3; screenrecord --bit-rate 14000000 --time-limit 9 sa2.mp4; b --ei rouler 0; s sa2
-acc ON; sleep 4.6; for i in 1 2 3 4 5 6 7 8; do t 1003 676; sleep .3; done; sleep 4; s sa3; acc ON; sleep 5.2; am start -n com.google.android.deskclock/com.android.deskclock.DeskClock >/dev/null 2>&1; sleep 3; s sa4; dumpsys window | grep mCurrentFocus; home; sleep 8; s sa5; t 1092 676; sleep 1; fin
+page 2; t 517 121; b --ei rouler 1 --ei rythme 600; acc ON; sleep 3; screenrecord --bit-rate 14000000 --time-limit 9 sa2.mp4; b --ei rouler 0; s sa2
+acc ON; sleep 4.6; for i in 1 2 3 4 5 6 7 8; do t 1123 44; sleep .3; done; sleep 4; s sa3; acc ON; sleep 5.2; am start -n com.google.android.deskclock/com.android.deskclock.DeskClock >/dev/null 2>&1; sleep 3; s sa4; dumpsys window | grep mCurrentFocus; home; sleep 8; s sa5; t 1092 676; sleep 1; fin
