@@ -1,0 +1,3 @@
+. /data/local/tmp/lib.sh; logcat -c; v() { am broadcast -n com.tw.service/.R1 -a fausse.radio --ei vol $1 >/dev/null & b --ei vol $1; }
+home; screenrecord --bit-rate 12000000 --time-limit 6 v2.mp4 & sleep .5; b --ei retard 1500; v 20; sleep .5; d 0,0,300,900,44,500,44; wait; b --ei retard 40; sleep 1
+am broadcast -a fake --ei src 1 >/dev/null; b --ei freq 10030; am broadcast -a fausse.emission --ei pas 1 --es emission "MOMO MORNING SHOW / 0530 30 30 30" >/dev/null; sleep 1.5; s v2a; t 1003 676; sleep 1; s v2b; t 1092 676; sleep 1; s v2c; input swipe 300 400 900 400 160; sleep 1; s v2d; t 1092 676; am broadcast -a fake --ei src 0 >/dev/null; sleep .5; fin

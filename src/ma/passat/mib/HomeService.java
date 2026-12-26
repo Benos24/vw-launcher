@@ -124,6 +124,14 @@ public class HomeService extends AccessibilityService {
     /** Key turned on: some units never switched their screen off. */
     static void wake() { HomeService s = me; if (s != null) s.watchStock(); }
 
+    /** Is an app shrunk into a floating picture? True too when we cannot know. */
+    static boolean floating() {
+        HomeService s = me;
+        if (s == null) return true;
+        for (android.view.accessibility.AccessibilityWindowInfo w : s.getWindows()) if (w.isInPictureInPictureMode()) return true;
+        return false;
+    }
+
     /** Presses the "enlarge" button Android draws on the title strip of a free window. False when there is none. */
     static boolean maximize(String pkg) {
         HomeService s = me;
@@ -156,6 +164,22 @@ public class HomeService extends AccessibilityService {
                 h.postDelayed(this, 400);
             }
         }, 400);
+    }
+
+    /** Closes a window of the unit that lies under ours, with its own button (id) or by its whole surface. Nothing when it is not there. */
+    static void click(String pkg, String id) {
+        HomeService s = me;
+        if (s == null) return;
+        new Thread(() -> {   // asking every window what it holds takes a while: ours would fade in jerks
+            try {
+                for (android.view.accessibility.AccessibilityWindowInfo w : s.getWindows()) {
+                    AccessibilityNodeInfo r = w.getRoot();
+                    if (r == null || !pkg.contentEquals(String.valueOf(r.getPackageName()))) continue;
+                    if (id != null) for (AccessibilityNodeInfo n : r.findAccessibilityNodeInfosByViewId(id)) n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                    else if (w.getType() == android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM && r.isClickable()) r.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                }
+            } catch (Exception ignored) { }
+        }).start();
     }
 
     /** Is this app the one in front? */

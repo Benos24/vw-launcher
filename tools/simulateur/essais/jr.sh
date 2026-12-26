@@ -1,0 +1,2 @@
+. /data/local/tmp/lib.sh; home; t 1092 676; sleep 1; sh /data/local/tmp/st.sh j '536 652 772 910 1052 1184'; set1; t 128 497; sleep .6; t 128 590; sleep .8; t 1100 332; sleep 1.2; s jc; input keyevent BACK; sleep .8
+screenrecord --bit-rate 12000000 --time-limit 3 kn.mp4 & sleep 1; t 560 332; sleep .7; t 560 332; wait; t 1150 404; sleep .6; t 560 580; sleep .7; s jz; t 640 40; sleep .6; s jy; input keyevent HOME; sleep 1; t 1092 676; sleep 1; grep -o 'update_auto[^/]*' $X; fin

@@ -1,0 +1,811 @@
+package ma.passat.mib;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PorterDuff;
+import android.graphics.RadialGradient;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.drawable.Drawable;
+import android.os.SystemClock;
+import android.text.TextUtils;
+import android.view.MotionEvent;
+import android.view.View;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import static ma.passat.mib.Ui.blend;
+
+/**
+ * One of the windows that replace the unit's own: air conditioning, parking sensors, doors, volume over another app.
+ * Drawn at the positions of the mockups (_maquette/fenetres/v15, 1280x720). Shows, never commands the car: Popups decides when.
+ */
+final class Popup extends View {
+    static final int CLIMATE = 0, SENSORS = 1, DOORS = 2, VOLUME = 3;
+    static final int BIG = 0, SMALL = 1, OFF = 2;   // preferences pop_climate, pop_sensors, pop_doors: dashboard or strip, whole middle or window; pop_volume: BIG or OFF
+
+    interface Tap { void at(float x, float y); }
+
+    private final Cabin cabin;
+    private final int what;
+    final int style;
+    private final RectF area = new RectF();                  // place on the screen of the mockups
+    boolean leaving;                                         // fading out: the opening no longer decides how much of it is seen
+    View foot;                                               // top of our bottom bar, once more: by day the shadow of the map window falls on the real one
+    static final int LIP = 17;
+    Tap tap;
+    boolean sample, byDay;                                   // settings: a small picture of the whole screen, in their own mode
+    int accent;
+    // volume
+    int level, levels = 30, colour = 0xFFE22A47, logoTint;
+    boolean muted;
+    Drawable logo;
+    String sound;
+
+    private Canvas c;
+    private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+    private final RectF r = new RectF();
+    private final Path path = new Path();
+
+    Popup(Context x, int what, int style, Cabin cabin) {
+        super(x);
+        this.what = what;
+        this.style = style;
+        this.cabin = cabin;
+        setContentDescription(new String[]{"Climatisation", "Radar de stationnement", "Portes", "Volume"}[what]);
+        // the big ones only open on our own pages, between the two bars (Popups.size)
+        if (what == CLIMATE) area.set(0, style == SMALL ? 632 : 88, 1280, 720);
+        else if (what == VOLUME) area.set(250, 46, 1030, 218);
+        else if (style == SMALL) area.set(160, 108, 1120, 608);
+        else area.set(0, 88, 1280, 632 + LIP);
+    }
+
+    /** Where the window goes on a screen of this size. */
+    Rect place(int w, int h) {
+        float k = Math.min(w / 1280f, h / 720f), x = (w - 1280 * k) / 2, y = (h - 720 * k) / 2;
+        return new Rect(Math.round(x + area.left * k), Math.round(y + area.top * k), Math.round(x + area.right * k), Math.round(y + area.bottom * k));
+    }
+
+    @Override public boolean onTouchEvent(MotionEvent e) {
+        if (sample) return false;
+        if (tap == null) return true;
+        if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE) tap.at(-1, -1);
+        else if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+            float k = getWidth() / area.width();
+            tap.at(area.left + e.getX() / k, area.top + e.getY() / k);
+        }
+        return true;
+    }
+
+    /** Speaker of the parking sensors, drawn where the unit has its own: bottom right. */
+    private float beepX() { return style == SMALL ? 1064 : 1236; }
+    private float beepY() { return style == SMALL ? 550 : 588; }
+    boolean onBeep(float x, float y) { return cabin.beep >= 0 && Math.hypot(x - beepX(), y - beepY()) < 48; }
+    /** -1, 1, or 2 = mute, 0 = elsewhere. */
+    static int volumeKey(float x, float y) { return y < 54 || y > 210 ? 0 : x > 909 && x < 1020 ? 1 : x > 819 && x <= 909 ? -1 : x > 720 && x <= 819 ? 2 : 0; }
+
+    // ---------------------------------------------------------------- values that slide to those of the car
+
+    private long at, openAt;
+    private float clock, spin, blow, left = 21, right = 21, fan, screen, chest, feet, front, sound0 = -1;
+    private final float[] ajar = new float[5];
+    private boolean moving;
+
+    private float go(float a, float b, float speed, float dt) {
+        if (Math.abs(b - a) < .004f) return b;
+        moving = true;
+        return a + (b - a) * (1 - (float) Math.exp(-dt * speed));
+    }
+
+    private static float aim(float t) { return t == Cabin.LO ? 15 : t == Cabin.HI ? 33 : Float.isNaN(t) ? 21 : t; }
+
+    private void step(long now) {
+        boolean first = at == 0 || sample;
+        float dt = first ? 1000 : Math.min(100, now - at) / 1000f;
+        at = now;
+        moving = false;
+        left = go(left, aim(cabin.left), 12, dt);
+        right = go(right, aim(cabin.right), 12, dt);
+        fan = go(fan, cabin.fan, 12, dt);
+        screen = go(screen, cabin.screen ? 1 : 0, 6, dt);
+        chest = go(chest, cabin.chest ? 1 : 0, 6, dt);
+        feet = go(feet, cabin.feet ? 1 : 0, 6, dt);
+        front = go(front, cabin.front ? 1 : 0, 6, dt);
+        sound0 = go(sound0 < 0 ? level : sound0, level, 14, dt);
+        for (int i = 0; i < 5; i++) ajar[i] = go(ajar[i], cabin.open[i] ? 1 : 0, 6, dt);
+        if (first) { moving = false; if (sample) clock = 1.2f; return; }
+        clock += dt;
+        if (fan > .05f) spin += dt * (.6f + fan);
+        blow += dt * (40 + 32 * fan);
+        if (what == CLIMATE && fan > .05f || what == SENSORS && cabin.nearest() > 0) moving = true;
+    }
+
+    @Override protected void onDraw(Canvas canvas) {
+        c = canvas;
+        long now = SystemClock.elapsedRealtime();
+        if (openAt == 0) openAt = now;
+        step(now);
+        if (sample) { Ui.inMode(byDay, accent, this::picture); return; }
+        float t = Math.min(1, (now - openAt) / 340f), o = 1 - (1 - t) * (1 - t) * (1 - t), k = getWidth() / area.width();
+        if (foot != null) {
+            c.save();
+            c.translate(0, (632 - area.top) * k);
+            c.clipRect(0, 0, getWidth(), LIP * k);
+            foot.draw(c);
+            c.restore();
+        }
+        c.save();
+        c.scale(k, k);
+        c.translate(-area.left, -area.top);
+        if (what == DOORS && style == BIG) c.translate(0, -area.height() * (1 - o));   // comes down from under the top bar
+        else if (what == CLIMATE && style == SMALL) c.translate(0, 88 * (1 - o));
+        else {
+            if (!leaving) setAlpha(what == VOLUME || style == SMALL ? Math.min(1, t * 1.8f) : o);
+            if (what == VOLUME || style == SMALL) { float s = .94f + .06f * o; c.scale(s, s, 640, what == VOLUME ? 54 : 360); }
+        }
+        window();
+        c.restore();
+        if (t < 1 || moving) postInvalidateOnAnimation();
+    }
+
+    private void window() {
+        if (what == CLIMATE) { if (style == SMALL) strip(); else dashboard(); }
+        else if (what == VOLUME) volume();
+        else if (style == SMALL) {
+            card(170, 118, 940, 480);
+            if (what == DOORS) doorsSmall(); else { cars(640, 1.17f); beep(); }
+        } else {
+            shade3(0, 88, 0, 632, 0xFF0C1A23, 0xFF081117, 0xFF04090C, 0xFFE8F0F5, 0xFFD9E5EC, 0xFFC9D8E2);
+            c.drawRect(0, 88, 1280, 632, p);
+            if (what == DOORS) doorsBig(); else { nearText(); cars(812, 1.18f); }
+            if (what == SENSORS) beep();
+        }
+    }
+
+    /** The whole screen, for the settings. */
+    private void picture() {
+        c.save();
+        c.scale(getWidth() / 1280f, getWidth() / 1280f);
+        for (int y = 0; y < 720; y += 632) { shade2(0, y, 0, y + 88, 0xFF0A1C26, 0xFF020507, 0xFFDCE7EE, 0xFFC6D6E0); c.drawRect(0, y, 1280, y + 88, p); fill(accent()); c.drawRect(0, y == 0 ? 85 : 632, 1280, y == 0 ? 88 : 635, p); }
+        window();
+        c.restore();
+    }
+
+    @Override protected void onMeasure(int w, int h) {
+        if (!sample) { super.onMeasure(w, h); return; }
+        int x = MeasureSpec.getSize(w);
+        setMeasuredDimension(x, x * 720 / 1280);
+    }
+
+    // ---------------------------------------------------------------- brushes
+
+    private static final int LIT = 0xFF4DD8F5;
+    private float veil = 1;                                  // everything painted by fill() and the gradients is that much there
+
+    private static int ink() { return blend(0xFFFFFFFF, 0xFF0C1A23); }
+    private static int soft() { return blend(0xFFC9D6DC, 0xFF2C4350); }
+    private static int accent() { return Ui.col(Ui.ACCENT); }
+    private static int red() { return blend(0xFFFF3048, 0xFFD60029); }
+    private static int green() { return blend(0xFF3DDC84, 0xFF008A36); }
+    private static int faint() { return blend(0xFF7F909A, 0xFF5D7684); }
+
+    private static int fade(int col, float a) { return Math.round((col >>> 24) * Math.max(0, Math.min(1, a))) << 24 | col & 0xFFFFFF; }
+
+    private static int mix(int a, int b, float k) {
+        int o = 0xFF;
+        for (int s = 16; s >= 0; s -= 8) o = o << 8 | Math.round((a >> s & 255) * (1 - k) + (b >> s & 255) * k);
+        return o;
+    }
+
+    private static int ramp(float[] at, int[] col, float v) {
+        for (int i = 1; i < at.length; i++) if (v <= at[i]) return mix(col[i - 1], col[i], Math.max(0, (v - at[i - 1]) / (at[i] - at[i - 1])));
+        return col[col.length - 1];
+    }
+
+    private static final float[] HEAT = {17.5f, 20, 22, 23, 25.5f, 30}, NEAR = {1, 3, 5, 8, 10};
+    private static final int[] HEAT_N = {0xFF1E78FF, 0xFF36A6FF, 0xFF7CCBF0, 0xFFFFB45E, 0xFFFF7A22, 0xFFFF2A35}, HEAT_D = {0xFF0050DC, 0xFF0076D6, 0xFF2C8FC0, 0xFFE07A10, 0xFFE04E00, 0xFFD0001E},
+            HEAT_AIR = {0xFF1E78FF, 0xFF36A6FF, 0xFF8AD4F5, 0xFFFFB45E, 0xFFFF7A22, 0xFFFF2A35},
+            NEAR_N = {0xFFFF2438, 0xFFFF3A2A, 0xFFFF8A1E, 0xFFFFC23D, 0xFFFFD95A}, NEAR_D = {0xFFD60029, 0xFFE02200, 0xFFF26A00, 0xFFF09A00, 0xFFE8AC00};
+    private static int heat(float t) { return blend(ramp(HEAT, HEAT_N, t), ramp(HEAT, HEAT_D, t)); }
+    private static int near(float v) { return blend(ramp(NEAR, NEAR_N, v), ramp(NEAR, NEAR_D, v)); }
+
+    private void fill(int col) { p.setShader(null); p.setStyle(Paint.Style.FILL); p.setColor(fade(col, veil)); }
+    private void line(int col, float w) { p.setShader(null); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(w); p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeJoin(Paint.Join.ROUND); p.setColor(fade(col, veil)); }
+    private void shade(float x0, float y0, float x1, float y1, int[] col, float[] at) {
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(fade(0xFF000000, veil));
+        p.setShader(new LinearGradient(x0, y0, x1, y1, col, at, Shader.TileMode.CLAMP));
+    }
+    private void shade2(float x0, float y0, float x1, float y1, int n0, int n1, int d0, int d1) { shade(x0, y0, x1, y1, new int[]{blend(n0, d0), blend(n1, d1)}, null); }
+    private void shade3(float x0, float y0, float x1, float y1, int n0, int n1, int n2, int d0, int d1, int d2) { shade(x0, y0, x1, y1, new int[]{blend(n0, d0), blend(n1, d1), blend(n2, d2)}, null); }
+    private void round(float x, float y, float w, float h, float k) { r.set(x, y, x + w, y + h); c.drawRoundRect(r, k, k, p); }
+
+    private void font(float size, int weight) { p.setTypeface(Ui.montserrat(getContext(), weight)); p.setTextSize(size); }
+    private float wide(String s, float size, int weight) { font(size, weight); return p.measureText(s); }
+    private float text(String s, float x, float y, float size, int weight, int col, Paint.Align al) {
+        fill(col);
+        font(size, weight);
+        p.setTextAlign(al);
+        c.drawText(s, x, y + size * .355f, p);
+        p.setTextAlign(Paint.Align.LEFT);
+        return p.measureText(s);
+    }
+    private void text(String s, float x, float y, float size, int weight, int col) { text(s, x, y, size, weight, col, Paint.Align.CENTER); }
+
+    private final Map<Integer, Drawable> icons = new HashMap<>();
+    private void icon(int res, float x, float y, float size, int col) {
+        Drawable d = icons.get(res);
+        if (d == null) { icons.put(res, d = getContext().getDrawable(res).mutate()); }
+        d.setColorFilter(fade(col, veil), PorterDuff.Mode.SRC_IN);
+        int s = Math.round(size);
+        d.setBounds(0, 0, s, s);
+        c.save();
+        c.translate(x - size / 2, y - size / 2);
+        d.draw(c);
+        c.restore();
+    }
+
+    private Bitmap blades;
+    private void fanIcon(float x, float y, float size, int col) {
+        if (blades == null) {   // turned at every picture: drawn once
+            blades = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888);
+            Drawable d = getContext().getDrawable(R.drawable.pop_fan);
+            d.setBounds(0, 0, 96, 96);
+            d.draw(new Canvas(blades));
+        }
+        c.save();
+        c.translate(x, y);
+        c.rotate((float) Math.toDegrees(spin));
+        fill(0xFF000000);
+        p.setColorFilter(new android.graphics.PorterDuffColorFilter(col, PorterDuff.Mode.SRC_IN));
+        r.set(-size / 2, -size / 2, size / 2, size / 2);
+        c.drawBitmap(blades, null, r, p);
+        p.setColorFilter(null);
+        c.restore();
+    }
+
+    private void card(float x, float y, float w, float h) {
+        fill(blend(0xFF020608, 0xFF7D9DAF));
+        round(x, y + 5, w, h, 22);
+        shade3(x, y, x, y + h, 0xFF13242F, 0xFF0A141B, 0xFF060D12, 0xFFF6FAFC, 0xFFE6EFF4, 0xFFD3E1E9);
+        round(x, y, w, h, 22);
+        line(blend(0xFF1F4152, 0xFFA9C5D4), 1.5f);
+        round(x + .75f, y + .75f, w - 1.5f, h - 1.5f, 22);
+        fill(blend(0x59FFFFFF, 0xFFFFFFFF));
+        c.drawRect(x + 22, y, x + w - 22, y + 2, p);
+    }
+
+
+    // ---------------------------------------------------------------- air conditioning
+
+    private static final int[] RES = {R.drawable.pop_cabin_n, R.drawable.pop_cabin_d, R.drawable.pop_wheel_n, R.drawable.pop_wheel_d};
+    private static final java.lang.ref.SoftReference<?>[] KEPT = new java.lang.ref.SoftReference<?>[4];
+    private final Bitmap[] held = new Bitmap[4];
+
+    /** The dashboard is behind the air, the steering wheel in front. Decoded once, given back when memory is short. */
+    private Bitmap image(int i) {
+        if (held[i] != null) return held[i];
+        Bitmap b = KEPT[i] == null ? null : (Bitmap) KEPT[i].get();
+        if (b == null) {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inScaled = false;
+            if (sample) o.inSampleSize = 2;
+            b = BitmapFactory.decodeResource(getResources(), RES[i], o);
+            if (!sample) KEPT[i] = new java.lang.ref.SoftReference<>(b);
+        }
+        return held[i] = b;
+    }
+
+    private void dashboard() {
+        int d = Ui.light < .5f ? 0 : 1;
+        int cl = ramp(HEAT, HEAT_AIR, left), cr = ramp(HEAT, HEAT_AIR, right);
+        c.save();
+        c.translate(0, 88);
+        fill(0xFF000000);
+        r.set(0, 0, 1280, 544);
+        c.drawBitmap(image(d), null, r, p);
+        boolean[] lamps = {cabin.seatLeft > 0, cabin.screen, cabin.chest, cabin.feet, cabin.recycle, cabin.seatRight > 0};   // of the car's own panel
+        for (int i = 0; i < 6; i++) { fill(lamps[i] ? 0xFFFFB020 : 0x29FFFFFF); int x = Math.round(594.2f + i * 18.333f) - 4; c.drawRect(x, 376, x + 8, 378, p); }
+        float glass = Math.max(screen, front);
+        verts = colours = joints = 0;
+        flow(326, 84, 632, 73, 230, -14, 636, -14, cl, glass, 1, 0);
+        flow(648, 73, 954, 84, 644, -14, 1050, -14, cr, glass, 2, 0);
+        flow(150, 356, 520, 366, 110, 556, 540, 556, cl, feet, 3, 0);
+        flow(760, 366, 1130, 356, 740, 556, 1186, 556, cr, feet, 4, 0);
+        flow(108, 148, 204, 148, 40, 540, 262, 540, cl, chest, 5, -10);
+        flow(540, 142, 624, 142, 332, 540, 556, 540, cl, chest, 6, -14);
+        flow(656, 142, 740, 142, 724, 540, 948, 540, cr, chest, 7, 14);
+        flow(1076, 148, 1172, 148, 1018, 540, 1240, 540, cr, chest, 8, 10);
+        if (joints > 0) {
+            fill(0xFFFFFFFF);
+            p.setAntiAlias(false);
+            c.save();
+            c.clipRect(0, 0, 1280, 544);
+            c.drawVertices(Canvas.VertexMode.TRIANGLES, verts, xy, 0, null, 0, tint, 0, joint, 0, joints, p);
+            c.restore();
+            p.setAntiAlias(true);
+        }
+        fill(0xD9000000);   // the air does not dirty the screen of the car
+        float k = image(d).getWidth() / 1280f;
+        r.set(527, 217, 753, 344);
+        c.drawBitmap(image(d), new Rect(Math.round(527 * k), Math.round(217 * k), Math.round(753 * k), Math.round(344 * k)), r, p);
+        r.set(0, 0, 1280, 544);
+        c.drawBitmap(image(d + 2), null, r, p);
+        c.restore();
+        sign(46, 370, cabin.screen, true, R.drawable.pop_to_glass, 42);
+        sign(46, 444, cabin.chest, true, R.drawable.pop_to_chest, 42);
+        sign(46, 518, cabin.feet, true, R.drawable.pop_to_feet, 42);
+        sign(1234, 370, cabin.recycle, true, R.drawable.pop_recycle, 44);
+        sign(1234, 444, cabin.front, true, R.drawable.pop_front, 40);
+        sign(1234, 518, cabin.rear, true, R.drawable.pop_rear, 40);
+        bar();
+        float cy = 677, sy = 668;
+        degrees(cabin.left, left, 40, cy, 72, false);
+        degrees(cabin.right, right, 1240, cy, 72, true);
+        seat(290, cy - 6, cabin.seatLeft, 48, false);
+        seat(990, cy - 6, cabin.seatRight, 48, true);
+        cooling(382, sy, 24);
+        word("AUTO", 474, sy, cabin.auto, 22);
+        word("SYNC", 880, sy, cabin.sync, 22);
+        fanIcon(552, cy, 46, cabin.fan > 0 ? ink() : faint());
+        bars(588, cy, 180, 50, 7);
+    }
+
+    /** Exactly the bottom bar. */
+    private void strip() {
+        bar();
+        int cl = heat(left), cr = heat(right), a = blend(0xD9000000, 0xA6000000);
+        shade(0, 0, 340, 0, new int[]{a & 0xFF000000 | cl & 0xFFFFFF, cl & 0xFFFFFF}, null);
+        c.drawRect(0, 632, 340, 720, p);
+        shade(1280, 0, 940, 0, new int[]{a & 0xFF000000 | cr & 0xFFFFFF, cr & 0xFFFFFF}, null);
+        c.drawRect(940, 632, 1280, 720, p);
+        edge();
+        float cy = 677, sy = 668;
+        degrees(cabin.left, left, 36, cy, 62, false);
+        degrees(cabin.right, right, 1244, cy, 62, true);
+        seat(222, cy - 6, cabin.seatLeft, 44, false);
+        seat(1050, cy - 6, cabin.seatRight, 44, true);
+        sign(292, sy, cabin.screen, false, R.drawable.pop_to_glass, 40);
+        sign(350, sy, cabin.chest, false, R.drawable.pop_to_chest, 40);
+        sign(408, sy, cabin.feet, false, R.drawable.pop_to_feet, 40);
+        fanIcon(478, cy, 42, cabin.fan > 0 ? ink() : faint());
+        bars(508, cy, 112, 44, 5);
+        word("AUTO", 668, sy, cabin.auto, 19);
+        cooling(731, sy, 22);
+        word("SYNC", 794, sy, cabin.sync, 19);
+        sign(857, sy, cabin.recycle, false, R.drawable.pop_recycle, 40);
+        sign(920, sy, cabin.front, false, R.drawable.pop_front, 34);
+        sign(983, sy, cabin.rear, false, R.drawable.pop_rear, 34);
+    }
+
+    private void bar() {
+        shade2(0, 632, 0, 720, 0xFF0A1C26, 0xFF020507, 0xFFDCE7EE, 0xFFC6D6E0);
+        c.drawRect(0, 632, 1280, 720, p);
+        edge();
+    }
+
+    private void edge() {
+        shade(0, 0, 1280, 0, new int[]{heat(left), accent(), accent(), heat(right)}, new float[]{0, .3f, .7f, 1});
+        c.drawRect(0, 632, 1280, 635, p);
+    }
+
+    /** Small light under a sign, as on the keys of the car: these are not buttons. dark: over the picture of the dashboard, dark in both modes. */
+    private int lamp(float x, float y, boolean on, boolean dark) {
+        fill(on ? dark ? LIT : accent() : dark ? 0x29FFFFFF : blend(0xFF23343E, 0xFFB4C8D4));
+        round(x - 13, y + 27, 26, 4, 2);
+        return on ? dark ? 0xFFFFFFFF : ink() : dark ? 0x6BFFFFFF : faint();
+    }
+
+    private void sign(float x, float y, boolean on, boolean dark, int res, float size) {
+        int col = lamp(x, y, on, dark);
+        boolean air = res == R.drawable.pop_to_glass || res == R.drawable.pop_to_chest || res == R.drawable.pop_to_feet;
+        if (air) icon(R.drawable.pop_man, x, y, size, col);
+        icon(res, x, y, size, air && on ? dark ? LIT : blend(LIT, 0xFF0074B8) : col);
+    }
+
+    private void word(String s, float x, float y, boolean on, float size) { text(s, x, y, size, 800, lamp(x, y, on, false)); }
+
+    private void cooling(float x, float y, float s) {
+        int col = lamp(x, y, cabin.ac, false);
+        if (!cabin.max) { text("A/C", x, y, s, 800, col); return; }
+        text("A/C", x, y - s * .4f, s * .8f, 800, col);
+        text("MAX", x, y + s * .42f, s * .66f, 800, col);
+    }
+
+    /** 22,5° with a smaller decimal, as Volkswagen writes it. said: what the car says; t: where the figure is on its way there. */
+    private void degrees(float said, float t, float x, float y, float size, boolean toRight) {
+        String w = said == Cabin.LO ? "LO" : said == Cabin.HI ? "HI" : Float.isNaN(said) ? "--" : null;
+        if (w != null) { text(w, x, y, size, 700, ink(), toRight ? Paint.Align.RIGHT : Paint.Align.LEFT); return; }
+        float q = Math.round(Math.max(16, Math.min(32, t)) * 2) / 2f;
+        String a = String.valueOf((int) q), b = q % 1 > 0 ? ",5" : ",0";
+        float wa = wide(a, size, 700), wb = wide(b, size * .56f, 700), x0 = toRight ? x - wa - wb - size * .255f : x;
+        text(a, x0, y, size, 700, ink(), Paint.Align.LEFT);
+        font(size * .56f, 700);
+        c.drawText(b, x0 + wa, y + size * .355f, p);
+        line(ink(), size * .055f);
+        c.drawCircle(x0 + wa + wb + size * .15f, y - size * .25f, size * .085f, p);
+    }
+
+    private void bars(float x, float y, float w, float h, float gap) {
+        float bw = (w - gap * 6) / 7;
+        for (int i = 0; i < 7; i++) {
+            float k = Math.max(0, Math.min(1, fan - i)), hh = h * (.42f + .58f * i / 6);
+            fill(blend(0xFF26363F, 0xFFB3C7D3));
+            round(x + i * (bw + gap), y + h / 2 - hh, bw, hh, 3);
+            if (k > .01f) { fill(fade(accent(), k)); round(x + i * (bw + gap), y + h / 2 - hh, bw, hh, 3); }
+        }
+    }
+
+    private void seat(float x, float y, int v, float size, boolean flip) {
+        int warm = blend(0xFFFF7A22, 0xFFE04E00);
+        c.save();
+        if (flip) c.scale(-1, 1, x, y);
+        icon(R.drawable.pop_seat, x, y, size, v > 0 ? ink() : faint());
+        icon(R.drawable.pop_heat, x, y, size, v > 0 ? warm : faint());
+        c.restore();
+        for (int i = 0; i < 3; i++) { fill(i < v ? warm : blend(0xFF2A3A44, 0xFFAFC3CF)); round(x - 19 + i * 14, y + size / 2 + 2, 10, 5, 2.5f); }
+    }
+
+    // The air: coloured sheets and thin lines that move, all in one list of triangles. Hundreds of separate shapes would be too slow for the unit.
+    private static final int ACROSS = 14, ALONG = 10, BITS = 6;
+    private final float[] xy = new float[2 * 5200];
+    private final int[] tint = new int[5200];                // one a point
+    private final short[] joint = new short[18000];
+    private int verts, colours, joints;
+
+    private void point(float x, float y, int col) { xy[verts++] = x; xy[verts++] = y; tint[colours++] = col; }
+    private void tri(int a, int b, int d) { joint[joints++] = (short) a; joint[joints++] = (short) b; joint[joints++] = (short) d; }
+
+    private static float between(float t, float t0, float v0, float t1, float v1) { return v0 + (v1 - v0) * (t - t0) / (t1 - t0); }
+
+    /** From the vent (ax0,ay0 – ax1,ay1) to where the air goes. */
+    private void flow(float ax0, float ay0, float ax1, float ay1, float bx0, float by0, float bx1, float by1, int col, float k, int seed, float bow) {
+        k *= Math.min(1, fan / 1.2f);
+        if (k < .01f) return;
+        float force = .5f + .5f * fan / 7;
+        int first = verts / 2;
+        for (int j = 0; j <= ALONG; j++) for (int i = 0; i <= ACROSS; i++) {
+            float t = j / (float) ALONG, q = i / (float) ACROSS;
+            float g = t < .35f ? between(t, 0, .95f, .35f, .62f) : between(t, .35f, .62f, 1, 0), one = (float) Math.pow(Math.sin(q * Math.PI), .8) * .16f * force * g * k;
+            point(flowX(q, t, ax0, ax1, bx0, bx1, seed, bow), flowY(q, t, ay0, ay1, by0, by1), fade(col, 1 - (float) Math.pow(1 - Math.max(0, Math.min(1, one)), 6)));
+            if (i == ACROSS || j == ALONG) continue;
+            int n = first + j * (ACROSS + 1) + i, m = n + ACROSS + 1;
+            tri(n, n + 1, m);
+            tri(n + 1, m + 1, m);
+        }
+        float length = Math.abs((by0 + by1 - ay0 - ay1) / 2), run = (blow + seed * 53) / length;
+        for (int i = 0; i < 6; i++) {
+            float q = .14f + i * .144f, s = (run + i * i * 37 / length) % .75f - .75f;
+            for (; s < 1; s += .75f) {
+                float t0 = Math.max(0, s), t1 = Math.min(1, s + .2f);
+                if (t1 - t0 < .005f) continue;
+                int from = verts / 2;
+                for (int j = 0; j <= BITS; j++) {
+                    float t = t0 + (t1 - t0) * j / BITS, x = flowX(q, t, ax0, ax1, bx0, bx1, seed, bow), y = flowY(q, t, ay0, ay1, by0, by1);
+                    float dx = flowX(q, t + .02f, ax0, ax1, bx0, bx1, seed, bow) - x, dy = flowY(q, t + .02f, ay0, ay1, by0, by1) - y, l = Math.max(.01f, (float) Math.hypot(dx, dy)) / 1.8f;
+                    float a = t < .18f ? between(t, 0, 0, .18f, .75f) : t < .6f ? between(t, .18f, .75f, .6f, .3f) : between(t, .6f, .3f, 1, 0);
+                    point(x - dy / l, y + dx / l, 0xFFFFFF);   // soft on both sides
+                    point(x, y, fade(0xFFFFFFFF, a * k));
+                    point(x + dy / l, y - dx / l, 0xFFFFFF);
+                    if (j == BITS) continue;
+                    int n = from + j * 3;
+                    tri(n, n + 1, n + 3); tri(n + 1, n + 4, n + 3);
+                    tri(n + 1, n + 2, n + 4); tri(n + 2, n + 5, n + 4);
+                }
+            }
+        }
+    }
+
+    private float flowX(float q, float t, float a0, float a1, float b0, float b1, int seed, float bow) {
+        float x0 = a0 + (a1 - a0) * q, x1 = b0 + (b1 - b0) * q, e = t * t * (3 - 2 * t) * .55f + t * .45f;
+        return x0 + (x1 - x0) * e + bow * (float) Math.sin(t * Math.PI) + (float) Math.sin(clock * 1.7f + seed + q * 5 + t * 4) * 5 * t;
+    }
+    private static float flowY(float q, float t, float a0, float a1, float b0, float b1) { float y0 = a0 + (a1 - a0) * q; return y0 + (b0 + (b1 - b0) * q - y0) * t; }
+
+    // ---------------------------------------------------------------- the car, on its real photo (1492 x 842 once doubled, nose to the left)
+
+    private static final Path DOOR1 = new Path(), DOOR2 = new Path(), DECK = new Path();
+    static {
+        curves(DOOR1, 438, 546, 480, 508, 560, 462, 640, 441, 690, 429, 740, 425, 776, 426); DOOR1.lineTo(770, 673); DOOR1.lineTo(446, 674); DOOR1.cubicTo(436, 640, 430, 590, 438, 546); DOOR1.close();
+        curves(DOOR2, 776, 426, 880, 424, 980, 436, 1052, 458, 1096, 473, 1120, 490, 1125, 506, 1118, 548, 1090, 590, 1050, 612, 1028, 628, 1014, 648, 1006, 672); DOOR2.lineTo(770, 673); DOOR2.close();
+        DECK.moveTo(1300, 188); DECK.lineTo(1366, 196); DECK.cubicTo(1408, 216, 1432, 262, 1437, 330); DECK.cubicTo(1432, 410, 1412, 456, 1396, 490); DECK.lineTo(1290, 486);
+        DECK.cubicTo(1330, 440, 1358, 380, 1360, 320); DECK.cubicTo(1356, 262, 1332, 214, 1300, 188); DECK.close();
+    }
+    private static void curves(Path q, float... v) { q.moveTo(v[0], v[1]); for (int i = 2; i < v.length; i += 6) q.cubicTo(v[i], v[i + 1], v[i + 2], v[i + 3], v[i + 4], v[i + 5]); }
+
+    private Bitmap top;
+    private void photo() {
+        if (top == null) {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inScaled = false;
+            top = BitmapFactory.decodeResource(getResources(), R.drawable.mo_top, o);
+        }
+        fill(0xFF000000);
+        c.save();
+        c.translate(1492, 0);
+        c.scale(-1, 1);
+        r.set(0, 0, 1492, 842);
+        c.drawBitmap(top, null, r, p);
+        c.restore();
+    }
+
+    private void transform(float a, float b, float d, float e, float x, float y) {   // columns, as in the mockup
+        Matrix m = new Matrix();
+        m.setValues(new float[]{a, d, x, b, e, y, 0, 0, 1});
+        c.concat(m);
+    }
+
+    private void quad(float... v) { path.rewind(); path.moveTo(v[0], v[1]); for (int i = 2; i < v.length; i += 2) path.lineTo(v[i], v[i + 1]); path.close(); }
+
+    private void car(float[] open, int col) {
+        c.save();   // its shadow
+        c.translate(737, 640);
+        c.scale(1, .16f);
+        float a = blend(204, 97);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(fade(0xFF000000, veil));
+        p.setShader(new RadialGradient(0, 0, 760, new int[]{(int) a << 24, (int) (a * .75f) << 24, 0}, new float[]{.395f, .818f, 1}, Shader.TileMode.CLAMP));
+        c.drawRect(-780, -780, 780, 780, p);
+        c.restore();
+        // far side: the top of the open door shows behind the car
+        for (int i = 1; i <= 3; i += 2) {
+            float k = open[i];
+            if (k < .02f) continue;
+            float x = i == 1 ? 438 : 776, len = i == 1 ? 330 : 300, t = k * .95f, dx = len * (float) Math.cos(t), dy = -len * (float) Math.sin(t) * .71f, b = 325, q = 95;
+            quad(x, b, x + dx, b + dy, x + dx, b + dy - q, x, b - q);
+            shade(x, 0, x + dx, 0, new int[]{0xFF5A483B, 0xFF2A211B}, null);
+            c.drawPath(path, p);
+            line(col, 9);
+            c.drawPath(path, p);
+            quad(x, b - q, x + dx, b + dy - q, x + dx - 30, b + dy - q - 74, x + 90 * (float) Math.cos(t), b - q - 50 - 50 * (float) Math.sin(t));
+            fill(0x8C5A8296);
+            c.drawPath(path, p);
+            line(col, 9);
+            c.drawPath(path, p);
+        }
+        photo();
+        if (open[4] > .02f) {
+            float k = open[4], t = k * 1.15f, co = (float) Math.cos(t), si = (float) Math.sin(t) * .95f;
+            veil = Math.min(1, 3 * k);
+            fill(0xFF050607);
+            c.drawPath(DECK, p);
+            line(col, 9);
+            c.drawPath(DECK, p);
+            veil = 1;
+            c.save();
+            transform(co, -si, 0, 1, 1300 * (1 - co), 1300 * si);
+            c.save();
+            c.clipPath(DECK);
+            photo();
+            fill(fade(col, .3f * k));
+            c.drawPath(DECK, p);
+            c.restore();
+            line(col, 9);
+            c.drawPath(DECK, p);
+            c.restore();
+        }
+        // near side: the door of the photo turns on its hinge
+        for (int i = 2; i >= 0; i -= 2) {
+            float k = open[i];
+            if (k < .02f) continue;
+            Path d = i == 0 ? DOOR1 : DOOR2;
+            float x = i == 0 ? 440 : 772, t = k * .82f, co = (float) Math.cos(t), si = (float) Math.sin(t) * .71f;
+            veil = Math.min(1, 3 * k);
+            shade(0, 430, 0, 670, new int[]{0xFF15191B, 0xFF030404}, null);
+            c.drawPath(d, p);
+            c.save();
+            c.clipPath(d);
+            c.translate(x + 150, 0);
+            fill(0xFF4A3528);
+            round(-20, 500, 150, 120, 34);
+            fill(0xFF5C4333);
+            round(70, 430, 64, 170, 26);
+            fill(fade(col, .22f));
+            c.drawRect(-400, 380, 400, 700, p);
+            c.restore();
+            line(col, 6);
+            c.drawPath(d, p);
+            veil = 1;
+            c.save();
+            transform(co, si, 0, 1, x * (1 - co), -x * si);
+            c.save();
+            c.clipPath(d);
+            photo();
+            fill(fade(col, .34f * k));
+            c.drawPath(d, p);
+            c.restore();
+            line(col, 10);
+            c.drawPath(d, p);
+            c.restore();
+        }
+    }
+
+    // ---------------------------------------------------------------- doors
+
+    private void doorsBig() {
+        column(225, 340, 360, cabin.ajar ? red() : green(), !cabin.ajar, cabin.sentence(), null, 0xFFFFFFFF);
+        c.save();
+        c.translate(832 - 737 * .505f, 138 + 34 * .505f);
+        c.scale(.505f, .505f);
+        car(ajar, red());
+        c.restore();
+    }
+
+    /** Sentence and car centred on the same line. */
+    private void doorsSmall() {
+        float s = .43f, size = 28, cy = 166, k = size * .62f;
+        c.save();
+        c.translate(640 - 737 * s, 204 + 34 * s);
+        c.scale(s, s);
+        car(ajar, red());
+        c.restore();
+        String t = cabin.sentence();
+        float x = 640 - (k * 2 + size * .5f + wide(t, size, 800)) / 2;
+        fill(cabin.ajar ? red() : green());
+        c.drawCircle(x + k, cy, k, p);
+        if (cabin.ajar) text("!", x + k, cy, k * 1.4f, 800, 0xFFFFFFFF); else check(x + k, cy, k * 1.35f);
+        text(t, x + k * 2 + size * .5f, cy, size, 800, ink(), Paint.Align.LEFT);
+    }
+
+    private void check(float x, float y, float size) {
+        float u = size / 24;
+        path.rewind();
+        path.moveTo(x - 7 * u, y + .5f * u); path.lineTo(x - 2 * u, y + 5.5f * u); path.lineTo(x + 7 * u, y - 4.5f * u);
+        line(0xFFFFFFFF, 3 * u);
+        c.drawPath(path, p);
+    }
+
+    private List<String> wrap(String t, float w, float size, int weight) {
+        List<String> o = new ArrayList<>();
+        font(size, weight);
+        String now = "";
+        for (String m : t.split(" ")) {
+            String n = now.isEmpty() ? m : now + " " + m;
+            if (!now.isEmpty() && p.measureText(n) > w) { o.add(now); now = m; } else now = n;
+        }
+        o.add(now);
+        return o;
+    }
+
+    /** Symbol, sentence, detail, centred together in the column on the left. */
+    private void column(float x, float w, float cy, int col, boolean fine, String big, String small, int mark) {
+        List<String> l = wrap(big, w, 38, 800), m = small == null ? new ArrayList<>() : wrap(small, w, 27, 700);
+        float y = cy - (102 + l.size() * 46 + (m.isEmpty() ? 0 : 10 + m.size() * 34)) / 2f;
+        fill(col);
+        c.drawCircle(x, y + 38, 38, p);
+        if (fine) check(x, y + 38, 50); else text("!", x, y + 38, 52, 800, mark);
+        y += 102;
+        for (String t : l) { text(t, x, y + 23, 38, 800, ink()); y += 46; }
+        y += 10;
+        for (String t : m) { text(t, x, y + 17, 27, 700, ink()); y += 34; }
+    }
+
+    // ---------------------------------------------------------------- parking sensors
+
+    private static final int[] CUT = {6, 49, 90, 131, 174};
+    private static final float[] SHUT = new float[5];
+
+    /** One mark, in centimetres around the middle of the car, seen at an angle. */
+    private void mark(int end, int i, float d0, float d1) {
+        double a = Math.toRadians(CUT[i] + 1.2), b = Math.toRadians(CUT[i + 1] - 1.2);
+        path.rewind();
+        for (int k = 0; k <= 33; k++) {
+            boolean back = k > 16;
+            double t = a + (b - a) * (back ? 33 - k : k) / 16, d = back ? d0 : d1;
+            float x = (float) (end * (170 + (72 + d) * Math.sin(t))), y = (float) ((98 + d * .74) * Math.cos(t) * .74);
+            if (k == 0) path.moveTo(x, y); else path.lineTo(x, y);
+        }
+        path.close();
+    }
+
+    private void cars(float cx, float u) {
+        c.save();
+        c.translate(cx, 360);
+        c.scale(u, u);
+        for (int end = -1; end <= 1; end += 2) for (int i = 0; i < 4; i++) {
+            int n = i == 0 || i == 3 ? 6 : end < 0 ? 8 : 11, v = (end < 0 ? cabin.ahead : cabin.behind)[i], cur = v > 0 ? Math.min(n - 1, (v - 1) * n / 10) : n;
+            float dd = 110f / n, beat = v <= 1 || sample ? 1 : Math.sin(clock * (22 - v * 1.7f)) >= 0 ? 1 : .44f;
+            for (int k = 0; k < n; k++) {
+                mark(end, i, 12 + k * dd, 12 + (k + 1) * dd - 2.4f);
+                if (k < cur) fill(blend(0xFF22353F, 0xFFB5C9D5)); else fill(fade(near(v), k == cur ? beat : Math.max(.12f, .46f - (k - cur) * .09f)));
+                c.drawPath(path, p);
+            }
+        }
+        c.scale(1 / 3f, 1 / 3f);   // three dots of the photo to a centimetre
+        c.translate(-737, -418);
+        car(SHUT, red());
+        c.restore();
+    }
+
+    private void nearText() {
+        int v = cabin.nearest();
+        boolean f = Cabin.any(cabin.ahead), b = Cabin.any(cabin.behind);
+        if (v == 0) column(204, 310, 360, green(), true, "Aucun obstacle", null, 0);
+        else column(204, 310, 360, near(v), false, v <= 2 ? "Très proche" : v <= 5 ? "Proche" : "Obstacle", f && b ? "Devant et derrière" : f ? "Devant" : "Derrière", v > 5 ? 0xFF0C1A23 : 0xFFFFFFFF);
+    }
+
+    /** Sound of the sensors on or off, once the car has said which. */
+    private void beep() {
+        if (cabin.beep < 0) return;
+        float x = beepX(), y = beepY();
+        fill(blend(0xFF1A2B35, 0xFFFFFFFF));
+        c.drawCircle(x, y, 30, p);
+        horn(x - 6, y, 1.05f, ink(), cabin.beep == 0, 1);
+    }
+
+    // ---------------------------------------------------------------- volume
+
+    private void horn(float x, float y, float k, int col, boolean off, float loud) {
+        c.save();
+        c.translate(x, y);
+        c.scale(k, k);
+        quad(-2, -7, 7, -15, 7, 15, -2, 7, -10, 7, -10, -7);
+        fill(col);
+        c.drawPath(path, p);
+        line(col, 4);
+        if (off) { c.drawLine(13, -6, 25, 6, p); c.drawLine(25, -6, 13, 6, p); }
+        else for (int q = 9; q <= 17; q += 8) if (loud > (q == 9 ? .01f : .4f)) c.drawArc(11 - q, -q, 11 + q, q, -42, 84, false, p);
+        c.restore();
+    }
+
+    private void key(float x, float y, boolean plus) {
+        fill(blend(0xFF1D313C, 0xFFFFFFFF));
+        c.drawCircle(x, y, 32, p);
+        line(ink(), 5);
+        c.drawLine(x - 11, y, x + 11, y, p);
+        if (plus) c.drawLine(x, y - 11, x, y + 11, p);
+    }
+
+    /** Dark station colours cannot be seen on the dark card, nor the pale ones on the light one. */
+    private static int seen(int col) {
+        int m = Math.max(col >> 16 & 255, Math.max(col >> 8 & 255, col & 255));
+        int night = m < 200 ? Ui.scale(col, 200f / Math.max(1, m)) : col, day = m > 200 ? Ui.scale(col, 200f / m) : col;
+        return blend(night | 0xFF000000, day | 0xFF000000);
+    }
+
+    private void volume() {
+        card(260, 54, 760, 156);
+        float cx = 360, cy = 132, k = muted || levels == 0 ? 0 : Math.max(0, Math.min(1, sound0 / levels));
+        r.set(cx - 54, cy - 54, cx + 54, cy + 54);
+        line(blend(0xFF22323B, 0xFFB3C7D3), 12);
+        c.drawArc(r, 135, 270, false, p);
+        if (k > 0) { line(seen(colour), 12); r.set(cx - 54, cy - 54, cx + 54, cy + 54); c.drawArc(r, 135, 270 * k, false, p); }
+        text(muted ? "–" : String.valueOf(Math.round(sound0)), cx, cy, 46, 800, ink());
+        float x = 452;
+        if (logo != null) {
+            int w = logo.getIntrinsicWidth(), h = logo.getIntrinsicHeight();
+            float s = w <= 0 || h <= 0 ? 0 : Math.min(110f / w, 78f / h), lw = s == 0 ? 78 : w * s, lh = s == 0 ? 78 : h * s;
+            if (logoTint != 0) logo.setColorFilter(Ui.col(logoTint), PorterDuff.Mode.SRC_IN);
+            logo.setBounds(Math.round(x), Math.round(cy - lh / 2), Math.round(x + lw), Math.round(cy + lh / 2));
+            path.rewind();
+            r.set(logo.getBounds());
+            path.addRoundRect(r, 12, 12, Path.Direction.CW);
+            c.save();
+            c.clipPath(path);
+            logo.draw(c);
+            c.restore();
+            x += lw + 22;
+        }
+        float room = 728 - x;
+        String t = sound == null ? "Volume" : sound, sub = muted ? "Son coupé" : sound == null ? null : "Volume";
+        float size = 32;
+        while (size > 22 && wide(t, size, 800) > room) size--;
+        android.text.TextPaint q = new android.text.TextPaint(p);
+        t = TextUtils.ellipsize(t, q, room, TextUtils.TruncateAt.END).toString();
+        text(t, x, sub == null ? cy : cy - 16, size, 800, ink(), Paint.Align.LEFT);
+        if (sub != null) text(sub, x, cy + 20, 21, 600, soft(), Paint.Align.LEFT);
+        horn(760, cy, 1.4f, ink(), muted, k);
+        key(864, cy, false);
+        key(954, cy, true);
+    }
+}

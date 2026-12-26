@@ -1,5 +1,8 @@
 # Essais sur simulateur
 
+- Ouvrir (PowerShell) : `& "$env:LOCALAPPDATA\Android\Sdk\emulator\emulator.exe" -avd VW_Launcher -no-snapshot -no-boot-anim -gpu host -feature -Vulkan`. `-feature -Vulkan` retarde beaucoup la panne d'images (pilote Intel, PC de 8 Go) sans la supprimer.
+- Puis, dans Git Bash : `essais/apres.sh` (prépare et contrôle), `essais/sain.sh ref` une fois sur un simulateur frais (image de référence), `essais/un.sh nom "arguments" début` pour un essai, `essais/film.sh nom début pas nombre` pour un film, `essais/ferme.sh` pour fermer. Résultats dans `%TEMP%\vw-essais`. Il faut `doigts.jar`, les fausses applis et la version d'essai installés.
+
 - Simulateur : image Android 13 (API 33), 1280×720, densité 160, fenêtres libres activées (`settings put global enable_freeform_support 1`, puis redémarrage).
 - Fausses applis (un dossier chacune, manifeste + `src`) : `waze` (affiche son temps de marche : s'il repart de 0, la carte a redémarré), `radio`, `music`, `xt` (service de commandes de l'écran), `car` (service voiture), `dofun` (launcher d'origine), `carsetting` (réglages de l'écran, avec un dossier `res`). À compiler comme l'appli (aapt2, javac, d8, apksigner avec une clé d'essai).
 - Autoriser : `appops set ma.passat.mib SYSTEM_ALERT_WINDOW allow` et le service d'accessibilité `ma.passat.mib/ma.passat.mib.HomeService`. `am force-stop` coupe ce service : le désactiver puis le réactiver.

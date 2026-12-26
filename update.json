@@ -1,5 +1,5 @@
 {
-  "version": "4.8",
-  "apk": "releases/VW-Launcher-4.8.apk",
-  "notes": "• Moniteur : rapport, vitesse et régime plus vifs, calculés entre deux messages de la voiture\n• Vitesse moyenne dès 100 m, note de conduite refaite, trajet gardé après un arrêt de moins de 10 min\n• Volume, jour / nuit, fenêtres et démarrage : défauts corrigés"
+  "version": "4.9",
+  "apk": "releases/VW-Launcher-4.9.apk",
+  "notes": "• Nouvelles fenêtres : climatisation, radar, portes et volume, au style du launcher (Réglages → Affichage → Fenêtres)\n• À couper dans Settings → Original : Air conditioning display sur Close, Door display et Front radar display éteints. Ne pas toucher à Reversing radar\n• Retour du GPS plein écran et guidage : défauts corrigés"
 }

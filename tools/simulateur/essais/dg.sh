@@ -1,0 +1,1 @@
+. /data/local/tmp/lib.sh; logcat -c; home; b --ei rouler 1; b --ei boite 64 --es octets "a8"; b --ei boite 33 --es octets "45 74 05 0a 02"; sleep 1; t 640 300; sleep 1; set1; t 118 580; sleep 1.2; t 1010 493; sleep 1.5; s dg1; fin

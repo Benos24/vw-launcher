@@ -1,0 +1,3 @@
+. /data/local/tmp/lib.sh; logcat -c; set1; t 128 125; sleep .4; t 536 51; sleep .5; t 424 629; sleep 1; s df1; input keyevent HOME; sleep 2; home; sleep 1; s df2
+cp $X av2.xml; pm enable com.essai.radio >/dev/null; sleep 2; t 640 676; sleep 1; input swipe 900 400 300 400 200; sleep 1; s df3; pm disable-user --user 0 com.essai.radio >/dev/null; sleep 2; s df4; t 640 676; sleep .6
+kill $(pidof $P); svc wifi disable; svc data disable; n=$(( $(date +%s)*1000-3*3600*1000 )); sed -i -e "s/name=\"w_at\" value=\"[0-9]*\"/name=\"w_at\" value=\"$n\"/" $X; input keyevent HOME; sleep 4; home; sleep 1; s df5; page 1; s df6; svc wifi enable; svc data enable; sleep 9; s df7; fin

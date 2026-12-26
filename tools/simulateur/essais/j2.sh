@@ -1,0 +1,1 @@
+. /data/local/tmp/lib.sh; home; t 1092 676; sleep 1; set1; t 128 125; sleep .6; for x in 536 652 772 910 1052 1184; do t $x 51; sleep .9; s j2_$x; done; input keyevent HOME; sleep 1; t 1092 676; sleep 1; fin

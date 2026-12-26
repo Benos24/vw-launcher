@@ -1,0 +1,1 @@
+cd /data/local/tmp; while true; do dumpsys activity activities 2>/dev/null | sed -nE 's/^ *\* Task\{[0-9a-f]+ #([0-9]+) type=(standard|home) A=[0-9]+:([A-Za-z0-9_.]+) .*sz=[1-9].*/\1 \3/p' | sort -u > t.new; [ -s t.new ] && mv t.new taches.txt && chmod 666 taches.txt; sleep .1; done

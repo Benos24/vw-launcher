@@ -12,6 +12,9 @@ Une photo ne montre ni un saut, ni un clignotement, ni un appui perdu.
 5. Un ralentissement se mesure sur un simulateur frais, puis avec la version publiée comme témoin.
 6. Un « ne répond pas » : comparer les heures. Si `systemui` et la carte sont figés au même moment, c'est le simulateur. Preuve dans `dumpsys dropbox --print data_app_anr` : le fil `RenderThread` attend `QemuPipeStream` (la carte graphique du PC). La fausse carte Waze, qui défile sans arrêt, occupe à elle seule l'affichage du simulateur ; au repos, le launcher doit dessiner 0 image (`dumpsys gfxinfo ma.passat.mib`).
 7. Après une correction, repasser sur la version finale seulement ce qu'elle touche.
+8. UN essai à la fois : `essais/un.sh nom "arguments" début` contrôle le simulateur avant et après, et signale les photos identiques. Regarder chaque planche avant de lancer la suivante (le 25 décembre 2026, des essais lancés à la chaîne ont tourné sur un simulateur en panne, et c'est l'utilisateur qui l'a vu).
+9. Image noire, blanche, mélangée ou élément disparu : d'abord soupçonner le simulateur. Preuve : ouvrir les Paramètres d'Android et photographier ; si une ancienne image du launcher s'y voit, ou si la carte Google a perdu son fond, c'est sa mémoire d'images. Le fermer (`essais/ferme.sh`), le rouvrir, refaire l'essai : ne conclure à un défaut du launcher que s'il revient.
+10. Ne jamais juger une planche sans vérifier qu'elle vient d'être faite.
 
 ## Liste
 
@@ -36,20 +39,33 @@ Une photo ne montre ni un saut, ni un clignotement, ni un appui perdu.
 | Moniteur : trajet | moyenne et note gardées si l'appli est tuée (`kill` en root) puis relancée ; remises à zéro au contact ; note gelée à l'arrêt | voiture qui roule |
 | Moniteur : question à la voiture | `write(1281, 144, 2, {65, 1})` et `{65, 3}` seulement, jamais une autre | ouverture de l'onglet État |
 | CarPlay | titre par Bluetooth, par ZLINK (`fausse.morceau`), « suivant », lecture / pause, départ du téléphone, ZLINK absente puis relancée | volume, jour / nuit, changement de page |
+| GPS plein écran | ouvert depuis la tuile et depuis les réglages ; retour filmé depuis les tuiles et la page voiture : la carte ne passe jamais sur la barre du bas, elle arrive déjà à sa taille (environ 2 s) ; guidage réel : la carte n'est pas réduite de force ; porte, radar, clim, volume par-dessus ; image flottante | jour et nuit, marche arrière |
 | Radio | radio d'origine et NavRadio, boutons, station inconnue, logo, émission, vieux nom RDS refusé, fréquence cachée | 3 styles du lecteur, jour et nuit |
 | Radio d'origine | elle s'ouvre seule : NavRadio la remplace, 3 fois au plus, jamais en marche arrière ; ouverte exprès : laissée | contact |
 | Appli au démarrage | filmée au contact depuis les 3 pages, jour et nuit : on ne doit jamais la voir ; interrompue par la marche arrière, le menu, le volume, un appui, une autre appli | délai 5, 10, 20, 30 s, « Aucune » |
 | Volume : réponse de l'écran | confirmation discrète, réponse lente (`--ei retard 1500`), touches du volant pendant que le doigt glisse | les 3 pages |
 | Fenêtres | ouverture et fermeture filmées (Annuler, à côté, sur la barre du haut, Retour) : fondu, barre du haut en même temps ; fenêtre sur fenêtre ; clavier | marche arrière, Accueil, jour / nuit |
+| Portes, radar, clim, volume (Réglages → Fenêtres) | les 2 styles et « D'origine » × jour / nuit, sur l'accueil, la page voiture, la carte et une autre appli ; durées (clim 8 / 6 / 4 / 2 s, radar 3 s, « Tout est fermé » 1 s, volume 2,5 s) ; appui dedans, dehors ; bouton haut-parleur du radar ; portes : chaque combinaison, inversion `SYSTEM_DOOR` ; clim : LO, HI, éteinte, sièges ; messages en rafale ; service coupé, d'origine coupée ou non | marche arrière, volume, menu, fenêtre `Dlg`, jour / nuit, changement de page, appli du démarrage, retour à l'accueil |
+| Fenêtres : format selon l'endroit | accueil : plein milieu ; toute appli plein écran, nos réglages compris : Bandeau et Fenêtre, sauf « D'origine » ; changement d'endroit pendant qu'elles sont ouvertes | ouverture de l'appli du démarrage |
+| Fenêtres : conseil des Réglages | « À couper », « À rallumer », « Bien réglées » selon `AIR_POPUP_WINDOW`, `SYSTEM_DOOR2`, `SYSTEM_FRONT_FRADAR` (`settings put system …`) ; la ligne ouvre `originalCarFragment` | |
+| Fenêtres : ordres à la voiture | `write(1281, 198, 2, {0, 0 ou 1})` seulement à l'appui sur le haut-parleur, jamais seul | radar affiché |
 | Diagnostic | tout sur un écran, colonnes lisibles | CarPlay branché, radio, rien |
 | Météo | à jour, sans Internet, trop vieille, nuit, sans position | jour et nuit |
 | Mise à jour | de la version publiée à la nouvelle : réglages, apparence, rapports appris gardés | |
 | Hasard | `monkey` sur le launcher et la carte, avec volume et marche arrière en même temps, plusieurs milliers de gestes | mémoire et nombre de fenêtres avant / après |
 
-Simulateur lent : le fermer complètement et le relancer (demande de l'utilisateur), puis refaire la mesure ; ne jamais corriger le code sur une mesure faite sur un simulateur fatigué.
+Simulateur lent ou en panne : le fermer complètement et le ROUVRIR, jamais `adb reboot` (demande de l'utilisateur), puis refaire la mesure ; le faire aussi par précaution tous les 10 à 12 essais (panne vue après 17 min) ; ne jamais corriger le code sur une mesure faite sur un simulateur fatigué.
 
 Limites du simulateur : la touche Retour envoyée par `adb` ne passe pas par le service d'accessibilité ; l'appli Paramètres d'Android interdit les fenêtres superposées (le glissement de la carte s'y voit au retour) ; pas de vrai son, ni de vrai Waze, ni de vraie caméra.
 
-## Dernier audit complet : 25 décembre 2026
+Pièges des essais : la fausse voiture n'annonce que les changements ; la clim ne s'ouvre qu'au 2e message différent ; la radio d'origine n'est remplacée que 3 fois par minute ; `logcat -d` peut bloquer (`timeout`, `-t`) ; tuer le launcher (`kill`) a précédé deux pannes d'image : passer plutôt par ses réglages. `essais/reel.pl` et `taches.sh` donnent à la copie d'essai la vraie liste des applis, comme dans la voiture (« réels » dans le diagnostic).
 
-Toute la liste ci-dessus sauf les widgets Android ; 7 500 gestes au hasard, dont 5 000 avec volume, marche arrière et voiture en marche (version d'essai) : aucun plantage, 65 à 97 Mo, rien qui grimpe. Défauts corrigés : voir CLAUDE.md (4.8). Reste à voir dans la voiture : tout ce qui vient du vrai écran.
+## Audit du 26 décembre 2026 (version finale avant la 4.9)
+
+Code final compilé et installé à 0 h 49, plus rien modifié ensuite. Chaque essai du dossier `essais` passé sur cette version, un par un, planches et films regardés : 0 plantage, 0 « ne répond pas » ; 5 000 gestes au hasard, même processus ; mémoire revenue au point de départ (72,8 → 72,7 Mo, 6 fenêtres) ; 0 image dessinée au repos. Corrigé pendant cet audit : retour du GPS plein écran (carte trop grande sur la barre du bas), guidage réduit de force, double choix d'appli par un double appui, liaison à l'écran mal fermée. Une seule anomalie inexpliquée : le 2e glissement du haut n'a pas ouvert le panneau une fois sur 16. Non essayé : pose d'un widget Android (dispense de l'utilisateur), et tout ce qui dépend de la vraie voiture. Mise à jour par-dessus la 4.8 publiée : réglages, service et accueil par défaut gardés.
+
+## Audit complet du 25 décembre 2026 (avec les fenêtres)
+
+Toute la liste ci-dessus ; 5 000 gestes au hasard avec portes, climatisation, radar, volume, marche arrière et voiture en marche : aucun plantage, 54 à 96 Mo, aucune fenêtre gardée en mémoire, 0 image au repos. Installation par-dessus la 4.8 et retour : réglages gardés. Défauts corrigés : voir CLAUDE.md. Non essayé : pose d'un widget Android. Reste à voir dans la voiture : réglages d'origine du TS10, sens du bit SYNC, ordre gauche / droite du radar, climatisation éteinte, fluidité.
+
+Essais ajoutés au 2e passage : durées de chaque fenêtre au chronomètre (clim 8 / 6 / 4 / 2 s, radar 3 s, « Tout est fermé » 1 s, message répété = rien) ; film des fermetures (le fondu doit se voir) ; ombre de la pochette du haut après un glissement vers le bas, une marche arrière et les deux à la suite ; diagnostic sur un seul écran avec « Trames » et « Clim reçue ». Après chaque réinstallation, fermer puis rouvrir le simulateur avant de prendre des photos.

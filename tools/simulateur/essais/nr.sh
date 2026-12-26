@@ -1,0 +1,3 @@
+. /data/local/tmp/lib.sh; logcat -c; home; b --ei source 1; am broadcast -a fake --ei src 1 >/dev/null; b --ei freq 10030; am start -n com.navimods.radio/.A >/dev/null 2>&1; sleep 1; home; for i in 1 2 3; do am broadcast -a fausse.emission --ei pas 1 >/dev/null; sleep 1; done; s nr1; t 1003 676; sleep 1; s nr2; t 640 44; sleep 2; s nr3
+setprop x 1 2>/dev/null; page 0; am start -n com.tw.radio/.A >/dev/null 2>&1; sleep 3; s nr4; dumpsys window | grep mCurrentFocus; home; am broadcast -a fake --ei src 0 >/dev/null; b --ei source 0
+acc ON; screenrecord --bit-rate 12000000 --time-limit 16 pa.mp4; t 1003 676; sleep .5; fin

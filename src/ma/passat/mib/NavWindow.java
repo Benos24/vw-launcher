@@ -29,7 +29,7 @@ final class NavWindow {
     private String tasks = "";     // candidate task numbers, "89,117"
     private int order;            // each new order cancels the pending steps of the previous one
     private String last = "–";
-    private boolean wasFull;
+    boolean wasFull;
     boolean shown;
     private boolean gone;         // another app is opening: the orders still waiting must not put the map over it
 
@@ -115,6 +115,7 @@ final class NavWindow {
         shown = true;
         gone = false;
         later(3000, a::navReady);
+        if (wasFull) a.mapShrinks();
         if (!destination && a.veil(true)) later(70, () -> { if (!gone) place(intent, r); });   // our cover first
         else if (destination) open(intent, r);
         else place(intent, r);

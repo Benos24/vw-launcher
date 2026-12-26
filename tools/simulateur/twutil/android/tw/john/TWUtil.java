@@ -8,6 +8,7 @@ import android.os.Handler;
  * am broadcast -a fausse.radio --ei freq 10030 [--es rds "HIT RADIO"]
  * Voiture (page Infos voiture) : répond 18 °C, 13,45 V, 831 tr/min ; am broadcast -a fausse.radio --ei trame 56 envoie une trame 1281.
  * Moniteur : am broadcast -a fausse.radio --ei rouler 1 (boucle de 40 s) ou --ei rouler 87 (vitesse fixe) [--ei litres 8] [--ei etat 192] [--ei rythme 100] (ms entre deux messages) ; --ei rouler 0 arrête tout.
+ * Portes, climatisation, radar : am broadcast -a fausse.radio --ei boite 33 --es octets "45 74 05 0a 21" (65 portes : 01 xx ; 33 clim ; 34 radar arrière, 35 avant ; 37 son).
  * Température de la barre du bas, en dixièmes de degré : am broadcast -a fausse.radio --ei dehors 190 ; volume : --ei vol 12 (panneau : fausse appli volume)
  */
 public class TWUtil {
@@ -34,6 +35,7 @@ public class TWUtil {
     public int write(int a, int b, int c, Object o) {
         byte[] q = (byte[]) o;
         android.util.Log.i("FAUXTW", "boitier " + a + " " + b + " " + c + " " + java.util.Arrays.toString(q));
+        if (h != null && b == 198) { h.sendMessageDelayed(h.obtainMessage(1281, 37, 1, new byte[]{q[1]}), 80); return 0; }   // son du radar
         if (h == null || rouler == 0 || sourde || a != 1281 || b != 144 || q[0] != 65) return 0;
         avant = etat;
         h.sendMessageDelayed(h.obtainMessage(1281, 65, 2, new byte[]{q[1], (byte) (q[1] == 1 ? etat : 0)}), 60);
@@ -45,6 +47,7 @@ public class TWUtil {
             if (i.hasExtra("rouler")) { rouler = i.getIntExtra("rouler", 0); litres = i.getIntExtra("litres", 42); etat = i.getIntExtra("etat", 32); rythme = i.getIntExtra("rythme", 200); gros = i.getBooleanExtra("gros", false); h.removeCallbacks(route); depart = android.os.SystemClock.elapsedRealtime(); if (i.hasExtra("sourde")) sourde = i.getBooleanExtra("sourde", false); if (rouler != 0) { h.post(route); if (etat != avant && avant >= 0 && !sourde) h.obtainMessage(1281, 65, 2, new byte[]{1, (byte) etat}).sendToTarget(); avant = etat; } return; }
             if (i.hasExtra("retard")) { retard = i.getIntExtra("retard", 40); return; }
             if (i.hasExtra("vol")) { vol = i.getIntExtra("vol", 0); h.obtainMessage(515, vol, 30).sendToTarget(); return; }
+            if (i.hasExtra("boite")) { String[] s = i.getStringExtra("octets").trim().split(" +"); byte[] b = new byte[s.length]; for (int k = 0; k < b.length; k++) b[k] = (byte) Integer.parseInt(s[k], 16); h.obtainMessage(1281, i.getIntExtra("boite", 0), b.length, b).sendToTarget(); return; }
             if (i.hasExtra("trame")) { h.obtainMessage(1281, i.getIntExtra("trame", 0), 3, new byte[]{1, (byte) 0xA5, 0}).sendToTarget(); return; }
             h.obtainMessage(1025, 1, i.getIntExtra("band", 0)).sendToTarget();
             h.obtainMessage(1025, 2, i.getIntExtra("freq", 0)).sendToTarget();

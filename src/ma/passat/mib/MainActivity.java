@@ -143,12 +143,14 @@ public class MainActivity extends Activity {
         host = new AppWidgetHost(this, WIDGETS);
         nav = new NavWindow(this);
         tw = new Tw(this, new Tw.Listener() {
-            @Override public void onCar() { showCar(); followVolume(); }
+            @Override public void onCar() { showCar(); followVolume(); popups.follow(); }
             @Override public void onMedia() { if (tw.source != pickedSource || tw.phone != pickedPhone || tw.goneAt != pickedGone) refreshController(); showMedia(); }
             @Override public void onReverse(boolean on) { MainActivity.this.onReverse(on); }
             @Override public void onIgnition(boolean on) { MainActivity.this.onIgnition(on); }
-            @Override public void onVolume(int level, boolean muted, int max) { MainActivity.this.onVolume(level, muted, max); }
+            @Override public void onVolume(int level, boolean muted, int max) { if (away()) popups.volume(level, muted, max); else MainActivity.this.onVolume(level, muted, max); }
+            @Override public void onCabin(int about) { popups.car(about); }
         });
+        popups = new Popups(this, tw);
         tw.open();
         deleteFile("map.jpg");   // picture of the tile kept by 2.8 to 3.1
         rebuild();
@@ -165,7 +167,7 @@ public class MainActivity extends Activity {
         // Service or boot start, then Home: Android makes a second copy of this screen. Two copies fight over the map: keep the newest.
         if (home != null && home != this) home.finishAndRemoveTask();
         home = this;
-        HomeService.changed = () -> ui.post(this::rebuild);
+        HomeService.changed = () -> ui.post(() -> { popups.close(); rebuild(); popups.refresh(); });
         netCb = new ConnectivityManager.NetworkCallback() {
             @Override public void onAvailable(Network n) { ui.post(() -> { updateIndicators(); nextWeather = 0; refreshWeather(); }); }
             @Override public void onCapabilitiesChanged(Network n, NetworkCapabilities c) { ui.post(MainActivity.this::updateIndicators); }
@@ -207,14 +209,21 @@ public class MainActivity extends Activity {
         showNav(false);
     };
 
+    private Popups popups;         // our windows for the doors, the air conditioning, the parking sensors and the volume in the other apps
+    /** Another app is in front, or our own settings. */
+    boolean away() { return paused && passing == null && !mapPaused(); }   // the app of the start opens under our own windows: nothing moves
+    /** On some units, showing the map in its tile pauses this screen for a moment. */
+    private boolean mapPaused() { return nav.shown && SystemClock.elapsedRealtime() - navLaunchAt < 2000; }
+
     private boolean overOthers;   // allowed to show over the other apps when the screen was built
 
     @Override protected void onResume() {
         super.onResume();
         paused = false;
         resumedAt = SystemClock.elapsedRealtime();
+        popups.moved();
         // While guiding, Maps shrinks itself into a floating picture as soon as something covers it. Moving it before that has settled leaves it small for good (seen at 1.5 s).
-        if (wasStopped && navShrinks()) navHeldUntil = SystemClock.elapsedRealtime() + 3500;
+        if (wasStopped && navShrinks()) { navHeldUntil = SystemClock.elapsedRealtime() + 3500; ui.postDelayed(notShrunk, 600); }
         wasStopped = false;
         ui.removeCallbacks(hideSheets);
         if (barSheet != null) barSheet.show(true);
@@ -279,6 +288,7 @@ public class MainActivity extends Activity {
         navHeldUntil = 0;
         hideSheets();
         Ui.closeDialogs();   // they may be drawn above everything: never leave one over another app
+        if (HomeService.lastApp != null && !SettingsActivity.front && HomeService.lastApp.equals(navPackage())) nav.wasFull = true;   // whoever opened it
         // Home hidden less than 2 s after the nav was sent to its tile: the unit opened it full screen instead.
         // Not when a second copy of this screen, our settings or another app (radio, reversing camera, call) is what covered us: the map is fine.
         if (home == this && !SettingsActivity.front && !otherAppCame() && nav.shown && navLaunchAt > 0 && SystemClock.elapsedRealtime() - navLaunchAt < 2000)
@@ -286,6 +296,16 @@ public class MainActivity extends Activity {
         nav.shown = false;
         navLaunchAt = 0;
         try { host.stopListening(); } catch (Exception ignored) { }
+    }
+
+    /** It was not guiding: the map comes back at once, not after the wait. */
+    private final Runnable notShrunk = this::notShrunk;
+
+    private void notShrunk() {
+        if (paused || !navHeld() || !MediaListener.on || MediaListener.guiding.contains(navPackage()) || HomeService.floating()) return;
+        navHeldUntil = 0;
+        ui.removeCallbacks(showNavRunnable);
+        ui.post(showNavRunnable);
     }
 
     /** Can the nav app turn itself into a floating picture? Not when the driver switched "picture in picture" off for it. */
@@ -309,9 +329,11 @@ public class MainActivity extends Activity {
     @Override protected void onPause() {
         super.onPause();
         paused = true;
+        popups.moved();
         if (passing == null) monitor.run(false);   // still in sight over the app of the start
         // another app is opening (but on some units showing the map itself pauses this screen)
-        if (!(nav.shown && SystemClock.elapsedRealtime() - navLaunchAt < 2000)) ui.postDelayed(hideSheets, 300);
+        if (!mapPaused()) ui.postDelayed(hideSheets, 300);
+        else ui.postDelayed(() -> popups.moved(), 2000);   // it was an app after all
         try { loc.removeUpdates(locListener); } catch (Exception ignored) { }
         savePlace();
         ui.removeCallbacks(mediaTicker);
@@ -322,6 +344,7 @@ public class MainActivity extends Activity {
         unregisterReceiver(tick);
         unregisterReceiver(packages);
         passed();
+        popups.close();
         removeSheets(false);
         try { msm.removeOnActiveSessionsChangedListener(sessionsCb); } catch (Exception ignored) { }
         for (MediaController c : watched) c.unregisterCallback(mediaCb);
@@ -404,7 +427,7 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------------- layout
 
-    private static final int LIP = 17;   // the shadow under the map window, down to the first icon
+    private static final int LIP = Popup.LIP;   // the shadow under the map window, down to the first icon
 
     private Runnable barRoom = () -> { };
 
@@ -438,6 +461,7 @@ public class MainActivity extends Activity {
 
     /** Our bar and pages lie above the camera's picture: they step aside at once and come back with the same state. */
     private void onReverse(boolean on) {
+        popups.reversing();
         if (on) { dropDrawer(); Ui.closeDialogs(); dropOld(); }
         if (footSheet != null) footSheet.cover(on);
         if (volumeSheet != null) { volumeSheet.cover(on); stillSheet.cover(on); if (on) still.stepBack(); else shootSoon(1500); }
@@ -449,6 +473,7 @@ public class MainActivity extends Activity {
     /** Key off: what is not saved is lost, the unit may close every app in its sleep. Key on: the map may be gone, everything is checked. */
     private void onIgnition(boolean on) {
         if (!on) { savePlace(); saveReport(); return; }
+        popups.started();
         HomeService.wake();
         startSoon();
         asked = null;
@@ -466,6 +491,7 @@ public class MainActivity extends Activity {
     void hideSheets() {
         ui.removeCallbacks(hideSheets);
         if (passing != null) return;   // they hide the app of the start
+        bareFoot();
         ui.removeCallbacks(reserve);
         veil(false);
         dropOld();
@@ -488,6 +514,7 @@ public class MainActivity extends Activity {
     /** keep: the bar and the car page stay a moment, else the tiles show up while the screen is rebuilt. */
     private void removeSheets(boolean keep) {
         ui.removeCallbacks(hideSheets);
+        if (passing == null) bareFoot();
         dropOld();
         volumeGone();
         if (volumeSheet != null) { volumeSheet.remove(); stillSheet.remove(); ui.removeCallbacks(shoot); still.clear(); }
@@ -706,6 +733,8 @@ public class MainActivity extends Activity {
         barLook(bar, Gravity.BOTTOM);
         LinearLayout all = row(this), r = row(this);   // r: clock, icons, date; the player lies over it and they swap during the swipe
         all.setPadding(px(28), 0, px(24), 0);
+        all.setClipToPadding(false);   // the shadow of the cover spreads outside its box
+        all.setClipChildren(false);
         clock = text(this, "", 34, INK, true);
         clock.setTypeface(montserrat(700));
         clock.setOnLongClickListener(v -> { openSettings(); return true; });
@@ -744,6 +773,7 @@ public class MainActivity extends Activity {
         bar.addView(glow, new FrameLayout.LayoutParams(px(711), -1));
         miniGlow = glow;
         FrameLayout left = new FrameLayout(this);
+        left.setClipChildren(false);
         left.addView(r, new FrameLayout.LayoutParams(-1, -1));
         left.addView(miniPlayer(), new FrameLayout.LayoutParams(-1, -1));
         all.addView(left, new LinearLayout.LayoutParams(0, -1, 1));
@@ -802,6 +832,16 @@ public class MainActivity extends Activity {
         glow.setBackground(new Duo(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0x00000000, veil(accent, 0x8C), 0x00000000}),
                 new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{deep, veil(deep, 0x66), deep}), true));
         bar.addView(glow, new FrameLayout.LayoutParams(-1, px(2), side));
+    }
+
+    /** Empty bottom bar, ready to be drawn by the windows that lie over the map. */
+    View foot() {
+        FrameLayout f = new FrameLayout(this);
+        barLook(f, Gravity.TOP);
+        int w = getResources().getDisplayMetrics().widthPixels;
+        f.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(px(88), View.MeasureSpec.EXACTLY));
+        f.layout(0, 0, w, px(88));
+        return f;
     }
 
     private View bottomBar() {
@@ -1718,15 +1758,16 @@ public class MainActivity extends Activity {
 
     /** Station logo, cut out with its own shadow; or the radio glyph on a card when the station is not known. */
     private void logoCard(ImageView v, Bitmap logo, float radius, float pad) {
+        Object now = logo == null ? "none" : logo;
+        if (v.getTag() == now) return;   // called every second
+        v.setTag(now);
         v.setBackground(logo != null ? null : box(CARD, radius, 0, 0));
         if (logo != null) {
-            if (v.getTag() == logo) return;   // called every second
-            v.setTag(logo);
             v.clearColorFilter();
             v.setPadding(0, 0, 0, 0);
             v.setImageDrawable(new Duo(new android.graphics.drawable.BitmapDrawable(getResources(), logo),
                     new android.graphics.drawable.BitmapDrawable(getResources(), dayLogo(logo, deep(stationColor(cur.art), .24f))), true));
-        } else { v.setTag(null); v.setImageResource(R.drawable.ms_radio_f); tint(v, 0xFFFF8A1E); v.setPadding(px(pad), px(pad), px(pad), px(pad)); }
+        } else { v.setImageResource(R.drawable.ms_radio_f); tint(v, 0xFFFF8A1E); v.setPadding(px(pad), px(pad), px(pad), px(pad)); }
     }
 
     private static int veil(int c, int alpha) { return c & 0x00FFFFFF | alpha << 24; }
@@ -2299,7 +2340,7 @@ public class MainActivity extends Activity {
 
     /** The tiles page, at rest, with nothing of ours over it. */
     private boolean shootable() {
-        return !paused && still.veil == null && homePage == 0 && !touching && !volumeFrozen && !tw.reversing && !pulling && !Ui.dialogOpen() && (toDay == null || !toDay.isRunning())
+        return !paused && !popups.open() && still.veil == null && homePage == 0 && !touching && !volumeFrozen && !tw.reversing && !pulling && !Ui.dialogOpen() && (toDay == null || !toDay.isRunning())
                 && drawer != null && drawer.getVisibility() != View.VISIBLE && homePages[1].getTranslationX() >= homePager.getWidth();
     }
 
@@ -2326,6 +2367,7 @@ public class MainActivity extends Activity {
 
     boolean veil(boolean on) {
         if (!on && passing != null) return false;   // it hides that app until we are back
+        if (!on) bareFoot();
         ui.removeCallbacks(unveil);
         if (stillSheet == null || on && (carSheet == null || homePage != 0 || paused || passing == null && !topResumed && SystemClock.elapsedRealtime() - resumedAt > 3000 || tw.reversing)) return false;
         if (!on && still.veil == null) return false;
@@ -2340,7 +2382,7 @@ public class MainActivity extends Activity {
     private final Runnable unveil = this::unveil;
 
     private void unveil() {
-        if (stillSheet == null || still.veil == null || passing != null) return;
+        if (shrinking || stillSheet == null || still.veil == null || passing != null) return;
         if (volumeFrozen) veil(false);
         else still.animate().alpha(0).setDuration(140).withEndAction(() -> veil(false)).start();
     }
@@ -2446,6 +2488,21 @@ public class MainActivity extends Activity {
         if (stillOld) { still.clear(); stillOld = false; }
         shootSoon(150);
         if (!paused) volumeSheet.standBy();
+    }
+
+    /** Same thing for the volume over another app. */
+    void sound(Popup v) {
+        if (cur == null) { v.colour = col(ACCENT); return; }
+        Object[] src = source(cur.pkg);
+        Bitmap b = radio() ? trimmed(cur.small) : cur.art;
+        v.sound = radio() && cur.title != null ? cur.title : (String) src[0];
+        v.colour = radio() ? stationColor(cur.art) : musicColor();
+        if (b != null) v.logo = new android.graphics.drawable.BitmapDrawable(getResources(), radio() && Ui.day ? dayLogo(b, deep(v.colour, .24f)) : b);
+        else {
+            boolean phone = isPhone(cur.pkg);
+            v.logo = phone ? new Ui.PhoneLogo(this, false, false) : getDrawable((Integer) src[2]).mutate();
+            v.logoTint = phone ? Ui.PHONE : Ui.INK;
+        }
     }
 
     /** Logo, name and colour of what is playing, as in the player of the top bar. */
@@ -3427,7 +3484,7 @@ public class MainActivity extends Activity {
 
     /** Shown by the settings screen; kept in preferences because it lives in another activity. */
     private void saveReport() {
-        prefs.edit().putString("report", tw.report() + players() + "\n\nMONITEUR\n" + tw.carReport() + "\n\nNAVIGATION\n" + nav.report() + "\nFenêtres libres : " + freeformSupported() + "  pages au-dessus de la carte : " + (carSheet != null)
+        prefs.edit().putString("report", tw.report() + players() + "\n\nMONITEUR\n" + tw.carReport() + "\n" + popups.report() + "\n\nNAVIGATION\n" + nav.report() + "\nFenêtres libres : " + freeformSupported() + "  pages au-dessus de la carte : " + (carSheet != null)
                 + "\n\nJour / nuit : launcher " + (day ? "jour" : "nuit") + ", Android " + (androidNight() ? "nuit" : "jour") + ", GPS " + (prefs.getBoolean("gps_night", true) ? "suit" : "libre") + ", thèmes d'origine " + (Tw.themed(this) ? "actifs" : "non") + "\nMétéo : " + weatherState
                 + "\n\nÉcran : Android " + android.os.Build.VERSION.RELEASE + " (niveau " + android.os.Build.VERSION.SDK_INT + ")  " + android.os.Build.DISPLAY).apply();
     }
@@ -3498,22 +3555,53 @@ public class MainActivity extends Activity {
         }
     };
 
+    /** A copy of the bottom bar over whatever lies on the real one. */
+    private void coverFoot() {
+        if (footSheet != null || foot.getWidth() == 0) return;
+        View bar = foot;
+        View copy = new View(this) {
+            @Override protected void onDraw(Canvas c) { bar.draw(c); postInvalidateOnAnimation(); }   // a few seconds: presses, colours and temperature show on it too
+            @Override public boolean onTouchEvent(MotionEvent e) { return bar.dispatchTouchEvent(e); }
+        };
+        int[] p = new int[2];
+        bar.getLocationOnScreen(p);
+        footSheet = new Sheet(this, copy, !Settings.canDrawOverlays(this));
+        footSheet.place(new android.graphics.Rect(p[0], p[1], p[0] + bar.getWidth(), p[1] + bar.getHeight()));
+        footSheet.show(true);
+        footSheet.cover(tw.reversing);
+    }
+
+    private boolean shrinking;     // the map leaves the whole screen for its tile
+
+    /** Android gives the map its place at once but draws it too large for a while, over the bar too: our windows hide that. */
+    void mapShrinks() {
+        if (carSheet == null) return;
+        coverFoot();
+        shrinking = true;
+        ui.removeCallbacks(shrunk);
+        ui.postDelayed(shrunk, 1500);   // filmed: up to 1.4 s
+    }
+
+    private final Runnable shrunk = this::shrunk;
+
+    private void shrunk() {
+        if (!shrinking) return;
+        shrinking = false;
+        if (still != null && still.veil != null) unveil(); else if (passing == null) bareFoot();
+    }
+
+    private void bareFoot() {
+        shrinking = false;
+        ui.removeCallbacks(shrunk);
+        if (footSheet != null) footSheet.remove();
+        footSheet = null;
+    }
+
     /** Opens the app full screen under our own windows, which stay, then comes back in front of it. */
     private void pass(Apps.AppInfo a) {
         appBefore = HomeService.lastApp;
         startTries = 0;
-        if (carSheet != null && foot.getWidth() > 0) {
-            View bar = foot;
-            View copy = new View(this) {
-                @Override protected void onDraw(Canvas c) { bar.draw(c); postInvalidateOnAnimation(); }   // a few seconds: presses, colours and temperature show on it too
-                @Override public boolean onTouchEvent(MotionEvent e) { return bar.dispatchTouchEvent(e); }
-            };
-            int[] p = new int[2];
-            bar.getLocationOnScreen(p);
-            footSheet = new Sheet(this, copy, !Settings.canDrawOverlays(this));
-            footSheet.place(new android.graphics.Rect(p[0], p[1], p[0] + bar.getWidth(), p[1] + bar.getHeight()));
-            footSheet.show(true);
-        }
+        if (carSheet != null) coverFoot();
         passing = a.cn.getPackageName();
         veil(true);   // tiles page
         ui.postDelayed(() -> {   // our windows are drawn first
@@ -3553,11 +3641,10 @@ public class MainActivity extends Activity {
         passing = null;
         ui.removeCallbacks(unveil);
         ui.postDelayed(unveil, 100);
-        if (footSheet != null) footSheet.remove();
-        footSheet = null;
+        bareFoot();
         if (paused) monitor.run(false);
         // something else is in front (settings, a call…): our windows leave it. Not when only the map paused us.
-        if (paused && !(nav.shown && SystemClock.elapsedRealtime() - navLaunchAt < 2000)) hideSheets();
+        if (away()) { hideSheets(); popups.moved(); }
     }
 
     // ---------------------------------------------------------------- navigation window (PIP)
@@ -3589,6 +3676,7 @@ public class MainActivity extends Activity {
         nav.left();
         veil(false);
         navHeldUntil = SystemClock.elapsedRealtime() + 4000;
+        ui.removeCallbacks(notShrunk);
         ui.removeCallbacks(replaceNav);
         ui.removeCallbacks(showNavRunnable);
         ui.postDelayed(showNavRunnable, 4100);

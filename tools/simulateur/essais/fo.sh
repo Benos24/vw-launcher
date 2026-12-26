@@ -1,0 +1,2 @@
+. /data/local/tmp/lib.sh; sleep 2; logcat -c; page 1; for k in TAB TAB DPAD_RIGHT DPAD_DOWN TAB; do input keyevent $k; done; sleep .6; s fo1; home; for k in TAB DPAD_DOWN DPAD_RIGHT; do input keyevent $k; done; sleep .6; s fo2
+t 640 676; sleep 1; input swipe 370 230 370 230 900; sleep 1; s fo3; t 1100 600; sleep .8; input keyevent HOME; sleep 1.5; set1; t 128 125; sleep .4; t 1190 51; sleep .6; t 1048 356; sleep 1.2; input text " ok"; sleep .5; s fo4; input keyevent BACK; sleep .6; input keyevent BACK; sleep .6; input keyevent HOME; sleep 1; fin

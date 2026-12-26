@@ -28,7 +28,7 @@ import java.util.concurrent.Executors;
  *    asked for current values (code, 255), and once told to give the sound back to the radio (keepPlaying).
  */
 final class Tw implements ServiceConnection {
-    interface Listener { void onCar(); void onMedia(); void onReverse(boolean on); void onIgnition(boolean on); void onVolume(int level, boolean muted, int max); }
+    interface Listener { void onCar(); void onMedia(); void onReverse(boolean on); void onIgnition(boolean on); void onVolume(int level, boolean muted, int max); void onCabin(int about); }
 
     /** What is playing, whatever the source. */
     static final class Now {
@@ -59,7 +59,7 @@ final class Tw implements ServiceConnection {
             VOL_MUTE = 42, GET_VOLUME = 46, GET_REVERSE = 52, MEDIA_NEXT = 55, MEDIA_PREV = 56, EXTENDED = 67;
     // TWUtil messages
     private static final int U_MUTE = 515, U_LIGHTS = 516, U_SOURCE = 769, U_RADIO = 1025, U_RDS = 1028;
-    private static final int U_BOX = 1281, BOX_CAR = 65;   // the car's box. Only askState may write to it, any other order sets the car
+    private static final int U_BOX = 1281, BOX_CAR = 65;   // the car's box. Only askState and sensorSound may write to it, any other order sets the car
 
     private final Context c;
     private final Listener l;
@@ -75,6 +75,7 @@ final class Tw implements ServiceConnection {
     int volume = -1, lights = -1, source = -1;   // -1: not reported yet
     boolean muted;
     final Drive drive = new Drive();     // what the monitor page shows
+    final Cabin cabin = new Cabin();     // doors, air conditioning, parking sensors
     private long driveSavedAt;
     private float outside = Float.NaN;   // °C outside, measured by the car
     private long outsideAt;
@@ -165,6 +166,7 @@ final class Tw implements ServiceConnection {
 
     void open() {
         drive.load(Apps.prefs(c).getString("drive", null), System.currentTimeMillis());
+        try { cabin.swap = android.provider.Settings.System.getInt(c.getContentResolver(), "SYSTEM_DOOR", 0); } catch (Exception ignored) { }
         link.run();
         IntentFilter f = new IntentFilter("com.tw.music.info");
         f.addAction("com.tw.launcher.music_progress_duration");
@@ -243,6 +245,7 @@ final class Tw implements ServiceConnection {
         call(UNREGISTER, p -> p.writeStrongBinder(callback));
         io.shutdown();
         if (bound) c.unbindService(this);
+        xt = null;   // an order still waiting somewhere must find nobody, not a closed queue
     }
 
     // ---------------------------------------------------------------- command service
@@ -430,6 +433,7 @@ final class Tw implements ServiceConnection {
             case ACC_OFF: outside = Float.NaN; drive.stop(); keepDrive(); l.onCar(); l.onIgnition(false); break;
             case ACC_ON:   // the unit closes apps while it sleeps: ask everything again
                 drive.start();
+                cabin.forget();
                 tries = 0;
                 if (xt == null) lost(null); else { call(GET_VOLUME); call(GET_REVERSE); }
                 for (int q : new int[]{U_MUTE, U_LIGHTS, U_SOURCE, U_RADIO, U_RDS}) ask(q);
@@ -545,6 +549,11 @@ final class Tw implements ServiceConnection {
         if (util != null) try { util.getClass().getMethod("write", int.class, int.class, int.class, Object.class).invoke(util, U_BOX, 144, 2, new byte[]{BOX_CAR, (byte) kind}); } catch (Throwable ignored) { }
     }
 
+    /** The key of the unit's own window for the parking sensors: same order, only when it is pressed (asked by the owner). The box answers with the new state. */
+    void sensorSound(boolean on) {
+        if (util != null) try { util.getClass().getMethod("write", int.class, int.class, int.class, Object.class).invoke(util, U_BOX, 198, 2, new byte[]{0, (byte) (on ? 1 : 0)}); } catch (Throwable ignored) { }
+    }
+
     private void write(int code, int a, int b) {
         if (util != null) try { util.getClass().getMethod("write", int.class, int.class, int.class).invoke(util, code, a, b); } catch (Throwable ignored) { }
     }
@@ -557,6 +566,7 @@ final class Tw implements ServiceConnection {
     }
 
     void onUtil(int what, int a1, int a2, Object o) {
+        if (what == U_BOX && o instanceof byte[]) { int about = cabin.frame(a1, (byte[]) o); if (about != Cabin.NOTHING) l.onCabin(about); }
         if (what == U_MUTE) { muted = a1 < 0; level = a1 & Integer.MAX_VALUE; if ((a2 & Integer.MAX_VALUE) != 0) levels = a2 & Integer.MAX_VALUE; volumePanel(a1, a2); l.onCar(); l.onMedia(); }   // top bit = mute
         else if (what == U_LIGHTS) { lights = a1 == 1 ? 1 : 0; l.onCar(); }
         else if (what == U_SOURCE) setSource(a1 & 255);

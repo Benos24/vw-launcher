@@ -1,0 +1,3 @@
+. /data/local/tmp/lib.sh; logcat -c; input keyevent HOME; sleep 1; set1; t 128 580; sleep 1; t 520 506; sleep 1.5; s se1; t 1180 48; sleep .8; t 1010 506; sleep 1.5; s se2; t 1200 48; sleep .7; t 1200 60; sleep .5
+input keyevent HOME; sleep 1; set1; t 128 580; sleep 1; screenrecord --bit-rate 16000000 --time-limit 4 kn.mp4 & sleep 1.2; t 520 276; sleep .6; t 520 276; sleep .6; t 520 621; sleep .6; t 30 700; wait; t 1010 621; sleep .8; s se3; t 640 5; sleep .5; t 1030 621; sleep .6; s se4
+input keyevent HOME; sleep 1; grep -oE '"(update_auto|update_install|start_delay|slot_start|day)"[^/]*' $X; fin

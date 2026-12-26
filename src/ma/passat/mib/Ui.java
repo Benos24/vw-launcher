@@ -621,7 +621,7 @@ final class Ui {
             tp.topMargin = px(10);
             cell.addView(t, tp);
             press(cell, 16);
-            cell.setOnClickListener(v -> { d.quit(); cb.on(a); });
+            cell.setOnClickListener(v -> { if (d.leaving) return; d.quit(); cb.on(a); });
         }
         d.corner(R.drawable.ms_close, "Aucune", () -> cb.on(null)).corner(0, "Annuler", null).body(g, 1000).show();
     }

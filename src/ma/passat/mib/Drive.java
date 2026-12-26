@@ -370,8 +370,8 @@ final class Drive {
 
     // ---------------------------------------------------------------- key, memory, diagnostic
 
-    /** Key turned: a new trip. */
-    void start() { score = 100; maxHp = maxNm = maxRpm = 0; tripMetres = tripTime = 0; }
+    /** Key turned: a new trip. What the car said before the unit slept may have changed since: to be asked again. */
+    void start() { stateAt = alertAt = -SILENT - 1; score = 100; maxHp = maxNm = maxRpm = 0; tripMetres = tripTime = 0; }
 
     void stop() { engineAt = stateAt = alertAt = -SILENT - 1; gear = 0; heights.clear(); slope = 0; heightAt = 0; next = -1; }
 

@@ -1,0 +1,2 @@
+. /data/local/tmp/lib.sh; logcat -c; f() { b --ei boite $1 --es octets "$2"; }; v() { dumpsys meminfo $P 2>/dev/null | grep -E "TOTAL PSS|ViewRootImpl" | tr -s ' ' | tr '\n' ' '; echo; }
+home; sleep 2; v; for i in 1 2 3 4 5 6 7 8 9 10; do f 33 "45 74 05 0a 02"; f 65 "01 21"; sleep .5; f 34 "03 02 00 05"; sleep .4; t 640 300; f 65 "01 20"; sleep .3; done; sleep 9; v; dumpsys gfxinfo $P reset >/dev/null; sleep 4; dumpsys gfxinfo $P | grep -m1 "Total frames"; fin

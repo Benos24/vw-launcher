@@ -127,7 +127,7 @@ final class VolumeBar extends View {
         horn.lineTo(x - 10 * u, cy + 7 * u); horn.lineTo(x - 10 * u, cy - 7 * u); horn.close();
         c.drawPath(horn, pen);
         stroke(4);
-        for (int r = 9; r <= 17; r += 8) c.drawArc(x + (11 - r) * u, cy - r * u, x + (11 + r) * u, cy + r * u, -42, 84, false, pen);
+        if (level > 0 || muted) for (int r = 9; r <= 17; r += 8) c.drawArc(x + (11 - r) * u, cy - r * u, x + (11 + r) * u, cy + r * u, -42, 84, false, pen);
         if (muted) { stroke(5); c.drawLine(x - 12 * u, cy - 16 * u, x + 26 * u, cy + 16 * u, pen); }
         pen.setStyle(Paint.Style.FILL);
     }

@@ -431,8 +431,8 @@ public class SettingsActivity extends Activity {
     // ---------------------------------------------------------------- pages
 
     private void display() {
-        head(PAGES[0], tabs(look, i -> look = i, "Thème", "Tuiles", "Lecteur", "Moniteur", "Détails"));
-        if (look == 0) theme(); else if (look == 1) tiles(); else if (look == 2) player(); else if (look == 3) monitor(); else details();
+        head(PAGES[0], tabs(look, i -> look = i, "Thème", "Tuiles", "Lecteur", "Moniteur", "Fenêtres", "Détails"));
+        if (look == 0) theme(); else if (look == 1) tiles(); else if (look == 2) player(); else if (look == 3) monitor(); else if (look == 4) windows(); else details();
     }
 
     /** The look the launcher was designed with. The day / night choice is left as it is. */
@@ -560,6 +560,71 @@ public class SettingsActivity extends Activity {
         m.shownTab = near ? Monitor.STATE : Monitor.DRIVING;
         m.setBackgroundColor(light ? 0xFFC6D6E0 : ground());
         return m;
+    }
+
+    /** Our windows instead of the unit's: air conditioning, parking sensors, doors, volume over the other apps. */
+    private void windows() {
+        String[] titles = {"Climatisation", "Radar", "Portes", "Volume (applis)"};
+        String[][] names = {{"Planche", "Bandeau"}, {"Plein milieu", "Fenêtre"}, {"Plein milieu", "Fenêtre"}, {"Cadran"}};
+        LinearLayout r = row(this);
+        r.setGravity(Gravity.TOP);
+        for (int w = 0; w < 4; w++) {
+            final String key = Popups.key(w);
+            int now = Popups.style(this, w);
+            LinearLayout l = col(this);
+            sub(l, titles[w], 0);
+            for (int i = 0; i < names[w].length; i++) {
+                final int n = i;
+                l.addView(pick(window(w, i), -2, names[w][i], 0, now == i, () -> set(prefs.edit().putInt(key, n))), at(-1, -2, 0, i == 0 ? 10 : 12));
+            }
+            LinearLayout stock = button(now == Popup.OFF ? R.drawable.ms_check : 0, "D'origine", now == Popup.OFF);
+            stock.setPadding(0, 0, 0, 0);
+            stock.setOnClickListener(v -> set(prefs.edit().putInt(key, Popup.OFF)));
+            l.addView(stock, at(-1, 54, 0, 12));
+            r.addView(l, share(-2, w == 0 ? 0 : 14));
+        }
+        page.addView(r, at(-1, -2, 0, 14));
+        page.addView(line(R.drawable.ms_car_gear_f, "Fenêtres d'origine du TS10", unitAdvice(), more(), this::unitCar), at(-1, 84, 0, 14));
+    }
+
+    /** What is left to do in the unit's settings for the choices above, with the names it writes on its own screen. */
+    private String unitAdvice() {
+        String[][] names = {{"tw_air_popup_window", "Air conditioning display"}, {"reverse_front_radar", "Front radar display"}, {"disable_door", "Door display"}};
+        String cut = "", back = "";
+        for (int w = 0; w < 3; w++) {
+            boolean ours = Popups.style(this, w) != Popup.OFF, off = Popups.unitOff(this, w);
+            if (ours == off) continue;
+            String n = names[w][1];
+            try {
+                android.content.res.Resources r = getPackageManager().getResourcesForApplication(UNIT_SETTINGS);
+                n = r.getString(r.getIdentifier(names[w][0], "string", UNIT_SETTINGS));
+            } catch (Exception ignored) { }
+            if (ours) cut += (cut.isEmpty() ? "" : ", ") + n; else back += (back.isEmpty() ? "" : ", ") + n;
+        }
+        return !back.isEmpty() ? "À rallumer : " + back : !cut.isEmpty() ? "À couper : " + cut : "Bien réglées, rien à changer";
+    }
+
+    /** Line « Original » of the unit's settings, no code asked: its own windows are switched off there. */
+    private void unitCar() {
+        open(new Intent("com.tw.xtsetting").setClassName(UNIT_SETTINGS, UNIT_SETTINGS + ".ui.MainActivity").putExtra("carsetting.fragment", "originalCarFragment"));
+    }
+
+    private Popup window(int what, int style) {
+        Cabin s = new Cabin();
+        s.left = 19; s.right = 23.5f; s.fan = 4; s.chest = s.feet = s.ac = s.rear = true; s.seatRight = 2;
+        s.open[0] = s.ajar = true;
+        s.behind[2] = 4; s.behind[3] = 7;
+        Popup p = new Popup(this, what, style, s);
+        p.sample = true;
+        p.byDay = light;
+        int a = prefs.getInt("accent", CYAN);
+        p.accent = light ? deep(a) : a;
+        p.level = 14;
+        p.sound = "Musique";
+        p.logo = getDrawable(R.drawable.ms_music_note_f).mutate();
+        p.logoTint = Ui.INK;
+        p.setBackgroundColor(light ? 0xFFC6D6E0 : ground());
+        return p;
     }
 
     private void details() {

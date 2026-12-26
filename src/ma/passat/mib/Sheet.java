@@ -57,7 +57,9 @@ final class Sheet {
     private void park(boolean on) {
         if (parked == on) return;
         parked = on;
-        if (added) apply();
+        if (!added) return;
+        apply();
+        if (!on) view.postDelayed(view::invalidate, 40);   // Android lights the shadows from where the window was: drawn once more in its place, else they stay beside the covers
     }
 
     private void visible(boolean on) { this.on = on; view.setVisibility(on && !covered ? View.VISIBLE : View.GONE); }
