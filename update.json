@@ -1,5 +1,5 @@
 {
-  "version": "5.0",
-  "apk": "releases/VW-Launcher-5.0.apk",
-  "notes": "• Nouvelle page Performance (bouton dans la barre du bas) : Moteur et Off-road, glissez une jauge vers le haut ou le bas pour la changer\n• Deux styles de jauges : Réglages → Affichage → Moniteur\n• Changement de page dans la barre du haut, passe toujours par la page voiture\n• Audit complet, plusieurs défauts corrigés"
+  "version": "5.1",
+  "apk": "releases/VW-Launcher-5.1.apk",
+  "notes": "• Climatisation, radar et portes : le launcher écoute maintenant les mêmes messages que l'écran d'origine\n• Sortie de CarPlay ou d'une autre appli : le bas de l'appli ne reste plus affiché\n• Diagnostic : montre les messages reçus de la voiture"
 }

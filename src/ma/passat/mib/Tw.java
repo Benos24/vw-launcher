@@ -166,7 +166,7 @@ final class Tw implements ServiceConnection {
 
     void open() {
         drive.load(Apps.prefs(c).getString("drive", null), System.currentTimeMillis());
-        try { cabin.swap = android.provider.Settings.System.getInt(c.getContentResolver(), "SYSTEM_DOOR", 0); } catch (Exception ignored) { }
+        try { cabin.swap = android.provider.Settings.System.getInt(c.getContentResolver(), "SYSTEM_DOOR", 0); cabin.seats = android.provider.Settings.System.getInt(c.getContentResolver(), "LEFT_RIGHT_SEAT", 0) != 0; } catch (Exception ignored) { }
         link.run();
         IntentFilter f = new IntentFilter("com.tw.music.info");
         f.addAction("com.tw.launcher.music_progress_duration");
@@ -488,8 +488,8 @@ final class Tw implements ServiceConnection {
             Class<?> k = Class.forName("android.tw.john.TWUtil");
             p.edit().putInt("tw_crashes", p.getInt("tw_crashes", 0) + 1).commit();
             Object u = k.getConstructor(int.class).newInstance(1);
-            int r = (Integer) k.getMethod("open", short[].class).invoke(u, (Object) (utilTries < 3 ? new short[]{U_MUTE, U_LIGHTS, U_SOURCE, U_RADIO, U_RDS, U_BOX}
-                    : new short[]{U_MUTE, U_LIGHTS, U_SOURCE, U_RADIO, U_RDS}));   // refused three times: the radio matters more than the car's box
+            int r = (Integer) k.getMethod("open", short[].class).invoke(u, (Object) (utilTries < 2 ? new short[]{U_MUTE, U_LIGHTS, U_SOURCE, U_RADIO, U_RDS, U_BOX, Cabin.U_DOORS, Cabin.U_SENSORS, Cabin.U_AIR, (short) Cabin.U_SENSORS_OLD}
+                    : utilTries < 4 ? new short[]{U_MUTE, U_LIGHTS, U_SOURCE, U_RADIO, U_RDS, U_BOX} : new short[]{U_MUTE, U_LIGHTS, U_SOURCE, U_RADIO, U_RDS}));   // refused every time: the radio matters more than the car's box
             if (r == 0) {
                 k.getMethod("start").invoke(u);
                 k.getMethod("addHandler", String.class, Handler.class).invoke(u, "radio", utilHandler);
@@ -567,6 +567,7 @@ final class Tw implements ServiceConnection {
 
     void onUtil(int what, int a1, int a2, Object o) {
         if (what == U_BOX && o instanceof byte[]) { int about = cabin.frame(a1, (byte[]) o); if (about != Cabin.NOTHING) l.onCabin(about); }
+        if ((what == Cabin.U_DOORS || what == Cabin.U_SENSORS || what == Cabin.U_AIR || (what & 0xFFFF) == Cabin.U_SENSORS_OLD) && o instanceof byte[]) { int about = cabin.unit(what & 0xFFFF, (byte[]) o); if (about != Cabin.NOTHING) l.onCabin(about); }
         if (what == U_MUTE) { muted = a1 < 0; level = a1 & Integer.MAX_VALUE; if ((a2 & Integer.MAX_VALUE) != 0) levels = a2 & Integer.MAX_VALUE; volumePanel(a1, a2); l.onCar(); l.onMedia(); }   // top bit = mute
         else if (what == U_LIGHTS) { lights = a1 == 1 ? 1 : 0; l.onCar(); }
         else if (what == U_SOURCE) setSource(a1 & 255);

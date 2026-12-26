@@ -41,6 +41,25 @@ public class CabinCheck {
         ok("vide", c.frame(34, b()) + c.frame(34, null), 0);
         Cabin w = new Cabin(); ok("diagnostic vide", w.heard(), "Trames : aucune\nClim reçue : rien");
         w.frame(64, b(168)); w.frame(33, b(0x45, 0x74, 5, 10, 2)); w.frame(65, b(2)); w.frame(65, b(2)); ok("diagnostic", w.heard(), "Trames : 33×1 64×1 65×2, eau 90 °C\nClim reçue : 45 74 05 0A 02");
+        Cabin u = new Cabin();   // messages à part, comme les fenêtres d'origine les lisent
+        ok("1285 av. g.", u.unit(1285, b(0x40)) + " " + u.sentence(), "1 Porte avant gauche ouverte");
+        ok("1285 av. d.", u.unit(1285, b(0x80)) + " " + u.sentence(), "1 Porte avant droite ouverte");
+        ok("1285 ar. g.", u.unit(1285, b(0x10)) + " " + u.sentence(), "1 Porte arrière gauche ouverte");
+        ok("1285 ar. d.", u.unit(1285, b(0x20)) + " " + u.sentence(), "1 Porte arrière droite ouverte");
+        ok("1285 coffre", u.unit(1285, b(0x08)) + " " + u.sentence(), "1 Coffre ouvert");
+        ok("trame 65 qui se tait sur les portes : ne referme rien", u.frame(65, b(1, 32)) + " " + u.ajar, "0 true");
+        ok("1285 fermé", u.unit(1285, b(0)) + " " + u.ajar, "1 false");
+        ok("1289 premier : pas de fenêtre", u.unit(1289, b(0x44, 0x73, 15, 15, 0, 0)), 0);
+        ok("1289 changé", u.unit(1289, b(0x44, 0x74, 15, 16, 0x28, 0x21)) + " " + u.left + " " + u.right + " " + u.fan + " " + u.ac + u.sync + u.auto + u.recycle + u.max + u.front + " " + u.screen + u.chest + u.feet + " " + u.seatLeft + u.seatRight, "2 21.0 21.5 4 truetruefalsetruetruefalse falsetruetrue 21");
+        ok("1289 LO, HI", u.unit(1289, b(0, 0x11, 0, 47, 0xC0, 0)) + " " + u.left + " " + u.right + " " + u.front + u.rear, "2 -1.0 99.0 truetrue");
+        ok("1289 Fahrenheit", u.unit(1289, b(0, 0x11, 10, 12, 1, 0)) + " " + u.left, "2 21.0");
+        ok("1289 sans l'ordre d'afficher", u.unit(1289, b(0, 1, 10, 12, 1, 0)), 0);
+        ok("1287 rien au départ", u.unit(1287, b(255, 255, 255, 255, 100, 255, 255, 255, 255, 100)), 0);
+        ok("1287 obstacle", u.unit(1287, b(255, 0, 50, 99, 100, 255, 255, 255, 255, 100)) + " " + java.util.Arrays.toString(u.behind) + u.nearest(), "3 [0, 1, 6, 10]1");
+        ok("1287 devant", u.unit(1287, b(0, 0, 0, 0, 0, 100, 20, 255, 255, 100)) + " " + java.util.Arrays.toString(u.behind) + java.util.Arrays.toString(u.ahead), "3 [0, 0, 0, 0][0, 3, 0, 0]");
+        ok("1287 plus rien : dit une fois", u.unit(1287, b(0, 0, 0, 0, 0, 0, 0, 0, 0, 0)) + " " + u.unit(1287, b(0, 0, 0, 0, 0, 0, 0, 0, 0, 0)) + u.nearest(), "3 00");
+        ok("34055 ignoré après 1287", u.unit(0x8507, b(0, 0, 0, 0, 9, 0, 0, 0, 0, 9)) + u.nearest(), 0);
+        ok("messages courts", u.unit(1287, b(1)) + u.unit(1289, b(1)) + u.unit(1285, b()), 0);
         System.out.println(bad == 0 ? "Cabin : tout est bon" : bad + " erreur(s)");
         System.exit(bad == 0 ? 0 : 1);
     }

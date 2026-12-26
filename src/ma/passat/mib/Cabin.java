@@ -1,11 +1,13 @@
 package ma.passat.mib;
 
 /**
- * Doors, air conditioning and parking sensors, as the car's box says them (TWUtil message 1281). Same reading as the unit's own windows,
+ * Doors, air conditioning and parking sensors, as the unit says them. Two ways, depending on the car's box: raw frames (TWUtil message 1281),
+ * or one message of its own for each (1285, 1287, 1289), the same for every car. Same reading as the unit's own windows,
  * found in com.tw.service (doors, air) and com.tw.reverse (sensors). No Android here: tried by tools/CabinCheck.java.
  */
 final class Cabin {
     static final int CAR = 65, AIR = 33, REAR = 34, FRONT = 35, BEEP = 37, WATER = 64;   // first number of the message
+    static final int U_DOORS = 1285, U_SENSORS = 1287, U_AIR = 1289, U_SENSORS_OLD = 0x8507;   // messages of their own; the last one is ignored once 1287 has come
     static final int NOTHING = 0, DOORS = 1, CLIMATE = 2, SENSORS = 3, SOUND = 4;
 
     // ---------------------------------------------------------------- doors
@@ -22,6 +24,10 @@ final class Cabin {
     private boolean doors(int b) {
         boolean[] d = new boolean[5];
         for (int i = 0; i < 5; i++) d[i] = (b >> i & 1) == 1;
+        return doors(d);
+    }
+
+    private boolean doors(boolean[] d) {
         int[][] pairs = {{0, 1}, {2, 3}, {0, 2}, {1, 3}};
         for (int i = 0; i < 4; i++) if ((swap >> i & 1) == 1) { boolean k = d[pairs[i][0]]; d[pairs[i][0]] = d[pairs[i][1]]; d[pairs[i][1]] = k; }
         if (java.util.Arrays.equals(d, open)) return false;
@@ -83,6 +89,37 @@ final class Cabin {
         return news;
     }
 
+    /** Message 1289 (com.tw.service, j.a): other bits and another scale than the raw frame. */
+    private boolean unitAir(byte[] b) {
+        boolean news = air != null && !java.util.Arrays.equals(air, b);
+        air = b.clone();
+        if (b.length < 5 || (b[1] & 0x10) == 0) return false;
+        int a = b[0], d = b[1], e = b[4], s = b.length > 5 ? b[5] : 0;
+        ac = (a & 0x40) != 0;
+        recycle = (a & 0x20) != 0 || (e & 0x20) != 0;
+        auto = (a & 0x18) != 0;
+        sync = (a & 0x04) != 0;
+        front = (e & 0x80) != 0;                 // the unit reads it twice, this one last
+        rear = (e & 0x40) != 0;
+        screen = (d & 0x80) != 0;
+        chest = (d & 0x40) != 0;
+        feet = (d & 0x20) != 0;
+        fan = Math.min(7, d & 15);
+        boolean f = (e & 1) != 0;                // the box counts in Fahrenheit
+        left = unitDegrees(b[seats ? 3 : 2] & 255, f, left);
+        right = unitDegrees(b[seats ? 2 : 3] & 255, f, right);
+        max = (e & 0x08) != 0;
+        seatLeft = Math.min(3, s >> 4 & 7);
+        seatRight = Math.min(3, s & 7);
+        return news;
+    }
+
+    boolean seats;                 // LEFT_RIGHT_SEAT, a setting of the unit: the two temperatures change places
+
+    private static float unitDegrees(int v, boolean f, float was) {
+        return v == 0 ? LO : v == 47 ? HI : v > 47 ? was : f ? Math.round((v + 28) / 1.8f * 2) / 2f : 14 + (v - 1) / 2f;
+    }
+
     /** was: kept when the code means nothing. */
     private static float degrees(int v, float was) {
         return v == 0 ? LO : v == 31 ? HI : v < 31 ? 18 + (v - 1) / 2f : v < 36 ? 16 + (v - 32) / 2f : was;
@@ -95,6 +132,20 @@ final class Cabin {
     int beep = -1;                 // sound of the sensors: 1 on, 0 off, -1 not said
 
     private static void sensors(byte[] b, int[] to) { for (int i = 0; i < 4 && i < b.length; i++) { int v = b[i] & 255; to[i] = v > 10 ? 0 : v; } }
+
+    /** Message 1287: behind on 0 to 3 with their limit on 4, ahead on 5 to 8 with theirs on 9. */
+    private boolean unitSensors(byte[] b) {
+        if (b.length < 10) return false;
+        boolean was = any(behind) || any(ahead);
+        unitSensors(b, 0, behind);
+        unitSensors(b, 5, ahead);
+        return was || any(behind) || any(ahead);
+    }
+
+    private static void unitSensors(byte[] b, int from, int[] to) {
+        int far = b[from + 4] & 255;
+        for (int i = 0; i < 4; i++) { int v = b[from + i] & 255; to[i] = v < far ? Math.min(10, v * 11 / far + 1) : 0; }
+    }
 
     /** Nearest one, 0 = nothing around. */
     int nearest() {
@@ -112,29 +163,49 @@ final class Cabin {
     private final java.util.TreeMap<Integer, Integer> heard = new java.util.TreeMap<>();   // messages of each kind, for the diagnostic
     private float water = Float.NaN;                                                      // engine, in °C: message 64, as com.tw.service.xt reads it. Never asked for
 
-    /** Two short lines: what this car's box really sends, and the last message of the air conditioning as it came. */
+    private final java.util.TreeMap<Integer, byte[]> last = new java.util.TreeMap<>();     // the last one of each kind we know nothing of, and of the unit's own messages
+    private static String hex(byte[] b) { StringBuilder h = new StringBuilder(); for (int i = 0; i < b.length && i < 19; i++) h.append(String.format(" %02X", b[i])); return h.toString(); }
+
+    /** Three short lines: what this car really sends, the last message of the air conditioning, then those of the other kinds as they came. */
     String heard() {
         StringBuilder t = new StringBuilder("Trames :"), h = new StringBuilder("Clim reçue :");
         int n = 0;
-        for (java.util.Map.Entry<Integer, Integer> e : heard.entrySet()) if (n++ < 10) t.append(' ').append(e.getKey()).append('×').append(e.getValue());
+        for (java.util.Map.Entry<Integer, Integer> e : heard.entrySet()) if (n++ < 12) t.append(' ').append(e.getKey()).append('×').append(e.getValue());
         if (n == 0) t.append(" aucune");
         if (!Float.isNaN(water)) t.append(", eau ").append(Math.round(water)).append(" °C");
         if (air == null) h.append(" rien"); else for (byte v : air) h.append(String.format(" %02X", v));
+        n = 0;
+        for (java.util.Map.Entry<Integer, byte[]> e : last.entrySet()) if (n++ < 6) h.append(n == 1 ? "\n" : " | ").append(e.getKey()).append(" :").append(hex(e.getValue()));
         return t + "\n" + h;
     }
 
-    /** What this message is about, NOTHING when nobody has to know. */
+    /** A message of its own (1285, 1287, 1289). */
+    int unit(int what, byte[] b) {
+        if (b == null || b.length == 0) return NOTHING;
+        if (what == U_SENSORS_OLD && heard.containsKey(U_SENSORS)) return NOTHING;
+        heard.merge(what, 1, Integer::sum);
+        if (what != U_AIR) last.put(what, b.clone());
+        switch (what) {
+            case U_DOORS: { int v = b[0]; return doors(new boolean[]{(v & 0x40) != 0, (v & 0x80) != 0, (v & 0x10) != 0, (v & 0x20) != 0, (v & 0x08) != 0}) ? DOORS : NOTHING; }
+            case U_SENSORS: case U_SENSORS_OLD: return unitSensors(b) ? SENSORS : NOTHING;
+            case U_AIR: return unitAir(b) ? CLIMATE : NOTHING;
+            default: return NOTHING;
+        }
+    }
+
+    /** What this raw frame is about, NOTHING when nobody has to know. */
     int frame(int kind, byte[] b) {
         if (b == null || b.length == 0) return NOTHING;
         heard.merge(kind, 1, Integer::sum);
         if (kind == WATER) { int v = b[0] & 255; water = v == 0 || v == 255 ? Float.NaN : (v - 48) * .75f; }
         switch (kind) {
-            case CAR: return b[0] == 1 && b.length > 1 && doors(b[1]) ? DOORS : NOTHING;
+            case CAR: return b[0] == 1 && b.length > 1 && !heard.containsKey(U_DOORS) && doors(b[1]) ? DOORS : NOTHING;
             case AIR: return air(b) ? CLIMATE : NOTHING;
             case REAR: sensors(b, behind); return SENSORS;
             case FRONT: sensors(b, ahead); return SENSORS;
             case BEEP: beep = b[0] & 1; return SOUND;
-            default: return NOTHING;
+            case WATER: return NOTHING;
+            default: last.put(kind, b.clone()); return NOTHING;
         }
     }
 }

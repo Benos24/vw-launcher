@@ -230,6 +230,8 @@ public class MainActivity extends Activity {
         paused = false;
         resumedAt = SystemClock.elapsedRealtime();
         popups.moved();
+        boolean back = away;
+        away = false;
         // While guiding, Maps shrinks itself into a floating picture as soon as something covers it. Moving it before that has settled leaves it small for good (seen at 1.5 s).
         if (wasStopped && navShrinks()) { navHeldUntil = SystemClock.elapsedRealtime() + 3500; ui.postDelayed(notShrunk, 600); }
         wasStopped = false;
@@ -239,6 +241,13 @@ public class MainActivity extends Activity {
         if (carSheet != null && homePage != TILES) { for (int i = 0; i < homePages.length; i++) homePages[i].setTranslationX(pageAt(i, -homePage * homePager.getWidth())); carSheet.show(true); }
         monitor.run(homePage == MONITOR && !perfUp());
         if (perfOn) { perf.run(true); if (carSheet != null) carSheet.show(true); }
+        // Our windows show at once, this screen only 0.45 s later (filmed over CarPlay): what lies on it, bar and tiles, is copied over the app that leaves.
+        if (back && carSheet != null && passing == null) {
+            coverFoot();
+            if (homePage == TILES && !perfOn) veil(true);
+            ui.removeCallbacks(settled);
+            ui.postDelayed(settled, 900);
+        }
         ui.postDelayed(reserve, 1000);
         tw.home();
         if (prefs.getBoolean("dirty", false)) { prefs.edit().putBoolean("dirty", false).apply(); Apps.invalidate(); if (!prefs.contains("w_temp")) nextWeather = 0; rebuild(); }
@@ -505,6 +514,7 @@ public class MainActivity extends Activity {
     void hideSheets() {
         ui.removeCallbacks(hideSheets);
         if (passing != null) return;   // they hide the app of the start
+        away = true;
         bareFoot();
         ui.removeCallbacks(reserve);
         veil(false);
@@ -3738,6 +3748,10 @@ public class MainActivity extends Activity {
         footSheet.show(true);
         footSheet.cover(tw.reversing);
     }
+
+    private boolean away;          // our windows were taken off for another app
+    private final Runnable settled = this::settled;
+    private void settled() { if (!shrinking && passing == null && (still == null || still.veil == null)) bareFoot(); }
 
     private boolean shrinking;     // the map leaves the whole screen for its tile
 

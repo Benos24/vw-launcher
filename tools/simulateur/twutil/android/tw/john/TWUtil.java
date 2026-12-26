@@ -9,6 +9,7 @@ import android.os.Handler;
  * Voiture (page Infos voiture) : répond 18 °C, 13,45 V, 831 tr/min ; am broadcast -a fausse.radio --ei trame 56 envoie une trame 1281.
  * Moniteur : am broadcast -a fausse.radio --ei rouler 1 (boucle de 40 s) ou --ei rouler 87 (vitesse fixe) [--ei litres 8] [--ei etat 192] [--ei rythme 100] (ms entre deux messages) ; --ei rouler 0 arrête tout.
  * Portes, climatisation, radar : am broadcast -a fausse.radio --ei boite 33 --es octets "45 74 05 0a 21" (65 portes : 01 xx ; 33 clim ; 34 radar arrière, 35 avant ; 37 son).
+ * Comme la Passat (messages à part) : --ei message 1285 --es octets "40" (portes : 40 av. g., 80 av. d., 10 ar. g., 20 ar. d., 08 coffre) ; 1289 clim "44 74 0F 0F 00 00" ; 1287 radar "FF 20 40 FF 64 FF FF FF FF 64".
  * Température de la barre du bas, en dixièmes de degré : am broadcast -a fausse.radio --ei dehors 190 ; volume : --ei vol 12 (panneau : fausse appli volume)
  */
 public class TWUtil {
@@ -48,6 +49,7 @@ public class TWUtil {
             if (i.hasExtra("retard")) { retard = i.getIntExtra("retard", 40); return; }
             if (i.hasExtra("vol")) { vol = i.getIntExtra("vol", 0); h.obtainMessage(515, vol, 30).sendToTarget(); return; }
             if (i.hasExtra("phares")) { h.obtainMessage(516, i.getIntExtra("phares", 0), 0).sendToTarget(); return; }
+            if (i.hasExtra("message")) { String[] s = i.getStringExtra("octets").trim().split(" +"); byte[] b = new byte[s.length]; for (int k = 0; k < b.length; k++) b[k] = (byte) Integer.parseInt(s[k], 16); h.obtainMessage(i.getIntExtra("message", 0), 0, b.length, b).sendToTarget(); return; }
             if (i.hasExtra("boite")) { String[] s = i.getStringExtra("octets").trim().split(" +"); byte[] b = new byte[s.length]; for (int k = 0; k < b.length; k++) b[k] = (byte) Integer.parseInt(s[k], 16); h.obtainMessage(1281, i.getIntExtra("boite", 0), b.length, b).sendToTarget(); return; }
             if (i.hasExtra("trame")) { h.obtainMessage(1281, i.getIntExtra("trame", 0), 3, new byte[]{1, (byte) 0xA5, 0}).sendToTarget(); return; }
             h.obtainMessage(1025, 1, i.getIntExtra("band", 0)).sendToTarget();
