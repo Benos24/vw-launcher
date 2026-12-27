@@ -33,16 +33,17 @@ final class Ui {
             OVER = 11, OVER2 = 12, OVER3 = 13, ROUND = 14, TRACK = 15, CARD = 16,   // on the colour of the cover or of the station: text, small text, times, buttons, track, empty card
             ACCENT = 17, CAR_HI = 18, CAR_LO = 19, FOG = 20, RAIN = 21, SNOW = 22, WAIT = 23, PANEL = 24, DOT = 25, HAIR = 26, RIPPLE = 27, MAP_BOX = 28,
             STAT = 29, GLASS = 30, GLASS_EDGE = 31, RING = 32, RING_LOW = 33, TICK = 34, TICK_SMALL = 35, ICE = 36;
+    static final int OFFLINE = 38;   // Wi-Fi without Internet: a plain grey in every colour
     static final int PHONE = 37;   // CarPlay logo on its blue tile
     private static final int[] NIGHT = {0, WHITE, 0xFFD8DADD, 0xFF5A5D63, 0xFFAEB6BC,0xFFFF9A3C, 0xFF4FC3F0, 0xFFFFC23D, 0xFFFF8A1E, 0xFFFF3048, GREY,
             WHITE, 0xE6FFFFFF, 0xD0FFFFFF, 0x33FFFFFF, 0x38FFFFFF, 0xFF1A1C20,
             0xFF2ED0EE, 0xFFFF8A1E, 0xFF5BC8E8, GREY, 0xFF5BC8E8, WHITE, GREY, 0xFF1B1B1D, 0xFF6A6D72, 0x009DB6C4, 0x33FFFFFF, 0xFF23262B,
-            0xFF2A2D33, 0xFF0F3547, 0xFF050C11, 0xFF3C9DC6, 0xFF0A3244, 0xFFC9D6DC, 0xFF5F8494, 0xFF4DB4FF, WHITE};
+            0xFF2A2D33, 0xFF0F3547, 0xFF050C11, 0xFF3C9DC6, 0xFF0A3244, 0xFFC9D6DC, 0xFF5F8494, 0xFF4DB4FF, WHITE, 0xFF6A6D72};
     static final int DARK = 0xFF0C1A23;
     private static final int[] DAY = {0, DARK, DARK, 0xFF4D6675, 0xFF1F3542, 0xFF972F00, 0xFF004A80, 0xFFFFB000, 0xFFF26A00, 0xFFC80F28, 0xFF6D8593,
             DARK, DARK, DARK, 0x8CFFFFFF, 0x400C1A23, 0xFFEAF1F5,
             0xFF0074B8, 0xFF972F00, 0xFF004A80, 0xFF4A5A64, 0xFF00699E, 0xFF2F6F96, DARK, 0xFFD3DFE6, 0xFF8FA9B8, 0xFF9DB6C4, 0x2600364D, 0xFFB4C6D1,
-            0xFF1F3542, 0xFFF6FAFC, 0xFFC9DCE7, 0xFF8FB4C6, 0xFF1F5F7C, 0xFF486371, 0xFF93A9B5, 0xFF0069C8, 0xFF0B2A5E};
+            0xFF1F3542, 0xFFF6FAFC, 0xFFC9DCE7, 0xFF8FB4C6, 0xFF1F5F7C, 0xFF486371, 0xFF93A9B5, 0xFF0069C8, 0xFF0B2A5E, 0xFF8A8D91};
 
     // Blues that were part of the first theme: they take the colour chosen (see tone).
     private static final int[] TONED = {HAIR, STAT, MAP_BOX}, NIGHT0 = NIGHT.clone(), DAY0 = DAY.clone();
@@ -55,6 +56,8 @@ final class Ui {
 
     /** Colour chosen, as given for the night: changes with the theme, not with the mode. */
     static int chosen() { return NIGHT[ACCENT]; }
+    /** The same by day. */
+    static int byDay() { return DAY[ACCENT]; }
 
     /** A blue of the first theme in the hue of the colour chosen, as dark and as strong as it was. accent: in the shade of either mode. */
     static int tone(int c, int accent) {
@@ -65,6 +68,21 @@ final class Ui {
         h[0] = a[0];
         if (a[1] < .15f || accent == 0xFF33444F) h[1] *= .12f;   // white: greys
         return Color.HSVToColor(c >>> 24, h);
+    }
+
+    /** Red, orange, yellow and pink are also what an alert or a released handbrake is said with. */
+    static boolean alarming(int accent) {
+        float[] h = new float[3];
+        Color.colorToHSV(accent, h);
+        return h[1] >= .15f && (h[0] < 60 || h[0] > 320);
+    }
+
+    /** What is all right, next to something that may turn red or yellow: the colour chosen, or a pale shade of it when it could be taken for an alert. {night, day} */
+    static int[] calm(int accent) {
+        if (!alarming(accent)) return new int[]{accent, deep(accent)};
+        float[] h = new float[3];
+        Color.colorToHSV(accent, h);
+        return new int[]{Color.HSVToColor(new float[]{h[0], .16f, .88f}), Color.HSVToColor(new float[]{h[0], .32f, .46f})};
     }
 
     static boolean day;     // mode chosen
@@ -118,7 +136,22 @@ final class Ui {
         }
     }
 
+    private static final java.util.Map<Integer, Typeface> SARABUN = new java.util.HashMap<>();
+
+    /** All the text of the page with the car: Sarabun, free and close to the « VW Head » of the cars' own screens. weight: 500, 600 or 700. */
+    static Typeface sarabun(Context c, int weight) {
+        Typeface f = SARABUN.get(weight);
+        if (f == null) {
+            try { f = Typeface.createFromAsset(c.getAssets(), weight >= 700 ? "Sarabun-Bold.ttf" : weight >= 600 ? "Sarabun-SemiBold.ttf" : "Sarabun-Medium.ttf"); }
+            catch (Exception e) { return montserrat(c, weight); }
+            SARABUN.put(weight, f);
+        }
+        return f;
+    }
+
     private static final java.util.Map<Integer, Typeface> FACES = new java.util.HashMap<>();
+
+    static final String TITLE = "Bonne route, Amine\u00A0!";   // over the car, until another one is written in the settings
 
     static Typeface montserrat(Context c, int weight) {
         Typeface f = FACES.get(weight);   // read from the file once: the screen is rebuilt faster
@@ -157,29 +190,84 @@ final class Ui {
     static final class PhoneLogo extends Drawable {
         final boolean named;
         private final boolean bar;   // top bar: smaller symbol, clear of the edge of the screen; same name
+        private final boolean tile;  // player of the home screen: half the height of a cover
         private final Drawable symbol;
         private final android.graphics.Paint pen = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        PhoneLogo(Context c, boolean named, boolean bar) {
+        PhoneLogo(Context c, boolean named, boolean bar) { this(c, named, bar, false); }
+        PhoneLogo(Context c, boolean named, boolean bar, boolean tile) {
+            this.tile = tile;
             this.named = named;
             this.bar = bar;
             symbol = c.getDrawable(R.drawable.carplay).mutate();
             pen.setColor(WHITE);
-            pen.setTypeface(montserrat(c, 800));
+            pen.setTypeface(montserrat(c, tile ? 700 : 800));
             pen.setTextAlign(android.graphics.Paint.Align.CENTER);
         }
         @Override public void draw(android.graphics.Canvas c) {
             android.graphics.Rect b = getBounds();
             float h = b.height(), side = h * (named ? bar ? .6f : .72f : bar ? .8f : .96f), top = named ? bar ? h * .1f : 0 : (h - side) / 2;
+            if (tile) { side = h * (named ? .5f : .6f); top = named ? h * .154f : (h - side) / 2; }
             int x = Math.round(b.exactCenterX() - side / 2), y = Math.round(b.top + top);
             symbol.setBounds(x, y, x + Math.round(side), y + Math.round(side));
             symbol.draw(c);
             if (!named) return;
-            pen.setTextSize(h * .21f);
-            c.drawText("CarPlay", b.exactCenterX(), b.top + h * .95f, pen);
+            pen.setTextSize(h * (tile ? .125f : .21f));
+            c.drawText("CarPlay", b.exactCenterX(), b.top + h * (tile ? .846f : .95f), pen);
         }
         @Override public void setAlpha(int a) { }
         @Override public void setColorFilter(android.graphics.ColorFilter f) { symbol.setColorFilter(f); pen.setColorFilter(f); invalidateSelf(); }
         @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
+    private static final java.util.Map<String, android.graphics.Bitmap> METAL = new java.util.HashMap<>();
+
+    /** Sign in raised metal, the same whatever the colour chosen. size: of the sign, in real pixels; the picture is 1.4 times as wide, for the edge and the shadow. */
+    static android.graphics.Bitmap metal(Context x, int res, int size, boolean day) {
+        String key = res + "/" + size + "/" + day;
+        android.graphics.Bitmap out = METAL.get(key);
+        if (out != null) return out;
+        int d = Math.round(size * .2f), all = size + 2 * d;
+        float k = size / 52f, w = 2.4f * k;
+        android.graphics.Paint q = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.FILTER_BITMAP_FLAG);
+        android.graphics.Bitmap sign = android.graphics.Bitmap.createBitmap(all, all, android.graphics.Bitmap.Config.ARGB_8888);
+        Drawable g = tinted(x, res, WHITE);
+        g.setBounds(d, d, d + size, d + size);
+        g.draw(new android.graphics.Canvas(sign));
+        android.graphics.Bitmap flat = sign.extractAlpha(), wide = android.graphics.Bitmap.createBitmap(all, all, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas c = new android.graphics.Canvas(wide);
+        q.setColor(0xFF1D2328);
+        c.drawBitmap(flat, 0, 0, q);
+        if (!day) for (int i = 0; i < 16; i++) c.drawBitmap(flat, (float) Math.cos(i * Math.PI / 8) * w, (float) Math.sin(i * Math.PI / 8) * w, q);
+        out = android.graphics.Bitmap.createBitmap(all, all, android.graphics.Bitmap.Config.ARGB_8888);
+        c = new android.graphics.Canvas(out);
+        q.setMaskFilter(new android.graphics.BlurMaskFilter((day ? 2f : 3.5f) * k, android.graphics.BlurMaskFilter.Blur.NORMAL));
+        int[] off = new int[2];
+        android.graphics.Bitmap soft = wide.extractAlpha(q, off);
+        q.setMaskFilter(null);
+        q.setColor(day ? 0x30001428 : 0xD0000000);
+        c.drawBitmap(soft, off[0], off[1] + (day ? 1.5f : 2.5f) * k, q);
+        if (!day) {   // by day, mat graphite: neither edge nor highlight, too showy on a light bar
+            q.setColor(0xFF000000);
+            c.drawBitmap(wide, 0, 0, q);
+            q.setColor(0xFF5D676F);
+            c.drawBitmap(flat, 0, 1.3f * k, q);
+            q.setColor(WHITE);
+            c.drawBitmap(flat, 0, -k, q);
+        }
+        c = new android.graphics.Canvas(sign);
+        q.setColor(0xFF000000);   // the gradient takes the alpha of the pen
+        q.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_IN));
+        q.setShader(new android.graphics.LinearGradient(0, d + size / 12f, 0, d + size * 11 / 12f,
+                day ? new int[]{0xFF5C6973, 0xFF3C4851} : new int[]{WHITE, 0xFFF1F4F6, 0xFFA4AEB6, 0xFFDFE4E8}, null, android.graphics.Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, all, all, q);
+        new android.graphics.Canvas(out).drawBitmap(sign, 0, 0, null);
+        METAL.put(key, out);
+        return out;
+    }
+
+    /** The same for a button: passes from one mode to the other with the rest. */
+    static Drawable metal(Context x, int res, float size) {
+        return new Duo(new android.graphics.drawable.BitmapDrawable(x.getResources(), metal(x, res, px(size), false)), new android.graphics.drawable.BitmapDrawable(x.getResources(), metal(x, res, px(size), true)), true);
     }
 
     /** Two pictures of the same place, one for each mode. seeThrough: the day one is not opaque, so the night one has to leave. */
@@ -313,6 +401,13 @@ final class Ui {
         @Override public void setAlpha(int a) { }
         @Override public void setColorFilter(android.graphics.ColorFilter f) { }
         @Override public int getOpacity() { return android.graphics.PixelFormat.OPAQUE; }
+    }
+
+    /** From one opaque colour to another. */
+    static int mix(int a, int b, float k) {
+        int out = 0xFF;
+        for (int s = 16; s >= 0; s -= 8) out = out << 8 | Math.round((a >> s & 255) + ((b >> s & 255) - (a >> s & 255)) * k);
+        return out;
     }
 
     /** The colour as a light of that strength: the pale ones (white, yellow) would dazzle at night, they are held back. */
@@ -938,6 +1033,7 @@ final class Ui {
             e.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
             e.setText(s);
             e.setSelection(e.length());
+            if (type == android.text.InputType.TYPE_CLASS_NUMBER) e.setSelectAllOnFocus(true);   // typing replaces the figure
             e.setHint(hint);
             e.setTypeface(montserrat(c, 600));
             e.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(26));

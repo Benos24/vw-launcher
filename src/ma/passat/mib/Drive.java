@@ -25,6 +25,7 @@ final class Drive {
     private long engineAt = -SILENT - 1, stateAt = engineAt, alertAt = engineAt;
     private float rpm, speed, volts;
     private int km = -1, litres = -1;
+    final Service service = new Service();
     private boolean beltOff, washerEmpty, brakeOff, fuelLow, batteryLow;
     private final int[] heard = new int[4];           // frames of each kind, for the diagnostic
     private final ArrayDeque<Integer> gaps = new ArrayDeque<>();   // ms between two engine frames
@@ -104,7 +105,7 @@ final class Drive {
         float dt = live(now) ? (now - engineAt) / 1000f : 0;
         if (dt == 0 && now - engineAt > SILENT) { speeds.clear(); accel = 0; shownFlow = 0; }
         if (speeds.isEmpty()) base = now;
-        rpm = r; volts = bat; km = dist;
+        rpm = r; volts = bat; km = dist; service.odometer(dist);
         if (r > maxRpm) maxRpm = r;
         for (int x = Math.round(v * 100); x != 0; ) { int rest = grain % x; grain = x; x = rest; }
         findGear(v, now);

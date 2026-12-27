@@ -79,6 +79,7 @@ final class Tw implements ServiceConnection {
     private long driveSavedAt;
     private float outside = Float.NaN;   // °C outside, measured by the car
     private long outsideAt;
+    private boolean off;
     int band, freq;
     String station = "";
     final Programme programme = new Programme();
@@ -127,6 +128,14 @@ final class Tw implements ServiceConnection {
     long goneAt;           // when the phone left CarPlay, 0 while it is there or if nothing was said: ZLINK and Bluetooth keep their sessions after it
     private long id3Asked = -60_000, skipped = -60_000;
 
+    int brakeWas = -1;     // parking brake as last said before the key was turned off
+
+    /** On CarPlay, or gone from it a moment ago (the unit closes ZLINK with the key), or playing over Bluetooth: it is in the car. */
+    boolean phoneAboard() {
+        long now = SystemClock.elapsedRealtime();
+        return phone || goneAt > 0 && now - goneAt < 120_000 || btPlaying && now - id3At < 600_000;
+    }
+
     /** CarPlay heard or not, from what came last: ZLINK (it opens and closes the sound), our own button, else Android. Its session never says it. */
     boolean phonePlays;
     private boolean zlinkSpoke, active;
@@ -162,9 +171,11 @@ final class Tw implements ServiceConnection {
 
     Tw(Context c, Listener l) { this.c = c; this.l = l; }
 
+    void keepService() { Apps.prefs(c).edit().putString("service", drive.service.save()).apply(); }
     private void keepDrive() { driveSavedAt = SystemClock.elapsedRealtime(); Apps.prefs(c).edit().putString("drive", drive.save(System.currentTimeMillis())).apply(); }
 
     void open() {
+        drive.service.load(Apps.prefs(c).getString("service", null));
         drive.load(Apps.prefs(c).getString("drive", null), System.currentTimeMillis());
         try { cabin.swap = android.provider.Settings.System.getInt(c.getContentResolver(), "SYSTEM_DOOR", 0); cabin.seats = android.provider.Settings.System.getInt(c.getContentResolver(), "LEFT_RIGHT_SEAT", 0) != 0; } catch (Exception ignored) { }
         link.run();
@@ -431,10 +442,17 @@ final class Tw implements ServiceConnection {
                 else break;
                 l.onMedia();
                 break;
-            case ACC_OFF: outside = Float.NaN; drive.stop(); keepDrive(); l.onCar(); l.onIgnition(false); break;
+            case ACC_OFF:
+                int b = drive.brake(SystemClock.elapsedRealtime());
+                if (b >= 0) brakeWas = b;   // said twice when the unit goes from standby to sleep: the second time nothing is known any more
+                off = true;   // the temperature stays until the key is back: it is on the screen that says goodbye
+                drive.stop(); keepDrive(); l.onCar(); l.onIgnition(false); break;
             case ACC_ON:   // the unit closes apps while it sleeps: ask everything again
                 drive.start();
                 cabin.forget();
+                brakeWas = -1;
+                if (off) outside = Float.NaN;
+                off = false;
                 tries = 0;
                 if (xt == null) lost(null); else { call(GET_VOLUME); call(GET_REVERSE); }
                 for (int q : new int[]{U_MUTE, U_LIGHTS, U_SOURCE, U_RADIO, U_RDS}) ask(q);
@@ -602,6 +620,7 @@ final class Tw implements ServiceConnection {
             if (test != null && ((byte[]) o).length > 12 && ((byte[]) o)[0] == 2) test.frame((((byte[]) o)[1] & 255) << 8 | ((byte[]) o)[2] & 255, Math.min(now, sentAt));
             if (((byte[]) o).length > 1 && ((byte[]) o)[0] == 1) { tries = 0; if (stateSaid == 0) stateSaid = now; }
             else if (drive.on(now) && drive.brake(now) < 0 && tries < 25 && now - stateAsked > (tries < 5 ? 3000 : 30_000)) { tries++; askState(); }   // the box starts slowly, and only says it by itself on a change, minutes later
+            if (drive.service.changed) keepService();
             if (drive.changed || now - driveSavedAt > 60_000) keepDrive();
             float t = outside((byte[]) o);
             if (Float.isNaN(t)) return;

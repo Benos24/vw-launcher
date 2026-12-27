@@ -51,7 +51,7 @@ final class Popup extends View {
     int level, levels = 30, colour = 0xFFE22A47, logoTint;
     boolean muted;
     Drawable logo;
-    String sound;
+    String sound, under;                                      // what plays, and by whom
 
     private Canvas c;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
@@ -259,8 +259,10 @@ final class Popup extends View {
         p.setColor(fade(0xFF000000, veil));
         p.setShader(new LinearGradient(x0, y0, x1, y1, col, at, Shader.TileMode.CLAMP));
     }
-    private void shade2(float x0, float y0, float x1, float y1, int n0, int n1, int d0, int d1) { shade(x0, y0, x1, y1, new int[]{blend(n0, d0), blend(n1, d1)}, null); }
-    private void shade3(float x0, float y0, float x1, float y1, int n0, int n1, int n2, int d0, int d1, int d2) { shade(x0, y0, x1, y1, new int[]{blend(n0, d0), blend(n1, d1), blend(n2, d2)}, null); }
+    /** What is behind (never what says something): a blue of the first theme, in the hue of the colour chosen. */
+    private static int hue(int night, int byDay) { int a = Ui.chosen(); return blend(Ui.tone(night, a), Ui.tone(byDay, a)); }
+    private void shade2(float x0, float y0, float x1, float y1, int n0, int n1, int d0, int d1) { shade(x0, y0, x1, y1, new int[]{hue(n0, d0), hue(n1, d1)}, null); }
+    private void shade3(float x0, float y0, float x1, float y1, int n0, int n1, int n2, int d0, int d1, int d2) { shade(x0, y0, x1, y1, new int[]{hue(n0, d0), hue(n1, d1), hue(n2, d2)}, null); }
     private void round(float x, float y, float w, float h, float k) { r.set(x, y, x + w, y + h); c.drawRoundRect(r, k, k, p); }
 
     private void font(float size, int weight) { p.setTypeface(Ui.montserrat(getContext(), weight)); p.setTextSize(size); }
@@ -308,11 +310,11 @@ final class Popup extends View {
     }
 
     private void card(float x, float y, float w, float h) {
-        fill(blend(0xFF020608, 0xFF7D9DAF));
+        fill(hue(0xFF020608, 0xFF7D9DAF));
         round(x, y + 5, w, h, 22);
         shade3(x, y, x, y + h, 0xFF13242F, 0xFF0A141B, 0xFF060D12, 0xFFF6FAFC, 0xFFE6EFF4, 0xFFD3E1E9);
         round(x, y, w, h, 22);
-        line(blend(0xFF1F4152, 0xFFA9C5D4), 1.5f);
+        line(hue(0xFF1F4152, 0xFFA9C5D4), 1.5f);
         round(x + .75f, y + .75f, w - 1.5f, h - 1.5f, 22);
         fill(blend(0x59FFFFFF, 0xFFFFFFFF));
         c.drawRect(x + 22, y, x + w - 22, y + 2, p);
@@ -443,7 +445,7 @@ final class Popup extends View {
     /** Small light under a sign, as on the keys of the car: these are not buttons. dark: over the picture of the dashboard, dark in both modes. */
     private int lamp(int n, float x, float y, boolean on, boolean dark) {
         float k = lamps[n] = go(lamps[n], on ? 1 : 0, 11, beat), w = 26 * k;
-        fill(dark ? 0x29FFFFFF : blend(0xFF23343E, 0xFFB4C8D4));
+        fill(dark ? 0x29FFFFFF : hue(0xFF23343E, 0xFFB4C8D4));
         round(x - 13, y + 27, 26, 4, 2);
         if (k > .02f) { fill(fade(dark ? LIT : accent(), Math.min(1, k * 1.5f))); round(x - w / 2, y + 27, w, 4, 2); }   // opens from its middle
         return Board.mixed(dark ? 0x6BFFFFFF : faint(), dark ? 0xFFFFFFFF : ink(), k);
@@ -506,7 +508,7 @@ final class Popup extends View {
         float bw = (w - gap * 6) / 7;
         for (int i = 0; i < 7; i++) {
             float k = Math.max(0, Math.min(1, fan - i)), hh = h * (.42f + .58f * i / 6);
-            fill(blend(0xFF26363F, 0xFFB3C7D3));
+            fill(hue(0xFF26363F, 0xFFB3C7D3));
             round(x + i * (bw + gap), y + h / 2 - hh, bw, hh, 3);
             if (k > .01f) { fill(fade(accent(), k)); round(x + i * (bw + gap), y + h / 2 - hh, bw, hh, 3); }
         }
@@ -520,7 +522,7 @@ final class Popup extends View {
         icon(R.drawable.pop_seat, x, y, size, Board.mixed(faint(), ink(), on));
         icon(R.drawable.pop_heat, x, y, size, Board.mixed(faint(), warm, on));
         c.restore();
-        for (int i = 0; i < 3; i++) { fill(Board.mixed(blend(0xFF2A3A44, 0xFFAFC3CF), warm, Math.max(0, Math.min(1, v - i)))); round(x - 19 + i * 14, y + size / 2 + 2, 10, 5, 2.5f); }
+        for (int i = 0; i < 3; i++) { fill(Board.mixed(hue(0xFF2A3A44, 0xFFAFC3CF), warm, Math.max(0, Math.min(1, v - i)))); round(x - 19 + i * 14, y + size / 2 + 2, 10, 5, 2.5f); }
     }
 
     // The air: coloured sheets and thin lines that move, all in one list of triangles. Hundreds of separate shapes would be too slow for the unit.
@@ -591,13 +593,17 @@ final class Popup extends View {
     }
     private static void curves(Path q, float... v) { q.moveTo(v[0], v[1]); for (int i = 2; i < v.length; i += 6) q.cubicTo(v[i], v[i + 1], v[i + 2], v[i + 3], v[i + 4], v[i + 5]); }
 
-    private Bitmap top;
+    private static Bitmap top;
+    /** The car seen from above, ahead of time: a door may be open when the launcher starts. */
+    static synchronized void load(Context x) {
+        if (top != null) return;
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inScaled = false;
+        top = BitmapFactory.decodeResource(x.getResources(), R.drawable.mo_top, o);
+    }
+
     private void photo() {
-        if (top == null) {
-            BitmapFactory.Options o = new BitmapFactory.Options();
-            o.inScaled = false;
-            top = BitmapFactory.decodeResource(getResources(), R.drawable.mo_top, o);
-        }
+        if (top == null) load(getContext());
         fill(0xFF000000);
         c.save();
         c.translate(1492, 0);
@@ -614,6 +620,18 @@ final class Popup extends View {
     }
 
     private void quad(float... v) { path.rewind(); path.moveTo(v[0], v[1]); for (int i = 2; i < v.length; i += 2) path.lineTo(v[i], v[i + 1]); path.close(); }
+
+    /** Outline of something open: soft light in its colour, the line itself, a clear thread in its middle. */
+    private void neon(Path d, int col, float w) {
+        for (float[] h : new float[][]{{46, .07f}, {32, .10f}, {20, .16f}, {9, .28f}}) {
+            line(fade(col, h[1] * blend(255, 150) / 255), w + h[0]);
+            c.drawPath(d, p);
+        }
+        line(col, w);
+        c.drawPath(d, p);
+        line(0xCCFFFFFF, w * .3f);
+        c.drawPath(d, p);
+    }
 
     private void car(float[] open, int col) {
         c.save();   // its shadow
@@ -633,13 +651,11 @@ final class Popup extends View {
             quad(x, b, x + dx, b + dy, x + dx, b + dy - q, x, b - q);
             shade(x, 0, x + dx, 0, new int[]{0xFF5A483B, 0xFF2A211B}, null);
             c.drawPath(path, p);
-            line(col, 9);
-            c.drawPath(path, p);
+            neon(path, col, 9);
             quad(x, b - q, x + dx, b + dy - q, x + dx - 30, b + dy - q - 74, x + 90 * (float) Math.cos(t), b - q - 50 - 50 * (float) Math.sin(t));
             fill(0x8C5A8296);
             c.drawPath(path, p);
-            line(col, 9);
-            c.drawPath(path, p);
+            neon(path, col, 9);
         }
         photo();
         if (open[4] > .02f) {
@@ -647,8 +663,7 @@ final class Popup extends View {
             veil = Math.min(1, 3 * k);
             fill(0xFF050607);
             c.drawPath(DECK, p);
-            line(col, 9);
-            c.drawPath(DECK, p);
+            neon(DECK, col, 9);
             veil = 1;
             c.save();
             transform(co, -si, 0, 1, 1300 * (1 - co), 1300 * si);
@@ -658,8 +673,7 @@ final class Popup extends View {
             fill(fade(col, .3f * k));
             c.drawPath(DECK, p);
             c.restore();
-            line(col, 9);
-            c.drawPath(DECK, p);
+            neon(DECK, col, 9);
             c.restore();
         }
         // near side: the door of the photo turns on its hinge
@@ -681,8 +695,7 @@ final class Popup extends View {
             fill(fade(col, .22f));
             c.drawRect(-400, 380, 400, 700, p);
             c.restore();
-            line(col, 6);
-            c.drawPath(d, p);
+            neon(d, col, 6);
             veil = 1;
             c.save();
             transform(co, si, 0, 1, x * (1 - co), -x * si);
@@ -692,8 +705,7 @@ final class Popup extends View {
             fill(fade(col, .34f * k));
             c.drawPath(d, p);
             c.restore();
-            line(col, 10);
-            c.drawPath(d, p);
+            neon(d, col, 10);
             c.restore();
         }
     }
@@ -705,7 +717,7 @@ final class Popup extends View {
         c.save();
         c.translate(832 - 737 * .505f, 138 + 34 * .505f);
         c.scale(.505f, .505f);
-        car(ajar, red());
+        car(ajar, Ui.col(Ui.ACCENT));
         c.restore();
     }
 
@@ -715,7 +727,7 @@ final class Popup extends View {
         c.save();
         c.translate(640 - 737 * s, 204 + 34 * s);
         c.scale(s, s);
-        car(ajar, red());
+        car(ajar, Ui.col(Ui.ACCENT));
         c.restore();
         String t = cabin.sentence();
         float x = 640 - (k * 2 + size * .5f + wide(t, size, 800)) / 2;
@@ -781,12 +793,13 @@ final class Popup extends View {
         c.save();
         c.translate(cx, cy);
         c.scale(u, u);
+        int none = Ui.alarming(Ui.chosen()) ? blend(0xFF303236, 0xFFC2C6CA) : hue(0xFF22353F, 0xFFB5C9D5);   // grey rather than a dark red or orange: those are distances here
         for (int end = -1; end <= 1; end += 2) for (int i = 0; i < 4; i++) {
             int n = i == 0 || i == 3 ? 6 : end < 0 ? 8 : 11, q = end < 0 ? i : 4 + i, v = near[q];
             float dd = 110f / n, beat = v <= 1 || sample || Math.sin(pulse[q]) >= 0 ? 1 : .44f, cur = Math.min(n - 1, (far[q] - 1) * n / 10);
             for (int k = 0; k < n; k++) {
                 mark(end, i, 12 + k * dd, 12 + (k + 1) * dd - 2.4f);
-                fill(blend(0xFF22353F, 0xFFB5C9D5));
+                fill(none);
                 c.drawPath(path, p);
                 float z = k - cur, lit = z <= -1 ? 0 : z <= 0 ? (1 + z) * beat : z < 1 ? beat * (1 - z) + .46f * z : Math.max(.12f, .46f - (z - 1) * .09f);   // between two marks, both are partly lit
                 if (lit * there[q] < .01f) continue;
@@ -830,7 +843,8 @@ final class Popup extends View {
     /** Round key with a soft neon edge (_maquette v20, glow lowered by the owner: nothing that draws the eye from the obstacle). */
     private void neon(float x, float y, float e, boolean close) {
         boolean on = close || cabin.sound(), down = pressed == (close ? 1 : 2);
-        int col = on ? accent() : red();
+        int[] calm = Ui.calm(Ui.chosen());   // never red while the sound is on
+        int col = on ? blend(calm[0], calm[1]) : red();
         float breath = sample ? 1 : .92f + .08f * (float) Math.sin(clock * 1.8f), t = close || sample ? 1 : (SystemClock.elapsedRealtime() - hitAt) / 550f;
         if (down) e *= .94f;
         if (t < 1) { line(fade(col, .5f * (1 - t)), .5f + 2.5f * (1 - t)); c.drawCircle(x, y, e + 22 * t, p); moving = true; }
@@ -861,7 +875,7 @@ final class Popup extends View {
     }
 
     private void key(float x, float y, boolean plus) {
-        fill(blend(0xFF1D313C, 0xFFFFFFFF));
+        fill(hue(0xFF1D313C, 0xFFFFFFFF));
         c.drawCircle(x, y, 32, p);
         line(ink(), 5);
         c.drawLine(x - 11, y, x + 11, y, p);
@@ -879,7 +893,7 @@ final class Popup extends View {
         card(260, 54, 760, 156);
         float cx = 360, cy = 132, k = muted || levels == 0 ? 0 : Math.max(0, Math.min(1, sound0 / levels));
         r.set(cx - 54, cy - 54, cx + 54, cy + 54);
-        line(blend(0xFF22323B, 0xFFB3C7D3), 12);
+        line(hue(0xFF22323B, 0xFFB3C7D3), 12);
         c.drawArc(r, 135, 270, false, p);
         if (k > 0) { line(seen(colour), 12); r.set(cx - 54, cy - 54, cx + 54, cy + 54); c.drawArc(r, 135, 270 * k, false, p); }
         text(muted ? "–" : String.valueOf(Math.round(sound0)), cx, cy, 46, 800, ink());
@@ -899,13 +913,23 @@ final class Popup extends View {
             x += lw + 22;
         }
         float room = 728 - x;
-        String t = sound == null ? "Volume" : sound, sub = muted ? "Son coupé" : sound == null ? null : "Volume";
+        String t = sound == null ? "Volume" : sound, sub = muted ? "Son coupé" : under != null ? under : sound == null ? null : "Volume";
         float size = 32;
         while (size > 22 && wide(t, size, 800) > room) size--;
-        android.text.TextPaint q = new android.text.TextPaint(p);
-        t = TextUtils.ellipsize(t, q, room, TextUtils.TruncateAt.END).toString();
-        text(t, x, sub == null ? cy : cy - 16, size, 800, ink(), Paint.Align.LEFT);
-        if (sub != null) text(sub, x, cy + 20, 21, 600, soft(), Paint.Align.LEFT);
+        android.text.StaticLayout two = null;
+        if (wide(t, size, 800) > room) {   // a long title: two lines
+            fill(ink());
+            font(21, 800);
+            two = android.text.StaticLayout.Builder.obtain(t, 0, t.length(), new android.text.TextPaint(p), Math.round(room)).setMaxLines(2).setEllipsize(TextUtils.TruncateAt.END).setIncludePad(false).build();
+        }
+        float high = two == null ? 0 : two.getHeight();
+        if (two != null) { c.save(); c.translate(x, cy - (high + (sub == null ? 0 : 27)) / 2); two.draw(c); c.restore(); }
+        else text(t, x, sub == null ? cy : cy - 16, size, 800, ink(), Paint.Align.LEFT);
+        if (sub != null) {
+            font(two == null ? 21 : 19, 600);
+            sub = TextUtils.ellipsize(sub, new android.text.TextPaint(p), room, TextUtils.TruncateAt.END).toString();
+            text(sub, x, two == null ? cy + 20 : cy + high / 2 + 3, two == null ? 21 : 19, 600, soft(), Paint.Align.LEFT);
+        }
         horn(760, cy, 1.4f, ink(), muted, k);
         key(864, cy, false);
         key(954, cy, true);

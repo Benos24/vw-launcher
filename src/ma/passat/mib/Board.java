@@ -40,7 +40,7 @@ abstract class Board extends View {
     // night, day
     static final int[] BLUE = {0xFF1583C7, 0xFF0074B8}, INK = {Ui.WHITE, Ui.DARK}, TRACK = {0x26FFFFFF, 0x240C1A23}, DISC = {0xF207131B, 0xFFF6FAFC},
             YELLOW = {0xFFFFC233, 0xFF7A3300}, EDGE = {0xFFFFC233, 0xFFE08A00}, YELLOW_DISC = {0xF207131B, 0xFFFFD766}, PIP = {Ui.WHITE, 0xFF0074B8};
-    static final int[] CYAN = {0xFF30D0EE, 0xFF0092C4}, ORANGE = {0xFFFF9B3D, 0xFFE05A00}, GREEN = {0xFF4CD964, 0xFF00963A}, VIOLET = {0xFFB08CFF, 0xFF7A3FE0}, SKY = {0xFF5FB8FF, 0xFF0A63E0}, RED = {0xFFFF4B4B, 0xFFD3202A};
+    static final int[] CYAN = {0xFF30D0EE, 0xFF0092C4}, ORANGE = {0xFFFF9B3D, 0xFFE05A00}, GREEN = {0xFF4CD964, 0xFF00963A}, VIOLET = {0xFFB08CFF, 0xFF7A3FE0}, SKY = {0xFF5FB8FF, 0xFF0A63E0}, RED = {0xFFFF4B4B, 0xFFD3202A}, ALARM = {0xFFFF8780, 0xFF8E0D16};
 
     Board(Context x, Drive drive) {
         super(x);
@@ -72,9 +72,11 @@ abstract class Board extends View {
 
     // the blues above in the colour chosen, worked out again when it changes
     private static int tonedFor;
-    static int[] blue = BLUE, pip = PIP;
+    static int[] blue = BLUE, pip = PIP, calm = BLUE;
+    boolean quiet;                                           // what is being drawn says good or bad: its frames must not look like an alert (Ui.calm)
+    private static boolean alarming;
     private static int[][] tinted;
-    private static final int[][][] FACES = new int[3][][];
+    private static final int[][][] FACES = new int[3][][], QUIET = new int[3][][];
     private static android.graphics.ColorFilter floorTint;
 
     private static void tones() {
@@ -83,11 +85,14 @@ abstract class Board extends View {
         tonedFor = a;
         blue = toned(BLUE, a);
         pip = toned(PIP, a);
+        alarming = Ui.alarming(a);
+        calm = alarming ? Ui.calm(a) : blue;
         tinted = new int[TINTED.length][];
         for (int i = 0; i < tinted.length; i++) tinted[i] = toned(TINTED[i], a);
         for (int t = 0; t < 3; t++) {
             FACES[t] = new int[TILES[t][0].length][];
-            for (int i = 0; i < FACES[t].length; i++) FACES[t][i] = toned(TILES[t][0][i], a);
+            QUIET[t] = new int[FACES[t].length][];
+            for (int i = 0; i < FACES[t].length; i++) { FACES[t][i] = toned(TILES[t][0][i], a); QUIET[t][i] = alarming ? toned(TILES[t][0][i], 0xFFE8E8EA) : FACES[t][i]; }
         }
         floorTint = new android.graphics.PorterDuffColorFilter(Ui.tone(0xFF103548, a), android.graphics.PorterDuff.Mode.SRC_IN);
     }
@@ -192,21 +197,27 @@ abstract class Board extends View {
 
     // ---------------------------------------------------------------- tiles
 
-    // Face from, face to, then thickness and pale line (glass, relief) or top, right, bottom, left edges (bevel); each night, day. Second row: something to see to.
+    // Face from, face to, then thickness and pale line (glass, relief) or top, right, bottom, left edges (bevel); each night, day. Second row: something to see to; third: it cannot wait (red).
     static final int[][][][] TILES = {
             {{{0xFF22303A, 0xFFFFFFFF}, {0xFF0C151B, 0xFFDFE9F0}, {0xFF03080B, 0xFF9FB6C4}, {0x80FFFFFF, 0xFFFFFFFF}},
-             {{0xFF5A4205, 0xFFFFF0BF}, {0xFF241900, 0xFFFFCB4D}, {0xFF120C00, 0xFFC98A00}, {0x8CFFE7A6, 0xFFFFFFFF}}},
+             {{0xFF5A4205, 0xFFFFF0BF}, {0xFF241900, 0xFFFFCB4D}, {0xFF120C00, 0xFFC98A00}, {0x8CFFE7A6, 0xFFFFFFFF}},
+             {{0xFF5E1212, 0xFFFFE6E3}, {0xFF260505, 0xFFFFA39B}, {0xFF130202, 0xFFC23A34}, {0x8CFFB9B3, 0xFFFFFFFF}}},
             {{{0xFF17415C, 0xFFE9F5FC}, {0xFF0A2030, 0xFFA9CFE6}, {0xFF061722, 0xFF6F9FBC}, {0x8CFFFFFF, 0xD9FFFFFF}},
-             {{0xFF8A6100, 0xFFFFE9A6}, {0xFF3A2700, 0xFFFFC23A}, {0xFF241800, 0xFFC98A00}, {0x8CFFE7A6, 0xD9FFFFFF}}},
+             {{0xFF8A6100, 0xFFFFE9A6}, {0xFF3A2700, 0xFFFFC23A}, {0xFF241800, 0xFFC98A00}, {0x8CFFE7A6, 0xD9FFFFFF}},
+             {{0xFF6A1212, 0xFFFFDCD8}, {0xFF3C0909, 0xFFFF948B}, {0xFF250505, 0xFFC23A34}, {0x8CFFB9B3, 0xD9FFFFFF}}},
             {{{0xFF0B1319, 0xFFD6EAF6}, {0xFF0B1319, 0xFFA6CCE2}, {0xFF1F6F94, 0xFFE8F2F8}, {0xFF0A3244, 0xFF7FB0CB}, {0xFF06212E, 0xFF5A93B3}, {0xFF14546F, 0xFFC3E0EF}},
-             {{0xFF231900, 0xFFFFEBAE}, {0xFF231900, 0xFFFFC94E}, {0xFFD9A322, 0xFFFFF6DA}, {0xFF8A6100, 0xFFD79A17}, {0xFF4A3400, 0xFFB87B00}, {0xFFB98718, 0xFFFFE39A}}}};
+             {{0xFF231900, 0xFFFFEBAE}, {0xFF231900, 0xFFFFC94E}, {0xFFD9A322, 0xFFFFF6DA}, {0xFF8A6100, 0xFFD79A17}, {0xFF4A3400, 0xFFB87B00}, {0xFFB98718, 0xFFFFE39A}},
+             {{0xFF260707, 0xFFFFDEDA}, {0xFF260707, 0xFFFF9D95}, {0xFFE0453F, 0xFFFFEFED}, {0xFF8F1B1B, 0xFFD94C44}, {0xFF4C0D0D, 0xFFB92F29}, {0xFFBE342F, 0xFFFFC2BC}}}};
     static final int[][] TINTED = {{0xFF16364A, 0xFFFFFFFF}, {0xFF0A1722, 0xFFDFE9F0}, {0xFF050C12, 0xFF9FB6C4}};   // glass, with the colours
 
-    /** A tile (or a dial, when round) in the chosen look. Yellow when there is something to see to. */
+    boolean red;                                             // what is to be seen to cannot wait: red instead of yellow
+    int[] alert() { return red ? ALARM : YELLOW; }
+
+    /** A tile (or a dial, when round) in the chosen look. Yellow, or red, when there is something to see to. */
     void raised(float x, float y, float w, float h, float radius, float deep, boolean bad, int[] own) {
         boolean col = style == COLOURS && !bad, round = radius > 20;
         if (tile == NEON) {
-            int line = bad ? mix(YELLOW) : col && own != null ? mix(own) : Ui.col(Ui.ACCENT);
+            int line = bad ? mix(red ? RED : YELLOW) : col && own != null ? mix(own) : quiet && alarming ? mix(calm) : Ui.col(Ui.ACCENT);
             r.set(x, y, x + w, y + h);
             dye(Ui.WHITE);
             p.setShader(new LinearGradient(x, y, x + w * .25f, y + h, Ui.blend(Ui.neonFace(line, false, false), Ui.neonFace(line, true, false)),
@@ -216,7 +227,7 @@ abstract class Board extends View {
             Ui.glowing(c, p, r, radius, line, veil, 1);
             return;
         }
-        int[][] t = bad ? TILES[tile][1] : FACES[tile], face = col && tile == GLASS ? tinted : t;
+        int[][] t = bad ? TILES[tile][red ? 2 : 1] : quiet ? QUIET[tile] : FACES[tile], face = col && tile == GLASS ? tinted : t;
         if (tile != BEVEL) box(x, y + deep, w, h, radius, mix(face[2]));
         double a = Math.toRadians(tile == GLASS ? 180 : tile == RELIEF ? 150 : 165);   // the way the light falls, as in the mockups
         float sin = (float) Math.sin(a), cos = (float) Math.cos(a), half = (Math.abs(w * sin) + Math.abs(h * cos)) / 2, cx = x + w / 2, cy = y + h / 2;

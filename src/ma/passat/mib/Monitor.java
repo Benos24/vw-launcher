@@ -11,6 +11,8 @@ final class Monitor extends Board {
     static final int DRIVING = 0, STATE = 1;                 // tabs
 
     private static int tab;                                  // kept when the screen is rebuilt
+    Runnable onService;                                      // long press on the « Service » tile
+    private static final float SERVICE_Y = 215;
     Runnable onState;                                        // the « État » tab comes on screen: the car has to be asked
     int shownTab = -1;                                       // the settings show one tab, whatever the page is on
     private final Slide slide = new Slide(10);
@@ -23,6 +25,7 @@ final class Monitor extends Board {
         setContentDescription("Conduite et état de la voiture");
         GestureDetector g = new GestureDetector(x, new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent e) { return true; }
+            @Override public void onLongPress(MotionEvent e) { if (onService != null) { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onService.run(); } }
             @Override public boolean onSingleTapUp(MotionEvent e) {
                 int i = tabAt(x(e), y(e));
                 if (i < 0 || i == tab) return true;
@@ -33,15 +36,45 @@ final class Monitor extends Board {
                 return true;
             }
         });
-        g.setIsLongpressEnabled(false);   // a slow moment would turn a tap into a long press, and lose it
-        setOnTouchListener((v, e) -> g.onTouchEvent(e));
+        setOnTouchListener((v, e) -> {
+            // only there: elsewhere a slow moment would turn a tap into a long press, and lose it
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) g.setIsLongpressEnabled(tab == STATE && slide.still() && x(e) > 24 && x(e) < 224 && Math.abs(y(e) - SERVICE_Y) < 50);
+            return g.onTouchEvent(e);
+        });
+    }
+
+    // ---------------------------------------------------------------- finger: the home pages own the swipe (HomePager) and lend it when there is a tab on that side
+
+    private float from;
+
+    /** dx: which way the finger goes. False: no tab there, the page itself moves. */
+    boolean take(float dx) {
+        if (drive == null || (dx < 0 ? tab == STATE : tab == DRIVING)) return false;
+        fresh();
+        if (slide.still()) { for (Kept k : kept) k.old(); open[1 - tab] = 0; }
+        slide.take();
+        from = slide.p;
+        return true;
+    }
+
+    /** q: part of the screen the finger has gone over since it took the tab. */
+    void drag(float q) { if (slide.held) { slide.p = Math.max(0, Math.min(1, from - q * 1.15f)); invalidate(); } }
+
+    /** fling: 1 thrown to the left, -1 to the right, 0 let go. */
+    void drop(int fling) {
+        if (!slide.held) return;
+        int was = tab;
+        float gone = slide.p - tab;
+        tab = fling != 0 ? fling > 0 ? STATE : DRIVING : Math.abs(gone) > .15f ? 1 - tab : tab;
+        slide.drop(tab);
+        if (running && tab != was && tab == STATE && onState != null) onState.run();
     }
 
     // ---------------------------------------------------------------- figures
 
-    private String rpm, speed, gear, range, instant, average, fuel, volts, km;
+    private String rpm, speed, gear, range, instant, average, fuel, volts, service;
     private int belt, washer, brake;
-    private boolean fuelBad, voltsBad, beltBad;
+    private boolean fuelBad, voltsBad, beltBad, soon, late;
     // figures that run: rpm, speed, gear, range, fuel used. Where they are (at), where they go (aim); the rings and the digits both show "at"
     private static final float[] FULL = {Drive.MAX_RPM, 240, 6, 1100, 20};
     private final float[] aim = new float[5], at = new float[5];
@@ -53,6 +86,7 @@ final class Monitor extends Board {
     void run(boolean on) {
         if (on == running) return;
         running = on;
+        if (!on) drop(0);   // the camera, or an app, under the finger
         removeCallbacks(tick);
         if (on) { fresh(); if (slide.still()) open[tab] = 0; postOnAnimation(tick); if (tab == STATE && onState != null) onState.run(); }
     }
@@ -74,10 +108,12 @@ final class Monitor extends Board {
                 readAt = 0;   // a new gear is shown on the very next picture
             }
             aim(now);
-            boolean moved = read(now) | slide.step((now - shownAt) / 1000f);
+            boolean said = read(now), moved = said | slide.step((now - shownAt) / 1000f);
+            if (said && slide.held) for (Kept k : kept) k.old();   // a finger may stay there: the figures go on
             // between two messages the car goes on: the aim moves too (Drive.ahead), and the figures only have to soften what the next message sets right
             float step = 1 - (float) Math.exp(-Math.min(100, now - shownAt) / Math.max(25, Math.min(70, gap * .35f)));
-            if (Math.abs(slide.p - tab) < .5f && open[tab] < 1) { open[tab] = Math.min(1, open[tab] + Math.min(50, now - shownAt) / 750f); moved = true; }
+            int seen = slide.p < .5f ? DRIVING : STATE;
+            if (open[seen] < 1) { open[seen] = Math.min(1, open[seen] + Math.min(50, now - shownAt) / 750f); moved = true; }
             if (now < busy) moved = true;
             shownAt = now;
             for (int i = 0; i < at.length; i++) {
@@ -110,7 +146,7 @@ final class Monitor extends Board {
         if (drive == null) {
             if (rpm != null) return false;
             rpm = "2 150"; speed = "87"; gear = "5"; range = "650"; instant = "10,6"; average = "6,4";
-            fuel = "42 litres"; volts = "14,1 volts"; km = "142 380 km";
+            fuel = "42 litres"; volts = "14,1 volts"; service = "5 430 km";
             belt = brake = 1;
             float[] a = {2150, 87, 5, 650, 10.6f};
             System.arraycopy(a, 0, at, 0, a.length);
@@ -121,7 +157,7 @@ final class Monitor extends Board {
         readAt = now;
         String was = said();
         float r = run(d.rpm(now), 0), v = run(d.speed(now), 1), i = run(d.instant(now), 4);
-        int k = d.range(now), l = d.litres(now), dist = d.km(now), e = d.gear(now);
+        int k = d.range(now), l = d.litres(now), e = d.gear(now);
         rpm = Float.isNaN(r) ? "--" : thousands(Math.round(r / 10) * 10);
         speed = n(v, 0);
         gear = e == 0 ? "--" : "" + e;
@@ -130,15 +166,16 @@ final class Monitor extends Board {
         average = n(d.average(), 1);
         fuel = l < 0 ? "--" : l + (l < 2 ? " litre" : " litres");
         volts = Float.isNaN(d.volts(now)) ? "--" : n(d.volts(now), 1) + " volts";
-        km = dist < 0 ? "--" : thousands(dist) + " km";
+        service = d.service.known() ? thousands(Math.max(0, d.service.left())) + " km" : "À régler";
+        soon = d.service.soon(); late = d.service.now();
         belt = d.belt(now); washer = d.washer(now); brake = d.brake(now);
         fuelBad = d.fuelAlert(now); voltsBad = d.batteryAlert(now); beltBad = d.beltAlert(now);
         return !said().equals(was);
     }
 
     private String said() {
-        return rpm + speed + gear + range + instant + average + fuel + volts + km
-                + belt + washer + brake + fuelBad + voltsBad + beltBad;
+        return rpm + speed + gear + range + instant + average + fuel + volts + service
+                + belt + washer + brake + fuelBad + voltsBad + beltBad + soon + late;
     }
     // ---------------------------------------------------------------- drawing
 
@@ -173,7 +210,7 @@ final class Monitor extends Board {
         if (drive == null) return 9999;
         if (t.now == null) { t.now = t.was = s; t.bad = t.wasBad = bad; }
         if (!s.equals(t.now) || bad != t.bad) {
-            boolean tell = (words || bad != t.bad) && !t.now.equals("--");
+            boolean tell = i != 2 && (words || bad != t.bad) && !t.now.equals("--");
             t.was = t.now; t.wasBad = t.bad; t.warn = bad && !t.bad; t.now = s; t.bad = bad;
             t.at = tell ? n : -9999;
             if (tell) busy = Math.max(busy, n + 1400);
@@ -181,10 +218,20 @@ final class Monitor extends Board {
         return n - t.at;
     }
 
+    /** Soft light on the floor under the car, without which a shadow would not show: the colour chosen at night, white by day. */
+    private void ground(float x, float y, float rx, float ry) {
+        float n = (1 - Ui.light) * veil, d = Ui.light * veil;
+        int a = Ui.chosen();
+        if (n > 0) Stage.light(c, x, y, rx, ry, n, new int[]{a, a, a}, new float[]{.34f, .16f, 0}, new float[]{0, .55f, 1});
+        if (d > 0) Stage.light(c, x, y, rx, ry, d, new int[]{0xFFFFFF, 0xFFFFFF, 0xFFFFFF}, new float[]{.5f, .22f, 0}, new float[]{0, .55f, 1});
+    }
+
     private void driving() {
         float o = drive == null ? 1 : open[0], up = soft(o, .1f, 1);
         long g = since(6, gear, false, true);
         int[] a = colour(ORANGE), b = colour(GREEN), d = colour(VIOLET), e = colour(CYAN);
+        ground(640, 575, 440, 62);
+        picture(R.drawable.mo_ombre_f, 295 - 60 * .9287f, 300 + 180 * .9277f, 863 * .9287f, 220 * .9277f, Ui.blend(255, 185) / 255f);
         picture(R.drawable.mo_face, 295, 300, 690, 295, 1);
         card(24, 225, R.drawable.mo_range, "Autonomie", range, "km", null, ring(3) * up, a);
         card(24, 540, R.drawable.mo_drop, "Conso \u2248", instant, "l/100", "moyenne " + average, ring(4) * up, b);
@@ -201,22 +248,28 @@ final class Monitor extends Board {
     }
 
     private void state() {
+        quiet = true;   // frames and signs: never the red or the yellow of an alert because it is the colour chosen
+        ground(636, 480, 480, 150);
+        picture(R.drawable.mo_ombre_t, 203, 176, 866, 500, Ui.blend(255, 160) / 255f);
         picture(R.drawable.mo_top, 263, 196, 746, 421, 1);
         String b = belt < 0 ? "--" : belt == 1 ? "Attachée" : "Détachée", w = washer < 0 ? "--" : washer == 1 ? "Correct" : "À remplir", h = brake < 0 ? "--" : brake == 1 ? "Desserré" : "Serré";
         boolean dry = washer == 0;
         int l = 24, d = 1056;
         int[] p = brake < 0 ? null : brake == 0 ? GREEN : RED;   // handbrake: its sign alone, green when on, red when off
-        line(0, l, 215, R.drawable.mo_belt, "Ceinture", b, beltBad, GREEN);
+        line(0, d, 385, R.drawable.mo_belt, "Ceinture", b, beltBad, GREEN);
         line(1, l, 385, R.drawable.mo_fuel, "Carburant", fuel, fuelBad, GREEN);
-        line(2, l, 555, R.drawable.mo_road, "Kilométrage", km, false, VIOLET);
-        line(3, d, 215, R.drawable.mo_battery, "Batterie", volts, voltsBad, GREEN);
-        line(4, d, 385, R.drawable.mo_washer, "Lave-glace", w, dry, GREEN);
-        line(5, d, 555, R.drawable.mo_brake, "Frein à main", h, false, GREEN, p);
+        red = late;
+        line(2, l, SERVICE_Y, R.drawable.mo_service, "Service", service, soon, VIOLET);
+        red = false;
+        line(3, l, 555, R.drawable.mo_battery, "Batterie", volts, voltsBad, GREEN);
+        line(4, d, 555, R.drawable.mo_washer, "Lave-glace", w, dry, GREEN);
+        line(5, d, 215, R.drawable.mo_brake, "Frein à main", h, false, GREEN, p);
         mark(0, 1, 636, 330, R.drawable.mo_belt, 31, beltBad, belt < 0 ? INK : null);   // nothing said yet: neither good nor bad
         mark(5, 2, 626, 541, R.drawable.mo_brake, 27.5f, false, p == null ? INK : p);
         mark(3, 3, 876, 321, R.drawable.mo_battery, 26, voltsBad, volts.equals("--") ? INK : null);
         mark(4, 4, 890, 435, R.drawable.mo_washer, 25.5f, dry, washer < 0 ? INK : null);
         mark(1, 0, 381, 468, R.drawable.mo_fuel, 29, fuelBad, fuel.equals("--") ? INK : null);
+        quiet = false;
     }
 
     /** Tile of the driving tab: ring, name, figure, and a second line when there is one. All of it in the middle of the tile. */
@@ -263,7 +316,7 @@ final class Monitor extends Board {
 
     private void tile(float x, float cy, int icon, String name, String figure, boolean bad, int[] own, int[] sign) {
         raised(x, cy - 46, 200, 92, 14, 6, bad, own);
-        int col = bad ? mix(YELLOW) : sign != null ? mix(sign) : style == COLOURS ? mix(figure.equals("--") ? INK : own) : mix(INK);
+        int col = bad ? mix(alert()) : sign != null ? mix(sign) : style == COLOURS ? mix(figure.equals("--") ? INK : own) : mix(INK);
         pen(16, 600);
         float n = p.measureText(name);
         pen(22, 700);
@@ -271,14 +324,14 @@ final class Monitor extends Board {
         float g = (in[1] - in[0]) * 40, most = 200 - 24 - 16 - g, f = p.measureText(figure), size = f > most ? 22 * most / f : 22, w = Math.max(n, Math.min(f, most)), left = x + (200 - g - 16 - w) / 2, mid = left + g + 16 + w / 2;
         icon(icon, left, cy, 40, col);
         pen(16, 600); centred(name, mid, cy - 8.2f, mix(INK));
-        pen(size, 700); centred(figure, mid, cy + 19, bad ? mix(YELLOW) : mix(INK));
+        pen(size, 700); centred(figure, mid, cy + 19, bad ? mix(alert()) : mix(INK));
     }
 
     private void mark(int i, int turn, float x, float y, int icon, float size, boolean bad, int[] sign) {
         float o = drive == null ? 1 : open[1], q = soft(o, turn * .13f, turn * .13f + .45f), v = veil;
         long t = drive == null ? 9999 : SystemClock.elapsedRealtime() - turns[i].at;
         if (q <= 0) return;
-        int[] tint = bad ? EDGE : sign != null && sign != INK ? sign : colour(sign == INK ? CYAN : GREEN);
+        int[] tint = bad ? EDGE : sign != null && sign != INK ? sign : fine(sign);
         // a wave when it lights up, one when its state changes, two when something is to be seen to
         if (q < 1) wave(x, y, q, tint);
         if (t < 650) wave(x, y, t / 650f, tint);
@@ -291,6 +344,9 @@ final class Monitor extends Board {
         veil = v;
         c.restore();
     }
+
+    /** All right, or not known yet (INK). */
+    private int[] fine(int[] sign) { return style != COLOURS ? calm : sign == INK ? CYAN : GREEN; }
 
     private void wave(float x, float y, float q, int[] col) {
         float v = veil;
@@ -308,7 +364,7 @@ final class Monitor extends Board {
         c.drawCircle(x, y, 23, p);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(3);
-        dye(mix(bad ? EDGE : sign != null && sign != INK ? sign : colour(sign == INK ? CYAN : GREEN)));
+        dye(mix(bad ? EDGE : sign != null && sign != INK ? sign : fine(sign)));
         c.drawCircle(x, y, 21.5f, p);
         p.setStyle(Paint.Style.FILL);
         glyph(icon, x, y, size, bad ? mix(YELLOW) : sign != null ? mix(sign) : style == COLOURS ? mix(GREEN) : mix(INK));

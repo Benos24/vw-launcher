@@ -27,7 +27,7 @@ final class VolumeBar extends View {
     private final Knob knob;
     private int color, tint;   // tint: colour number of the logo, 0 = its own colours
     private Drawable logo;
-    private String name = "";
+    private String name = "", under;   // title, artist
     private final TextPaint pen = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final Path horn = new Path();
     private float downX;
@@ -44,7 +44,7 @@ final class VolumeBar extends View {
         live(this, o -> ((View) o).invalidate());
     }
 
-    void sound(int color, Drawable logo, int tint, String name) { this.color = color; this.logo = logo; this.tint = tint; this.name = name; invalidate(); }
+    void sound(int color, Drawable logo, int tint, String name, String under) { this.under = under; this.color = color; this.logo = logo; this.tint = tint; this.name = name; invalidate(); }
 
     void set(int level, boolean muted, int max) {
         this.max = max;
@@ -65,6 +65,17 @@ final class VolumeBar extends View {
         int ink = col(OVER);
         pen.setShader(null);
         pen.setStyle(Paint.Style.FILL);
+        float left = logo == null ? px(28) : logo.getBounds().right + px(20), room = px(HORN - 45) - left, size = 26;
+        String title, sub = null;
+        pen.setTypeface(montserrat(getContext(), 600));
+        pen.setTextSize(px(19));
+        if (under != null) sub = TextUtils.ellipsize(under, pen, room, TextUtils.TruncateAt.END).toString();
+        float wide = sub == null ? 0 : pen.measureText(sub);
+        pen.setTypeface(montserrat(getContext(), 800));
+        pen.setTextSize(px(26));
+        while (size > 21 && pen.measureText(name) > room) pen.setTextSize(px(1) * --size);
+        title = TextUtils.ellipsize(name, pen, room, TextUtils.TruncateAt.END).toString();
+        wide = Math.max(wide, pen.measureText(title));
         c.drawColor(blend(scale(color, .2f) | 0xFF000000, pale(color, .2f)));
         if (!muted && level > 0) {
             pen.setColor(0xFFFFFFFF);
@@ -72,7 +83,7 @@ final class VolumeBar extends View {
             c.drawRect(0, 0, x, h, pen);
             pen.setShader(null);
             pen.setColor(ink);
-            boolean crossed = x > px(HORN - 22) && x < px(612 + 95);   // never a line through the figure
+            boolean crossed = x > px(HORN - 22) && x < px(612 + 95) || x > left - px(4) && x < left + wide + px(9);   // never a line through the figure, nor the title
             c.drawRect(x - px(5), 0, x, crossed ? h * .16f : h, pen);
             if (crossed) c.drawRect(x - px(5), h * .84f, x, h, pen);
         }
@@ -89,12 +100,18 @@ final class VolumeBar extends View {
             logo.draw(c);
             c.restore();
         }
-        float left = logo == null ? px(28) : logo.getBounds().right + px(20);
-        pen.setColor(ink);
-        pen.setTypeface(montserrat(getContext(), 800));
         pen.setTextAlign(Paint.Align.LEFT);
-        pen.setTextSize(px(26));
-        text(c, TextUtils.ellipsize(name, pen, px(HORN - 45) - left, TextUtils.TruncateAt.END).toString(), left, cy);
+        pen.setColor(ink);
+        pen.setTextSize(px(1) * size);
+        text(c, title, left, sub == null ? cy : cy - px(13));
+        if (sub != null) {
+            pen.setTypeface(montserrat(getContext(), 600));
+            pen.setTextSize(px(19));
+            pen.setColor(col(OVER2));
+            text(c, sub, left, cy + px(17));
+            pen.setColor(ink);
+            pen.setTypeface(montserrat(getContext(), 800));
+        }
         pen.setTextSize(px(muted ? 34 : h > px(100) ? 66 : 52));
         text(c, muted ? "MUET" : String.valueOf(level), px(612), cy);
         horn(c, px(HORN), cy, px(1) * 1.35f);

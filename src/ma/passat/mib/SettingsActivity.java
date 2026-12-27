@@ -44,7 +44,7 @@ public class SettingsActivity extends Activity {
     private int section, look, apps, sys;   // page shown, tab of Affichage, of Applis, of Système
     private Car car;               // while the car data page (in Système) is shown
     private CarLink link;          // the same, through TWUtil
-    private boolean carPage, light;
+    private boolean carPage, light, bootPage;   // bootPage: BootFiles
     private int bg, rail, ink, soft, card, edge, track, ok, warn, acc, onAcc;
 
     @SuppressWarnings("unchecked") @Override protected void onCreate(Bundle b) {
@@ -78,6 +78,7 @@ public class SettingsActivity extends Activity {
     @Override public void onBackPressed() { 
         if (chooser != null) closeChooser();
         else if (carPage) { carPage = false; build(); }
+        else if (bootPage) { bootPage = false; build(); }
         else leave(super::onBackPressed);
     }
 
@@ -130,7 +131,7 @@ public class SettingsActivity extends Activity {
             final int s = i;
             FrameLayout f = new FrameLayout(this);
             LinearLayout it = railRow(PAGE_ICONS[i], PAGES[i], i == section);
-            it.setOnClickListener(v -> leave(() -> { section = s; carPage = false; build(); arrive(); }));
+            it.setOnClickListener(v -> leave(() -> { section = s; carPage = bootPage = false; build(); arrive(); }));
             f.addView(it, new FrameLayout.LayoutParams(-1, -1));
             if (i == 4 && todo) {
                 View dot = new View(this);
@@ -185,7 +186,7 @@ public class SettingsActivity extends Activity {
             case 2: navigation(); break;
             case 3: applications(); break;
             case 4: permissions(); break;
-            default: if (carPage) carData(); else system();
+            default: if (carPage) carData(); else if (bootPage) bootFiles(); else system();
         }
     }
 
@@ -292,13 +293,15 @@ public class SettingsActivity extends Activity {
         p.black = yes("bg_black", false);
         p.accent = shade(day);
         p.h24 = yes("h24", true);
+        p.info = num("top_info", 0) & 3;
+        p.mediaTop = yes("media_top", false);
         p.vw = yes("vw_icons", true);
         p.left = yes("apps_left", false);
         p.bare = !yes("mini_on", true);
         p.player = Math.min(2, num("mini_style", 0));
         p.tiles = num("tile_look", Ui.NEON);
         p.own = yes("media_own", false);
-        p.title = prefs.getBoolean("car_title_on", true) ? prefs.getString("car_title", "Welcome Amine").trim() : "";
+        p.title = prefs.getBoolean("car_title_on", true) ? prefs.getString("car_title", Ui.TITLE).trim() : "";
         return p;
     }
 
@@ -474,7 +477,7 @@ public class SettingsActivity extends Activity {
     }
 
     /** The look the launcher was designed with. The day / night choice and the windows are left as they are. */
-    private static final Object[][] ORIGINAL = {{"accent", CYAN}, {"bg_black", false}, {"mini_style", 0}, {"mini_on", true}, {"apps_left", false}, {"tile_look", Ui.NEON}, {"media_own", false}, {"vw_icons", true},
+    private static final Object[][] ORIGINAL = {{"accent", CYAN}, {"bg_black", false}, {"mini_style", 0}, {"mini_on", true}, {"apps_left", false}, {"top_info", 0}, {"tile_look", Ui.NEON}, {"media_own", false}, {"media_top", false}, {"bye", Goodbye.TILES}, {"vw_icons", true},
             {"mon_style", Monitor.PLAIN}, {"mon_tile", Monitor.NEON}, {"mon_dial", Dials.METAL}};
 
     private static final String[] VIEWS = {"Tuiles", "Voiture", "Conduite", "Performance"}, WINDOWS = {"Climatisation", "Radar", "Portes", "Volume"};
@@ -491,11 +494,13 @@ public class SettingsActivity extends Activity {
         LinearLayout side = col(this);
         side.addView(say(look == 4 ? "Fenêtre affichée" : "Page affichée", 20, 700, ink));
         String[] names = look == 4 ? WINDOWS : VIEWS;
+        int[] pages = SHOWN.clone();
+        if (look == 3) { names = names.clone(); names[0] = "Au revoir"; pages[0] = Preview.BYE; }
         LinearLayout r = null;
         for (int i = 0; i < 4; i++) {
             final int n = i;
             if (i % 2 == 0) side.addView(r = row(this), at(-1, 50, 0, i == 0 ? 10 : 8));
-            r.addView(chip(names[i], 18, look == 4 ? window == WHAT[i] : shown == SHOWN[i], () -> { if (look == 4) window = WHAT[n]; else shown = SHOWN[n]; refresh(); }), share(50, i % 2 * 8));
+            r.addView(chip(names[i], 18, look == 4 ? window == WHAT[i] : shown == pages[i], () -> { if (look == 4) window = WHAT[n]; else shown = pages[n]; refresh(); }), share(50, i % 2 * 8));
         }
         side.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
         boolean changed = !draft.isEmpty();
@@ -526,14 +531,17 @@ public class SettingsActivity extends Activity {
             }
             choice(o, "Applis", "apps_left", false, new Object[]{false, true}, "À droite", "À gauche");
             choice(o, "Heure", "h24", true, new Object[]{true, false}, "24 heures", "12 heures");
+            choice(o, "Infos en haut", "top_info", 0, new Object[]{0, 1, 2, 3}, "Rien", "Date", "Température", "Les deux");
         } else if (look == 2) {
             choice(o, "Style", "tile_look", Ui.NEON, new Object[]{Ui.NEON, Ui.RAISED, LIKE_BAR, TWO_LINES, OUTLINE, BEVEL}, "Néon", "Relief", "Barres", "Deux lignes", "Contour fin", "Biseau");
             choice(o, "Lecteur", "media_own", false, new Object[]{false, true}, "Couleur choisie", "Selon la source");
+            choice(o, "Tuile audio", "media_top", false, new Object[]{false, true}, "En bas", "En haut");
             choice(o, "Icônes", "vw_icons", true, new Object[]{true, false}, "Style VW", "D'origine");
         } else if (look == 3) {
             choice(o, "Tuiles", "mon_tile", Monitor.NEON, new Object[]{Monitor.NEON, Monitor.GLASS, Monitor.RELIEF, Monitor.BEVEL}, "Néon", "Verre", "Relief", "Biseau");
             choice(o, "Couleurs", "mon_style", Monitor.PLAIN, new Object[]{Monitor.PLAIN, Monitor.COLOURS}, "Assorties", "Variées");
             choice(o, "Jauges", "mon_dial", Dials.METAL, new Object[]{0, 1}, "Relief", "Sport");
+            choice(o, "Au revoir", "bye", Goodbye.TILES, new Object[]{Goodbye.TILES, Goodbye.CENTRED, Goodbye.OFF}, "Avec tuiles", "Centré", "Aucun");
         } else {
             String[][] kinds = {{"Planche", "Bandeau", "D'origine"}, {"Texte", "Voiture", "Fenêtre", "D'origine"}, {"En grand", "Fenêtre", "D'origine"}, {"Cadran", "D'origine"}};
             Object[][] values = {{0, 1, Popup.OFF}, {Popup.BIG, Popup.BARE, Popup.SMALL, Popup.OFF}, {0, 1, Popup.OFF}, {0, Popup.OFF}};
@@ -573,9 +581,10 @@ public class SettingsActivity extends Activity {
 
     /** The picture goes to a page where the choice just made can be seen. */
     private void lookAt(String key) {
-        if (key.equals("mon_dial")) shown = Preview.GAUGES;
+        if (key.equals("bye")) shown = Preview.BYE;
+        else if (key.equals("mon_dial")) shown = Preview.GAUGES;
         else if (key.equals("mon_tile") || key.equals("mon_style")) { if (shown != Preview.GAUGES) shown = Preview.DRIVING; }
-        else if (key.equals("tile_look") || key.equals("media_own")) shown = Preview.HOME;
+        else if (key.equals("tile_look") || key.equals("media_own") || key.equals("top_info") || key.equals("media_top")) shown = Preview.HOME;
         for (int w : WHAT) if (key.equals(Popups.key(w))) window = w;
     }
 
@@ -601,14 +610,24 @@ public class SettingsActivity extends Activity {
         FrameLayout f = new FrameLayout(this);
         f.addView(preview(Preview.CAR_BARS, day), new FrameLayout.LayoutParams(-1, -1));
         Board b;
-        if (shown == Preview.DRIVING) { Monitor m = new Monitor(this, null); m.shownTab = Monitor.DRIVING; b = m; }
+        if (shown == Preview.BYE) {
+            int l = num("bye", Goodbye.TILES);
+            if (l == Goodbye.OFF) {
+                TextView t = lines(say("Rien de plus à la coupure du contact", 24, 700, day ? Ui.DARK : Ui.WHITE));
+                t.setGravity(Gravity.CENTER);
+                f.addView(t, new FrameLayout.LayoutParams(-1, -1));
+                return f;
+            }
+            b = new Goodbye(this, null, l, true);
+        }
+        else if (shown == Preview.DRIVING) { Monitor m = new Monitor(this, null); m.shownTab = Monitor.DRIVING; b = m; }
         else { Performance p = new Performance(this, null); p.look = num("mon_dial", Dials.METAL); b = p; }
         b.tile = num("mon_tile", Monitor.NEON);
         b.style = num("mon_style", Monitor.PLAIN);
         b.byDay = day;
         b.accent = shade(day);
-        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-1, -2);
-        p.topMargin = px(85 * 620 / 1280f);
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-1, shown == Preview.BYE ? -1 : -2);
+        if (shown != Preview.BYE) p.topMargin = px(85 * 620 / 1280f);
         f.addView(b, p);
         return f;
     }
@@ -683,7 +702,7 @@ public class SettingsActivity extends Activity {
         String[] names = {"Appli GPS", "Appli de la tuile Météo", "Appli de la tuile Boussole", "Appli de musique"};
         for (int i = 0; i < 4; i++) {
             Object[] z = Preview.TILES[i];
-            f.addView(zone((String) z[0], names[i], 14, 3.5f), spot((int) z[1], (int) z[2], (int) z[3] - (int) z[1], (int) z[4] - (int) z[2], k));
+            f.addView(zone((String) z[0], names[i], 14, 3.5f), spot((int) z[1], (int) z[2] + Preview.shift((String) z[0], prefs.getBoolean("media_top", false)), (int) z[3] - (int) z[1], (int) z[4] - (int) z[2], k));
         }
         r.addView(f, lp(728, 413));
         LinearLayout s = col(this);
@@ -711,11 +730,11 @@ public class SettingsActivity extends Activity {
         page.addView(r, at(-1, -2, 0, 12));
         LinearLayout end = row(this);
         View write = button(R.drawable.ms_edit, "Modifier", false);
-        write.setOnClickListener(v -> ask("Titre au-dessus de la voiture", "car_title", "Welcome Amine"));
+        write.setOnClickListener(v -> ask("Titre au-dessus de la voiture", "car_title", Ui.TITLE));
         end.addView(write, lp(-2, 54));
         end.addView(gap(this, 18));
         end.addView(knob(prefs.getBoolean("car_title_on", true)));
-        page.addView(line(R.drawable.mib_car, "Titre au-dessus de la voiture", "« " + prefs.getString("car_title", "Welcome Amine") + " »", end, () -> flip("car_title_on")), at(-1, 88, 0, 14));
+        page.addView(line(R.drawable.mib_car, "Titre au-dessus de la voiture", "« " + prefs.getString("car_title", Ui.TITLE) + " »", end, () -> flip("car_title_on")), at(-1, 88, 0, 14));
         page.addView(say("Sur l'accueil, un appui long sur une tuile permet aussi d'y mettre un widget Android.", 18, 600, soft), at(-1, -2, 0, 12));
     }
 
@@ -934,8 +953,8 @@ public class SettingsActivity extends Activity {
                 () -> open(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, me))));
         String line = sleepLine();
         if (line != null) {   // Android does not let us read that list: only that the driver went there
-            Grant g = new Grant(R.drawable.ms_directions_car_f, "Contact coupé", prefs.getBoolean("sleep_seen", false),
-                    HomeService.running ? "Cochez VW Launcher dans la liste" : "Ouvrez « " + line + " », cochez VW Launcher",
+            Grant g = new Grant(R.drawable.ms_directions_car_f, "Veille de l'écran", prefs.getBoolean("sleep_seen", false),
+                    HomeService.running ? "« " + line + " » : cochez VW Launcher" : "Ouvrez « " + line + " », cochez VW Launcher",
                     () -> { prefs.edit().putBoolean("sleep_seen", true).apply(); sleepList(line); });
             g.done = "Déjà ouvert";
             l.add(g);
@@ -1059,9 +1078,50 @@ public class SettingsActivity extends Activity {
         page.addView(line(R.drawable.ms_car_gear_f, "Fenêtres d'origine du TS10", unitAdvice(), more(), this::unitCar), at(-1, 100, 0, 16));
         two(line(R.drawable.ms_speed_f, "Infos voiture", "Page d'essai, en direct", more(), () -> { carPage = true; refresh(); arrive(); }),
                 line(R.drawable.ms_car_repair_f, "Diagnostic", "À prendre en photo", more(), this::report));
-        page.addView(line(R.drawable.ms_restart_alt, "Tout remettre à zéro", "Efface raccourcis, applis choisies, adresses, couleurs et noms", more(), () -> new Dlg(this, "Tout remettre à zéro ?")
+        two(line(R.drawable.ms_power_settings_new, "Logo et animation", "Au démarrage du TS10, provisoire", more(), () -> { bootPage = true; refresh(); arrive(); }),   // BootFiles
+                line(R.drawable.ms_restart_alt, "Tout remettre à zéro", "Efface tous vos choix", more(), () -> new Dlg(this, "Tout remettre à zéro ?")
                 .message("Raccourcis, applis choisies, adresses, couleurs et noms seront effacés.")
-                .key("Annuler", null).redKey("Remettre à zéro", this::reset).show()), at(-1, 100, 0, 16));
+                .key("Annuler", null).redKey("Remettre à zéro", this::reset).show()));
+    }
+
+    /** BootFiles, provisional: the start-up logo and animation, laid where the unit's own apps take them. */
+    private void bootFiles() {
+        View out = button(R.drawable.ms_arrow_back, "Système", false);
+        out.setOnClickListener(v -> { bootPage = false; refresh(); });
+        LinearLayout r = row(this);
+        r.addView(out, lp(-2, 54));
+        head("Logo et animation", r);
+        boolean may = BootFiles.allowed(), logo = may && BootFiles.there(BootFiles.LOGOS), anim = may && BootFiles.there(BootFiles.ANIMATION);
+        page.addView(line(R.drawable.ms_settings_f, "1. Autoriser la copie", may ? "C'est fait" : "Activez l'accès aux fichiers pour VW Launcher, puis revenez", may ? icon(this, R.drawable.ms_check, ok, 40) : more(), () -> open(BootFiles.allow(this))), at(-1, 100, 0, 18));
+        page.addView(line(R.drawable.ms_car_gear_f, "2. Installer le logo", "La page Logo du TS10 s'ouvre : choisissez « logo-vw »", copied(logo),
+                () -> lay(BootFiles.LOGOS, BootFiles.LOGO_APP, "Choisissez « logo-vw »")), at(-1, 100, 0, 16));
+        page.addView(line(R.drawable.ms_restart_alt, "3. Installer l'animation", "Boot Animation s'ouvre : touche Menu, importer, mot de passe « Topway »", copied(anim),
+                () -> lay(BootFiles.ANIMATION, BootFiles.ANIMATION_APP, "Menu, importer, mot de passe Topway")), at(-1, 100, 0, 16));
+        if (logo || anim) page.addView(line(R.drawable.ms_delete, "4. Effacer les copies", "Quand le démarrage est bon : le logo et l'animation installés restent", more(),
+                () -> { BootFiles.erase(); refresh(); }), at(-1, 100, 0, 16));
+    }
+
+    /** Copied, not installed: only the unit's app knows that. */
+    private View copied(boolean done) { return done ? say("Copié", 20, 800, ok) : more(); }
+
+    private boolean laying;
+
+    private void lay(String[] files, Intent app, String hint) {
+        if (!BootFiles.allowed()) { open(BootFiles.allow(this)); return; }
+        if (laying) return;
+        laying = true;
+        new Thread(() -> {
+            String no = null;
+            try { BootFiles.copy(this, files); } catch (Exception e) { no = String.valueOf(e.getMessage()); }
+            String failed = no;
+            runOnUiThread(() -> {
+                laying = false;
+                if (isFinishing()) return;
+                if (failed != null) { toast(this, "Copie impossible : " + failed); return; }
+                refresh();
+                if (open(app)) toast(this, hint);
+            });
+        }).start();
     }
 
     /** The app opened behind the home screen at each start, and how long after. */

@@ -72,9 +72,8 @@ public class MainActivity extends Activity {
     private boolean vw;
 
     private TextView clock, date, temp, mediaTime, weatherTemp, weatherDesc, weatherCity, mediaTitle, mediaArtist, mediaEnd;
-    private ImageView tempIcon, weatherIcon, mediaArt, playIcon, netIcon, gpsIcon;
+    private ImageView tempIcon, weatherIcon, mediaArt, playIcon, netIcon;
     private View mediaBar, mediaFill, mediaKnob;
-    private long lastFix;
     private ConnectivityManager.NetworkCallback netCb;
     private AppWidgetHost host;
     private AppWidgetManager awm;
@@ -116,7 +115,6 @@ public class MainActivity extends Activity {
     private Performance perf;             // slides up over the pages, whichever they are
     private boolean perfOn;
     private android.animation.ValueAnimator perfAway;   // on its way back to the page with the car
-    private int lastSide = TILES;         // of the two pages beside the car, the one seen last
     private View perfLit;                 // light behind its button
     static float geoid;                   // metres between the altitude of the GPS and the one above the sea, here
     private View mapTileView;
@@ -149,8 +147,9 @@ public class MainActivity extends Activity {
         awm = AppWidgetManager.getInstance(this);
         host = new AppWidgetHost(this, WIDGETS);
         nav = new NavWindow(this);
+        keyOff = KeyOff.of(this);
         tw = new Tw(this, new Tw.Listener() {
-            @Override public void onCar() { showCar(); followVolume(); popups.follow(); }
+            @Override public void onCar() { if (bye != null) bye.invalidate(); showCar(); followVolume(); popups.follow(); }
             @Override public void onMedia() { if (tw.source != pickedSource || tw.phone != pickedPhone || tw.goneAt != pickedGone) refreshController(); showMedia(); }
             @Override public void onReverse(boolean on) { MainActivity.this.onReverse(on); }
             @Override public void onIgnition(boolean on) { MainActivity.this.onIgnition(on); }
@@ -174,7 +173,7 @@ public class MainActivity extends Activity {
         // Service or boot start, then Home: Android makes a second copy of this screen. Two copies fight over the map: keep the newest.
         if (home != null && home != this) home.finishAndRemoveTask();
         home = this;
-        HomeService.changed = () -> ui.post(() -> { popups.close(); rebuild(); popups.refresh(); });
+        HomeService.changed = () -> ui.post(() -> { goodbyeOver(); popups.close(); rebuild(); popups.refresh(); });
         netCb = new ConnectivityManager.NetworkCallback() {
             @Override public void onAvailable(Network n) { ui.post(() -> { updateIndicators(); nextWeather = 0; refreshWeather(); }); }
             @Override public void onCapabilitiesChanged(Network n, NetworkCapabilities c) { ui.post(MainActivity.this::updateIndicators); }
@@ -386,6 +385,7 @@ public class MainActivity extends Activity {
         unregisterReceiver(tick);
         unregisterReceiver(packages);
         passed();
+        goodbyeOver();
         popups.close();
         removeSheets(false);
         try { msm.removeOnActiveSessionsChangedListener(sessionsCb); } catch (Exception ignored) { }
@@ -527,6 +527,7 @@ public class MainActivity extends Activity {
     /** They come back with the same state. */
     private void camera(boolean on) {
         camera = on;
+        if (on) goodbyeOver();
         popups.reversing();
         if (on) { dropDrawer(); Ui.closeDialogs(); dropOld(); }
         if (on && barSheet != null && !gone()) coverFoot();   // coming out, the unit's black window stays longer over the real one
@@ -539,9 +540,64 @@ public class MainActivity extends Activity {
         if (carSheet != null) carSheet.cover(on);   // the menu is closed, and only a finger on this screen opens it
     }
 
+    // ---------------------------------------------------------------- key off: goodbye, as on the recent Volkswagens
+
+    private Sheet byeSheet;
+    private Goodbye bye;
+    private boolean gone;                                     // key off
+    private KeyOff keyOff;
+    private static final int BYE_MS = 20_000;                 // the unit has gone dark long before, unless it is set to stay on
+
+    boolean leaving() { return bye != null; }
+
+    private void goodbye() {
+        if (gone) return;   // said twice when the unit goes from standby to sleep
+        gone = true;
+        keyOff.off();
+        int look = Goodbye.look(this);
+        boolean service = HomeService.running, high = away();
+        if (look == Goodbye.OFF || camera || tw.reversing || isDestroyed() || !service && !Settings.canDrawOverlays(this)) return;
+        android.graphics.Rect r = new android.graphics.Rect();
+        if (high || homePager == null || homePager.getWidth() == 0) {
+            high = true;
+            android.util.DisplayMetrics m = new android.util.DisplayMetrics();
+            getWindowManager().getDefaultDisplay().getRealMetrics(m);
+            r.set(0, 0, m.widthPixels, m.heightPixels);
+        } else {
+            int[] at = new int[2];
+            homePager.getLocationOnScreen(at);
+            r.set(at[0], at[1], at[0] + homePager.getWidth(), at[1] + homePager.getHeight());
+        }
+        Ui.closeDialogs();
+        bye = new Goodbye(this, tw, look, high);
+        bye.style = prefs.getInt("mon_style", Monitor.PLAIN);
+        bye.tile = prefs.getInt("mon_tile", Monitor.NEON);
+        bye.setBackground(ground(high ? 0 : px(88)));
+        bye.setContentDescription("Au revoir");
+        bye.setOnTouchListener((v, e) -> { if (e.getActionMasked() == MotionEvent.ACTION_DOWN || e.getActionMasked() == MotionEvent.ACTION_OUTSIDE) ui.post(goodbyeOver); return true; });
+        byeSheet = new Sheet(this, bye, service);
+        byeSheet.place(r);
+        byeSheet.show(true);
+        popups.refresh();   // the door one opens to leave says nothing new: no window over it
+        ui.postDelayed(goodbyeOver, BYE_MS);
+    }
+
+    private final Runnable goodbyeOver = this::goodbyeOver;
+    private void goodbyeOver() {
+        ui.removeCallbacks(goodbyeOver);
+        if (bye == null) return;
+        byeSheet.remove();
+        byeSheet = null;
+        bye = null;
+        popups.refresh();
+    }
+
     /** Key off: what is not saved is lost, the unit may close every app in its sleep. Key on: the map may be gone, everything is checked. */
     private void onIgnition(boolean on) {
-        if (!on) { savePlace(); saveReport(); return; }
+        if (!on) { savePlace(); goodbye(); saveReport(); return; }
+        gone = false;
+        keyOff.back();
+        goodbyeOver();
         popups.started();
         HomeService.wake();
         startSoon();
@@ -631,7 +687,7 @@ public class MainActivity extends Activity {
 
     private boolean stillOld;
 
-    /** Weather and compass as they are now, where the picture has them. */
+    /** The upper tiles as they are now, where the picture has them. */
     private void drawRow(Canvas c) { drawTiles(c, tilesRow); }
 
     private void drawTiles(Canvas c, View v) {
@@ -828,19 +884,16 @@ public class MainActivity extends Activity {
         r.setPadding(px(appsLeft ? 0 : 18), 0, px(appsLeft ? 18 : 0), 0);
         all.setClipToPadding(false);   // the shadow of the cover spreads outside its box
         all.setClipChildren(false);
-        clock = text(this, "", 34, INK, true);
+        boolean alone = (prefs.getInt("top_info", 0) & 3) == 0;   // neither date nor temperature: clock and Wi-Fi a little larger
+        clock = text(this, "", alone ? 40 : 34, INK, true);
         clock.setTypeface(montserrat(700));
         clock.setOnLongClickListener(v -> { openSettings(); return true; });
         r.addView(clock);
-        r.addView(gap(this, 14));
-        netIcon = icon(this, R.drawable.ms_wifi_off, DIM, 26);
+        r.addView(gap(this, alone ? 16 : 14));
+        netIcon = icon(this, R.drawable.ms_wifi, OFFLINE, alone ? 32 : 26);
         netIcon.setContentDescription("Connexion Internet");
         r.addView(netIcon);
-        r.addView(gap(this, 10));
-        gpsIcon = icon(this, R.drawable.ms_location_on, DIM, 24);
-        gpsIcon.setContentDescription("Position GPS");
-        r.addView(gpsIcon);
-        View infoSep = separator(this);
+        infoSep = separator(this);
         ((LinearLayout.LayoutParams) infoSep.getLayoutParams()).setMargins(px(16), 0, 0, 0);
         r.addView(infoSep);
         // | 12°C |   Jeudi 17 Décembre   |  the temperature centred between its two lines, the date in the space left
@@ -904,8 +957,6 @@ public class MainActivity extends Activity {
     /** Always there, as on the original screen: opens Conduite / État at once, and goes back with a second press. */
     private View statusButton() {
         FrameLayout f = (FrameLayout) barIcon(R.drawable.mib_car, 44, "État de la voiture", v -> carStatus());
-        ImageView car = (ImageView) f.getChildAt(0);
-        tint(car, INK);
         f.setLayoutParams(new LinearLayout.LayoutParams(px(76), -1));
         statusLit = new View(this);
         statusLit.setBackground(new Duo(box(veil(accent, 0x33), 16, 0, 0), box(veil(dayAccent(), 0x29), 16, 0, 0), true));
@@ -920,7 +971,7 @@ public class MainActivity extends Activity {
         closeDrawer();
         stayPerformance();
         if (homePage != MONITOR) beforeStatus = homePage; else if (!perfOn) { showHomePage(beforeStatus, true); return; }
-        if (perfOn) { homePage = lastSide = MONITOR; performance(false); } else showHomePage(MONITOR, true);
+        if (perfOn) { homePage = MONITOR; performance(false); } else showHomePage(MONITOR, true);
     }
 
     private View gridButton() {
@@ -977,17 +1028,18 @@ public class MainActivity extends Activity {
         for (int i = 0; i < 4; i++) r.addView(slot("bot" + i, 48, 92));   // the driver's shortcuts on the left, the launcher's own buttons on the right
         r.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         r.addView(separator(this));
-        ViewGroup dials = (ViewGroup) barIcon(R.drawable.mo_perf, 54, "Performance", v -> performance(!perfOn));
+        ViewGroup dials = (ViewGroup) barIcon(R.drawable.mo_perf, 52, "Performance", v -> performance(!perfOn));
         dials.setForeground(null);   // its light answers at once: a ripple had the whole bar drawn again on each picture of the page coming up
         perfLit = new View(this);
         perfLit.setBackground(new Duo(box(veil(accent, 0x33), 16, 0, 0), box(veil(dayAccent(), 0x29), 16, 0, 0), true));
         perfLit.setAlpha(perfOn ? 1 : 0);
         dials.addView(perfLit, 0, new FrameLayout.LayoutParams(px(76), px(54), Gravity.CENTER));   // below the strip of the car page that lies on the bar
         r.addView(dials);
-        r.addView(barIcon(R.drawable.ms_volume_up_f, 58, "Volume", v -> volumeKey()));
-        ViewGroup mode = (ViewGroup) barIcon(R.drawable.ms_sunny_f, 52, "", v -> setDay(!day));
+        r.addView(barIcon(R.drawable.ms_volume_up_f, 56, "Volume", v -> volumeKey()));
+        ViewGroup mode = (ViewGroup) barIcon(R.drawable.ms_sunny_f, 50, "", v -> setDay(!day));
+        android.graphics.drawable.Drawable sun = Ui.metal(this, R.drawable.ms_sunny_f, 50), moon = Ui.metal(this, R.drawable.ms_dark_mode_f, 50);
         sign = () -> {
-            ((ImageView) mode.getChildAt(0)).setImageResource(day ? R.drawable.ms_dark_mode_f : R.drawable.ms_sunny_f);
+            ((ImageView) mode.getChildAt(0)).setImageDrawable(day ? moon : sun);
             mode.setContentDescription(day ? "Passer en mode nuit" : "Passer en mode jour");
         };
         sign.run();
@@ -1020,7 +1072,10 @@ public class MainActivity extends Activity {
 
     private View barIcon(int res, float size, String desc, View.OnClickListener l) {
         FrameLayout f = new FrameLayout(this);
-        f.addView(icon(this, res, ACCENT, size), new FrameLayout.LayoutParams(px(size), px(size), Gravity.CENTER));
+        ImageView v = new ImageView(this);   // raised metal, never the colour of the theme
+        v.setImageDrawable(Ui.metal(this, res, size));
+        v.setScaleType(ImageView.ScaleType.CENTER);
+        f.addView(v, new FrameLayout.LayoutParams(px(size * 1.4f), px(size * 1.4f), Gravity.CENTER));
         f.setContentDescription(desc);
         f.setOnClickListener(l);
         f.setLayoutParams(new LinearLayout.LayoutParams(px(92), -1));
@@ -1038,6 +1093,7 @@ public class MainActivity extends Activity {
         monitor.style = prefs.getInt("mon_style", Monitor.PLAIN);
         monitor.tile = prefs.getInt("mon_tile", Monitor.NEON);
         monitor.onState = tw::askState;
+        monitor.onService = this::service;
         monitor.prepare();
         homePages = new View[]{homeTiles(), homeCar(), monitor};
         int at = perfOn && perf != null ? perf.page() : 0;   // the home screen drawn again under it: same page
@@ -1116,10 +1172,10 @@ public class MainActivity extends Activity {
         }
     };
 
-    /** Button of the top bar: always by way of the page with the car, then on to the side that was not seen last. */
+    /** Button of the top bar: from one home page to the other. « Conduite » and « État » only open with their own button. */
     private void nextPage() {
         closeDrawer();
-        if (!perfOn) { showHomePage(homePage != CAR ? CAR : lastSide == MONITOR ? TILES : MONITOR, true); return; }
+        if (!perfOn) { showHomePage(homePage == CAR ? TILES : CAR, true); return; }
         if (perfAway != null || homePager.getWidth() == 0) return;
         perf.animate().cancel();   // still coming up
         perf.setTranslationY(0);
@@ -1167,7 +1223,6 @@ public class MainActivity extends Activity {
         ui.removeCallbacks(showNavRunnable);
         homePage = target;
         statusLight();
-        if (target != CAR) lastSide = target;
         if (carSheet != null && !gone() && (animate || target != TILES)) carSheet.show(true);
         if (target == MONITOR && !gone() && !tw.reversing) monitor.run(true);
         for (int i = 0; i < homePages.length; i++) {
@@ -1204,7 +1259,8 @@ public class MainActivity extends Activity {
      */
     private class HomePager extends FrameLayout {
         private float downX, downY, base;   // base: where the pages were when the finger took them
-        private boolean swiped, over;   // over: the finger is on the performance page
+        private boolean swiped, over, tabs, locked;   // locked: « Conduite » and « État » are left with a button, the finger does not move them; over: the finger is on the performance page; tabs: it goes from « Conduite » to « État » or back
+        private float tabX;
         private int finger;
         private android.view.VelocityTracker vt;
         private final int slop = ViewConfiguration.get(MainActivity.this).getScaledTouchSlop() * 2;
@@ -1213,11 +1269,22 @@ public class MainActivity extends Activity {
             float dx = e.getX() - downX, dy = e.getY() - downY;
             if (Math.abs(dx) <= slop || Math.abs(dx) <= 1.5f * Math.abs(dy)) return;
             swiped = true;
+            tabs = homePage == MONITOR && Math.abs(homePages[MONITOR].getTranslationX() - pageAt(MONITOR, -MONITOR * homePager.getWidth())) < 2 && monitor.take(dx);
+            if (tabs) {
+                tabX = Math.abs(dx) < px(40) ? e.getX() : downX;   // without a jump; a quick one has already gone far
+                stopTap(e);
+                return;
+            }
+            locked = homePage == MONITOR;
+            if (locked) { stopTap(e); return; }
             ui.removeCallbacks(pagesSettled);
             for (View v : homePages) v.animate().cancel();   // a new swipe takes over the one still sliding, from where it is
             base = homePages[1].getTranslationX() - homePager.getWidth();
             if (carSheet != null) carSheet.show(true);
             if (homePage != TILES) monitor.run(true);
+            stopTap(e);
+        }
+        private void stopTap(MotionEvent e) {
             MotionEvent cancel = MotionEvent.obtain(e);
             cancel.setAction(MotionEvent.ACTION_CANCEL);
             super.dispatchTouchEvent(cancel);
@@ -1234,7 +1301,7 @@ public class MainActivity extends Activity {
             }
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    downX = e.getX(); downY = e.getY(); swiped = false; finger = e.getPointerId(0);
+                    downX = e.getX(); downY = e.getY(); swiped = tabs = locked = false; finger = e.getPointerId(0);
                     touching = true;
                     barBack();   // the pages get the finger: no panel is in front
                     if (tw.reversing) { tw.reversing = false; onReverse(false); }   // nor the camera: its end was missed
@@ -1245,9 +1312,10 @@ public class MainActivity extends Activity {
                     if (e.findPointerIndex(finger) != 0) break;   // the first finger left: the page stays where it is
                     float dx = e.getX() - downX;
                     if (!swiped) claim(e);
-                    if (swiped) {
-                        float at = base + dx;   // page follows the finger, never past the first or last one
-                        at = Math.max(-(homePages.length - 1) * getWidth(), Math.min(0, at));
+                    if (tabs) monitor.drag((e.getX() - tabX) / getWidth());
+                    else if (swiped && !locked) {
+                        float at = base + dx;   // page follows the finger, never past the tiles nor the car (unless taken on its way back from « Conduite »)
+                        at = Math.max(Math.min(base, -CAR * getWidth()), Math.min(0, at));
                         for (int i = 0; i < homePages.length; i++) homePages[i].setTranslationX(pageAt(i, at));
                         topFollowsPages();
                     }
@@ -1256,13 +1324,14 @@ public class MainActivity extends Activity {
                 case MotionEvent.ACTION_CANCEL:
                     touching = false;
                     if (!swiped && e.getActionMasked() == MotionEvent.ACTION_UP) claim(e);   // flick too quick to send any move: not a tap
-                    if (swiped) {
+                    if (swiped && !locked) {
                         float d = e.getX() - downX, v = 0;
                         if (vt != null) { vt.addMovement(e); vt.computeCurrentVelocity(1000); v = vt.getXVelocity(); }
                         boolean fling = Math.abs(v) > 350 && Math.signum(v) == Math.signum(d);
+                        if (tabs) { boolean up = e.getActionMasked() == MotionEvent.ACTION_UP && e.getPointerId(0) == finger; if (up) monitor.drag((e.getX() - tabX) / getWidth()); monitor.drop(up && fling ? d < 0 ? 1 : -1 : 0); break; }
                         if (e.getPointerId(0) != finger || e.getActionMasked() == MotionEvent.ACTION_CANCEL) { d = homePage - (1 - homePages[1].getTranslationX() / getWidth()); d = d > .5f ? getWidth() : d < -.5f ? -getWidth() : 0; v = 0; }   // the nearest page
                         int target = homePage + (d < -getWidth() / 10f || fling && d < 0 ? 1 : d > getWidth() / 10f || fling && d > 0 ? -1 : 0);
-                        showHomePage(Math.max(0, Math.min(homePages.length - 1, target)), true);
+                        showHomePage(Math.max(0, Math.min(CAR, target)), true);
                     }
                     break;
             }
@@ -1297,48 +1366,68 @@ public class MainActivity extends Activity {
         live(glow, o -> ((View) o).setAlpha(black ? 0 : 1 - light));
         ImageView car = new ImageView(this);
         car.setImageResource(R.drawable.cc_car);
+        ((android.graphics.drawable.BitmapDrawable) car.getDrawable()).setMipMap(true);   // shown smaller than it is: smooth rims
         car.setAdjustViewBounds(true);
         car.setContentDescription("Volkswagen Passat CC");
         // Car, with the optional title centred over it (same box = same centre, like the mockup).
         LinearLayout carBox = col(this);
         carBox.setGravity(Gravity.CENTER_HORIZONTAL);
-        String title = prefs.getString("car_title", "Welcome Amine").trim();
+        String title = prefs.getString("car_title", Ui.TITLE).trim();
         boolean withTitle = prefs.getBoolean("car_title_on", true) && !title.isEmpty();
         if (withTitle) {
             TextView tt = new TextView(this);
             tt.setText(title);
             ink(tt, INK);
-            tt.setTypeface(montserrat(500));
+            tt.setTypeface(Ui.sarabun(this, 500));
+            tt.setIncludeFontPadding(false);
             tt.setLetterSpacing(0.02f);
             tt.setMaxLines(1);
             tt.setGravity(Gravity.CENTER);
-            tt.setPadding(px(40), 0, 0, 0);   // nudged right, as validated on the mockup
+            tt.setPadding(px(122), 0, 0, 0);   // centred over the roof, which is right of the middle of the car
             // 54 px when it fits; longer texts ("Have a good drive") shrink to stay on one line over the car
             tt.setAutoSizeTextTypeUniformWithConfiguration(px(28), px(54), 1, android.util.TypedValue.COMPLEX_UNIT_PX);
-            carBox.addView(tt, new LinearLayout.LayoutParams(-1, px(66)));
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, px(72));
+            tp.topMargin = px(18);
+            carBox.addView(tt, tp);
         }
         LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(-1, -2);
-        ip.topMargin = withTitle ? px(94) : 0;
+        ip.topMargin = withTitle ? px(70) : 0;
         carBox.addView(car, ip);
         FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(px(700), -2, Gravity.END | Gravity.CENTER_VERTICAL);
         cp.topMargin = withTitle ? px(-3) : px(110);
         cp.rightMargin = px(42);   // as far from the date and weather as from the edge of the screen
-        f.addView(carBox, cp);
+        for (boolean over : new boolean[]{false, true}) {   // light, shadow and reflection under the car; its headlights over it
+            View v = new View(this) {
+                @Override protected void onDraw(Canvas c) {
+                    if (car.getWidth() == 0) return;
+                    float k = car.getWidth() / (float) Stage.CAR;
+                    c.translate(carBox.getLeft() + car.getLeft() - getLeft(), carBox.getTop() + car.getTop() - getTop());
+                    c.scale(k, k);
+                    if (over) Stage.lamps(c, light); else Stage.behind(MainActivity.this, c, accent, dayAccent(), light);
+                }
+            };
+            car.addOnLayoutChangeListener((o, l, t, r, b, ol, ot, or, ob) -> v.invalidate());
+            live(v, o -> ((View) o).invalidate());
+            FrameLayout.LayoutParams vp = new FrameLayout.LayoutParams(-1, -1);
+            vp.setMargins(px(-28), px(-6), px(-24), px(-10));
+            f.addView(v, vp);
+            if (!over) f.addView(carBox, cp);
+        }
         LinearLayout c = col(this);
         c.setGravity(Gravity.CENTER_VERTICAL);
         c.setPadding(px(20), 0, 0, 0);
         bigClock = text(this, "", 150, INK, false);
-        bigClock.setTypeface(montserrat(600));
+        bigClock.setTypeface(Ui.sarabun(this, 600));
         bigClock.setLetterSpacing(-0.02f);
         bigClock.setIncludeFontPadding(false);
         bigClock.setGravity(Gravity.CENTER_HORIZONTAL);   // clock and date share the same centre, whatever their widths
         c.setClipToPadding(false);
         bigClock.setEllipsize(null);
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(px(440), -2);   // "00:00" is wider than the date: room on both sides
-        bp.setMargins(px(-20), 0, px(-20), 0);
+        bp.setMargins(px(-20), px(-8), px(-20), px(-6));   // this font has taller lines: same places as before
         c.addView(bigClock, bp);
         bigDate = text(this, "", 26, SOFT, false);
-        bigDate.setTypeface(montserrat(600));
+        bigDate.setTypeface(Ui.sarabun(this, 600));
         inkBold(bigDate, SOFT, .02f);
         bigDate.setSingleLine(true);   // updateClock makes it as wide as the clock
         bigDate.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -1354,28 +1443,31 @@ public class MainActivity extends Activity {
         w.setGravity(Gravity.CENTER_VERTICAL);
         p2Icon = icon(this, R.drawable.ms_cloud_f, FOG, 54);
         w.addView(p2Icon);
-        p2Temp = text(this, "–", 54, INK, false);   // everything here in the font of the clock and the date
-        p2Temp.setTypeface(montserrat(700));
+        p2Temp = text(this, "–", 57, INK, false);   // everything here in the font of the clock and the date
+        p2Temp.setTypeface(Ui.sarabun(this, 700));
         p2Temp.setPadding(px(10), 0, px(16), 0);
+        p2Temp.setTranslationY(px(-4));   // its figures sit low in their line: level with the icon
         w.addView(p2Temp);
         LinearLayout wd = col(this);
-        p2Desc = text(this, "", 21, INK, false);
-        p2Desc.setTypeface(montserrat(600));
+        p2Desc = text(this, "", 24, INK, false);
+        p2Desc.setTypeface(Ui.sarabun(this, 600));
         inkBold(p2Desc, INK, .02f);
         p2Desc.setSingleLine(false);   // a single-line text is cut instead of shrinking
         p2Desc.setMaxLines(1);
         p2Desc.setEllipsize(null);
-        p2Desc.setAutoSizeTextTypeUniformWithConfiguration(px(14), px(21), 1, android.util.TypedValue.COMPLEX_UNIT_PX);
-        p2City = text(this, "", 17, SOFT, false);
-        p2City.setTypeface(montserrat(500));
+        p2Desc.setAutoSizeTextTypeUniformWithConfiguration(px(14), px(24), 1, android.util.TypedValue.COMPLEX_UNIT_PX);
+        p2City = text(this, "", 19, SOFT, false);
+        p2City.setTypeface(Ui.sarabun(this, 500));
         inkBold(p2City, SOFT, .035f);
-        wd.addView(p2Desc, new LinearLayout.LayoutParams(-1, px(30)));
+        wd.addView(p2Desc, new LinearLayout.LayoutParams(-1, px(33)));
         wd.addView(p2City);
         w.addView(wd, new LinearLayout.LayoutParams(0, -2, 1));
-        c.addView(w, new LinearLayout.LayoutParams(px(450), -2));   // room for "Partiellement nuageux" on one line, never into the car
+        LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(px(450), -2);
+        wp.setMargins(0, px(-3), 0, px(-5));
+        c.addView(w, wp);   // room for "Partiellement nuageux" on one line, never into the car
         LinearLayout st = row(this);
         st.setGravity(Gravity.CENTER_VERTICAL);
-        st.setPadding(0, px(14), 0, 0);
+        st.setPadding(0, px(9), 0, 0);
         p2Hi = stat(st, R.drawable.arrow_up_bold, CAR_HI);
         st.addView(new View(this), weight(1));   // spread out to end under the clock and the date
         p2Lo = stat(st, R.drawable.arrow_down_bold, CAR_LO);
@@ -1400,8 +1492,9 @@ public class MainActivity extends Activity {
 
     private TextView stat(LinearLayout parent, int icon, int color) {
         parent.addView(icon(this, icon, color, 21));
-        TextView t = text(this, "–", 21, INK, false);
-        t.setTypeface(montserrat(600));
+        TextView t = text(this, "–", 24, INK, false);
+        t.setTypeface(Ui.sarabun(this, 600));
+        t.setTranslationY(px(-1.5f));
         inkBold(t, INK, .02f);
         t.setPadding(px(4), 0, 0, 0);
         parent.addView(t);
@@ -1422,13 +1515,17 @@ public class MainActivity extends Activity {
         r.addView(gap(this, 16));
         LinearLayout right = col(this);
         LinearLayout top = row(this);
-        tilesRow = top;
         top.addView(widgetOr("weather", weatherTile()), weight(1));
         top.addView(gap(this, 14));
         top.addView(widgetOr("speed", speedTile()), weight(1));
-        right.addView(top, new LinearLayout.LayoutParams(-1, 0, 1));
+        View player = widgetOr("media", mediaTile());
+        mediaTop = prefs.getBoolean("media_top", false);   // the player above weather and compass: same sizes, only the order changes
+        tilesRow = mediaTop ? player : top;
+        if (mediaTop) right.addView(player, new LinearLayout.LayoutParams(-1, px(290)));
+        else right.addView(top, new LinearLayout.LayoutParams(-1, 0, 1));
         right.addView(gap(this, 14));
-        right.addView(widgetOr("media", mediaTile()), new LinearLayout.LayoutParams(-1, px(290)));
+        if (mediaTop) right.addView(top, new LinearLayout.LayoutParams(-1, 0, 1));
+        else right.addView(player, new LinearLayout.LayoutParams(-1, px(290)));
         r.addView(right, new LinearLayout.LayoutParams(0, -1, 1));
         return r;
     }
@@ -1808,12 +1905,28 @@ public class MainActivity extends Activity {
         return t;
     }
 
+    /** Cover with round corners, also where it is painted into a picture (Still): the outline only clips on the screen, it spread over the title. */
+    private static final class Cover extends ImageView {
+        private final float round;
+        private final android.graphics.Path edge = new android.graphics.Path();
+        Cover(Context c, float round) { super(c); this.round = px(round); }
+        @Override protected void onDraw(Canvas c) {
+            if (c.isHardwareAccelerated()) { super.onDraw(c); return; }
+            edge.rewind();
+            edge.addRoundRect(0, 0, getWidth(), getHeight(), round, round, android.graphics.Path.Direction.CW);
+            c.save();
+            c.clipPath(edge);
+            super.onDraw(c);
+            c.restore();
+        }
+    }
+
     /** Music: same layout as the radio, with the cover on the left, the progress line and a pause button. */
     private View musicBox() {
         LinearLayout all = col(this), r = row(this);
         for (LinearLayout l : new LinearLayout[]{all, r}) { l.setClipChildren(false); l.setClipToPadding(false); }   // the shadow of the cover spreads outside it
         r.setGravity(Gravity.CENTER_VERTICAL);
-        mediaArt = new ImageView(this);
+        mediaArt = new Cover(this, 18);
         mediaArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
         mediaArt.setBackground(box(CARD, 18, 0, 0));
         mediaArt.setClipToOutline(true);
@@ -2150,6 +2263,10 @@ public class MainActivity extends Activity {
 
     private View topInfo;
     private TextView topTemp;
+    private View infoSep;
+
+    /** What the top bar says beside the clock: 1 the date, 2 the temperature, 3 both, 0 nothing. */
+    static int topInfo(SharedPreferences p) { return p.getInt("top_info", 0) & 3; }
     private View topSep;
     private View mini, miniFill, miniBar;
     private View miniPlain, miniRadio;   // usual player, radio player
@@ -2264,7 +2381,7 @@ public class MainActivity extends Activity {
         boolean named = cur != null && cur.title != null && !cur.title.isEmpty() && !cur.title.equals("CarPlay");
         android.graphics.drawable.Drawable d = v.getDrawable();
         if (d instanceof Ui.PhoneLogo && ((Ui.PhoneLogo) d).named == named) return;
-        v.setImageDrawable(new Ui.PhoneLogo(this, named, v == miniArt));
+        v.setImageDrawable(new Ui.PhoneLogo(this, named, v == miniArt, v == mediaArt));
         tint(v, Ui.PHONE);
     }
 
@@ -2539,7 +2656,18 @@ public class MainActivity extends Activity {
 
     private Sheet stillSheet;
     private Still still;
-    private View tilesRow;      // weather and compass
+    private View tilesRow;      // the tiles right under the top bar, where the unit's volume panel opens: weather and compass, or the player
+    private boolean mediaTop;
+    private String songSeen = "";
+
+    /** The player on top is in the picture shown during the volume: painted again when what it says changes. */
+    private void songInPicture() {
+        String s = cur == null ? "" : cur.pkg + cur.title + cur.artist + cur.playing + (cur.art != null);
+        boolean same = s.equals(songSeen);
+        songSeen = s;
+        if (same || !mediaTop || !volumeFrozen || still == null || !still.ready()) return;
+        tilesRow.post(() -> { if (volumeFrozen && still != null && still.ready() && mediaTop) still.row(this::drawRow); });
+    }
     private long shotTook;
 
     /** One second between two pictures; three where the unit is slow at it. */
@@ -2729,13 +2857,26 @@ public class MainActivity extends Activity {
         if (!paused) volumeSheet.standBy();
     }
 
+    /** Over another app nothing looks once a second at what plays (mediaTicker): done when the volume opens. */
+    void hear() {
+        if (isDestroyed() || mediaTitle == null) return;
+        tw.heardByAndroid(audio.isMusicActive());
+        if (radio()) listenToRadio(cur);
+        showMedia();
+    }
+
     /** Same thing for the volume over another app. */
     void sound(Popup v) {
         v.colour = volumeColor();
+        v.sound = v.under = null;   // the same window serves every time: nothing of the last song may stay
+        v.logo = null;
+        v.logoTint = 0;             // (the one of an icon painted the next cover over)
         if (cur == null) return;
         Object[] src = source(cur.pkg);
         Bitmap b = radio() ? trimmed(cur.small) : square(cur.art);
-        v.sound = radio() && cur.title != null ? cur.title : (String) src[0];
+        String[] song = song((String) src[0]);
+        v.sound = song[0];
+        v.under = song[1];
         if (b != null) v.logo = new android.graphics.drawable.BitmapDrawable(getResources(), radio() && Ui.day ? dayLogo(b, deep(stationColor(cur.art), .24f)) : b);
         else {
             boolean phone = isPhone(cur.pkg);
@@ -2757,12 +2898,14 @@ public class MainActivity extends Activity {
     /** Logo and name of what is playing, as in the player of the top bar. */
     private void volumeSound() {
         int colour = mediaOwn ? volumeColor() : Ui.scale(accent, .7f) | 0xFF000000, ink = 0, high = px(66), wide = high;
-        String name = "Volume";
+        String name = "Volume", under = null;
         android.graphics.drawable.Drawable d = null;
         if (cur != null) {
             Object[] src = source(cur.pkg);
             Bitmap b = radio() ? trimmed(cur.small) : square(cur.art);
-            name = radio() && cur.title != null ? cur.title : (String) src[0];
+            String[] song = song((String) src[0]);
+            name = song[0];
+            under = song[1];
             if (b != null) {
                 wide = Math.min(px(140), high * b.getWidth() / b.getHeight());
                 d = new android.graphics.drawable.BitmapDrawable(getResources(), b);
@@ -2775,7 +2918,13 @@ public class MainActivity extends Activity {
             int y = (px(88) - high) / 2;
             d.setBounds(px(28), y, px(28) + wide, y + high);
         }
-        volumeBar.sound(colour, d, ink, name);
+        volumeBar.sound(colour, d, ink, name, under);
+    }
+
+    /** What the volume says of what plays: title and artist, else the name of the source. */
+    private String[] song(String source) {
+        String t = cur.title != null && !cur.title.trim().isEmpty() ? cur.title : source;
+        return new String[]{t, cur.artist != null && !cur.artist.trim().isEmpty() ? cur.artist : t.equals(source) ? null : source};
     }
 
     /** Our bar would cover the top of the panel: it comes back once the panel is closed, or a few seconds after the last touch. */
@@ -2928,6 +3077,21 @@ public class MainActivity extends Activity {
 
     private void save(List<Apps.AppInfo> apps) { Apps.saveOrder(this, apps); fillDrawer(); }
 
+    /** Long press on the « Service » tile: what is left before the oil change, or the oil change done. */
+    private void service() {
+        Service s = tw.drive.service;
+        Ui.Dlg d = new Ui.Dlg(this, "Kilomètres avant la vidange");
+        d.field(s.known() ? "" + Math.max(0, s.left()) : "", "Par exemple 5430", InputType.TYPE_CLASS_NUMBER)
+                .key("Annuler", null).key("Vidange faite", this::serviceDone).mainKey("Enregistrer", () -> {
+                    try { s.set(Integer.parseInt(d.typed())); tw.keepService(); } catch (NumberFormatException e) { toast(this, "Aucun kilométrage saisi"); }
+                }).show();
+    }
+
+    private void serviceDone() {
+        new Ui.Dlg(this, "Vidange faite ?").message("Le compteur repart à 10 000 km.")
+                .key("Annuler", null).mainKey("Oui, remettre à 10 000 km", () -> { tw.drive.service.set(Service.EVERY); tw.keepService(); }).show();
+    }
+
     private void rename(Apps.AppInfo a) {
         Ui.Dlg d = new Ui.Dlg(this, "Renommer");
         d.field(a.label, "Nom d'origine", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
@@ -2981,26 +3145,31 @@ public class MainActivity extends Activity {
         clock.setText(new SimpleDateFormat(h24 ? "HH:mm" : "h:mm a", Locale.FRANCE).format(now));
         boolean hasT = weatherFresh();
         topTemp.setText(hasT ? Math.round(prefs.getFloat("w_temp", 0)) + "°C" : "");
-        topTemp.setVisibility(hasT ? View.VISIBLE : View.GONE);
-        topSep.setVisibility(hasT ? View.VISIBLE : View.GONE);
+        int info = topInfo(prefs);
+        boolean two = hasT && info == 3;
+        topTemp.setVisibility(two ? View.VISIBLE : View.GONE);
+        topSep.setVisibility(two ? View.VISIBLE : View.GONE);
+        infoSep.setVisibility(info == 0 || info == 2 && !hasT ? View.GONE : View.VISIBLE);
         // "Mercredi 23 Septembre" is too long at this size: short month, then short day too
         float room = ((View) date.getParent()).getWidth() - px(24);
         String s = capitals("EEEE d MMMM", now);
         if (room > 0 && date.getPaint().measureText(s) > room) s = capitals("EEEE d MMM", now);
         if (room > 0 && date.getPaint().measureText(s) > room) s = capitals("EEE d MMM", now);
-        date.setText(s);
+        date.setText(info == 2 ? topTemp.getText() : info == 0 ? "" : s);   // alone, the temperature takes the place of the date: centred between the two lines
         if (bigClock != null) {
             bigClock.setText(new SimpleDateFormat(h24 ? "HH:mm" : "h:mm", Locale.FRANCE).format(now));
             String full = new SimpleDateFormat("EEEE d MMMM", Locale.FRANCE).format(now);
             full = Character.toUpperCase(full.charAt(0)) + full.substring(1);
             // As wide as the clock (a typical time: the width must not change every minute); short dates ("Lundi 4 mai") stop at 44
-            float size = bigDate.getTextSize() * bigClock.getPaint().measureText("20:33") / bigDate.getPaint().measureText(full);
+            android.graphics.Paint q = new android.graphics.Paint(bigDate.getPaint());   // always measured at the same size: widths are rounded, the date changed a little after the first minute
+            q.setTextSize(200);
+            float size = 200 * bigClock.getPaint().measureText("20:33") * 1.055f / q.measureText(full);
             bigDate.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Math.min(px(44), size));
             bigDate.setText(full);
         }
     }
 
-    /** Wi-Fi or network bars in colour = Internet available, crossed out = none; pin = GPS fix in the last 10 s (white), otherwise dimmed. */
+    /** Wi-Fi or network bars in colour = Internet available, grey Wi-Fi = none. */
     private void updateIndicators() {
         if (netIcon == null) return;
         boolean online = false, mobile = false;
@@ -3010,10 +3179,9 @@ public class MainActivity extends Activity {
             online = nc != null && nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
             mobile = nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR);
         } catch (Exception ignored) { }
-        netIcon.setImageResource(!online ? R.drawable.ms_wifi_off : mobile ? R.drawable.ms_signal_cellular_alt : R.drawable.ms_wifi);
-        tint(netIcon, online ? ACCENT : DIM);
+        netIcon.setImageResource(online && mobile ? R.drawable.ms_signal_cellular_alt : R.drawable.ms_wifi);
+        tint(netIcon, online ? ACCENT : OFFLINE);
         netIcon.setContentDescription(online ? "Internet connecté" : "Pas d'Internet");
-        tint(gpsIcon, SystemClock.elapsedRealtime() - lastFix < 10_000 ? INK : DIM);
     }
 
     private final Runnable mediaTicker = new Runnable() {
@@ -3318,12 +3486,15 @@ public class MainActivity extends Activity {
         catch (SecurityException ignored) { }
     }
 
+    private boolean phoneTile;
+
     private void showMedia() {
         if (mediaTitle == null) return;
         String before = cur == null ? null : cur.pkg;
         cur = nowPlaying();
         if (radio()) onAir(cur);
         if (volumeOpen) volumeSound();   // another source meanwhile
+        popups.song();
         if (cur == null || before != null && !before.equals(cur.pkg) || cur.playing == wantPlaying) wantUntil = 0;
         if (SystemClock.elapsedRealtime() < wantUntil) {
             cur.pos = cur.position();   // the bar stops or restarts with the button
@@ -3331,13 +3502,16 @@ public class MainActivity extends Activity {
             cur.playing = wantPlaying;
         }
         String title = cur == null ? null : cur.title, artist = cur == null ? null : cur.artist;
-        fit(mediaTitle, title == null ? "Aucune lecture" : title, 30, 17, 3);
-        fit(mediaArtist, artist == null ? "" : artist, 20, 16, 2);
+        boolean phone = cur != null && isPhone(cur.pkg);
+        if (phone != phoneTile) { phoneTile = phone; mediaTitle.setTag(null); mediaArtist.setTag(null); }   // CarPlay: smaller, sizes to be worked out again
+        android.text.TextPaint pen = new android.text.TextPaint(mediaTitle.getPaint());
+        pen.setTextSize(px(26));
+        fit(mediaTitle, title == null ? "Aucune lecture" : title, !phone ? 30 : title != null && pen.measureText(title) > px(MUSIC_TEXT) ? 21 : 26, 17, 3);
+        fit(mediaArtist, artist == null ? "" : artist, phone ? 18 : 20, phone ? 15 : 16, 2);
         Object[] look = source(cur == null ? mediaPackage() : cur.pkg);
         Bitmap art = cur == null ? null : cur.art;
         showRadio();
         if (!radio()) paintTile(musicColor());
-        boolean phone = cur != null && isPhone(cur.pkg);
         frame(mediaArt, art == null && phone, 16);
         if (art != null || phone) {
             mediaArt.setPadding(0, 0, 0, 0);
@@ -3352,6 +3526,7 @@ public class MainActivity extends Activity {
         playIcon.setImageResource(playing ? R.drawable.ms_pause_f : R.drawable.ms_play_arrow_f);
         updateMini();
         updateProgress();
+        songInPicture();
     }
 
     /** Largest size that shows the whole text of the music tile in that many lines. */
@@ -3579,7 +3754,7 @@ public class MainActivity extends Activity {
     };
 
     private final LocationListener locListener = l -> {
-        if (LocationManager.GPS_PROVIDER.equals(l.getProvider())) { lastFix = SystemClock.elapsedRealtime(); updateIndicators(); }
+        if (LocationManager.GPS_PROVIDER.equals(l.getProvider())) updateIndicators();
         // GPS course is only meaningful when moving: below ~5 km/h keep the last heading
         if (l.hasBearing() && l.hasSpeed() && l.getSpeed() > 1.4f) {
             heading = l.getBearing();
@@ -3755,7 +3930,7 @@ public class MainActivity extends Activity {
 
     /** Shown by the settings screen; kept in preferences because it lives in another activity. */
     private void saveReport() {
-        prefs.edit().putString("report", tw.report() + players() + "\n\nMONITEUR\n" + tw.carReport() + "\nAltitude GPS - mer : " + (geoidKnown ? Math.round(geoid) + " m" : "inconnue") + "\n" + popups.report() + "\n\nNAVIGATION\n" + nav.report() + "\nFenêtres libres : " + freeformSupported() + "  pages au-dessus de la carte : " + (carSheet != null)
+        prefs.edit().putString("report", tw.report() + players() + keyOff.report() + "\n\nMONITEUR\n" + tw.carReport() + "\nAltitude GPS - mer : " + (geoidKnown ? Math.round(geoid) + " m" : "inconnue") + "\n" + popups.report() + "\n\nNAVIGATION\n" + nav.report() + "\nFenêtres libres : " + freeformSupported() + "  pages au-dessus de la carte : " + (carSheet != null)
                 + "\n\nJour / nuit : launcher " + (day ? "jour" : "nuit") + ", Android " + (androidNight() ? "nuit" : "jour") + ", GPS " + (prefs.getBoolean("gps_night", true) ? "suit" : "libre") + ", thèmes d'origine " + (Tw.themed(this) ? "actifs" : "non") + "\nMétéo : " + weatherState
                 + "\n\nÉcran : Android " + android.os.Build.VERSION.RELEASE + " (niveau " + android.os.Build.VERSION.SDK_INT + ")  " + android.os.Build.DISPLAY).apply();
     }

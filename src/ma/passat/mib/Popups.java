@@ -23,7 +23,7 @@ final class Popups {
     private boolean sensorsShut, doorsShut;                   // closed by a finger: until the sensors have been silent, until another door moves
     private int climates, doors, sensors;                     // for the diagnostic
 
-    Popups(MainActivity a, Tw tw) { this.a = a; this.tw = tw; }
+    Popups(MainActivity a, Tw tw) { this.a = a; this.tw = tw; new Thread(() -> { try { Popup.load(a.getApplicationContext()); } catch (Throwable ignored) { } }).start(); }
 
     static int style(android.content.Context c, int what) { return Apps.prefs(c).getInt(KEYS[what], Popup.BIG); }
     /** Over an app, only the small one: strip for the air, window for the sensors and the doors. The whole middle is for our own pages, between the two bars. */
@@ -95,7 +95,7 @@ final class Popups {
         int to = -1;
         if (tw.reversing) to = -1;
         else if (now < nearUntil && !sensorsShut && !(parked && unitOff(a, Popup.SENSORS)) && wanted(Popup.SENSORS)) to = Popup.SENSORS;
-        else if (now < doorsUntil && !doorsShut && wanted(Popup.DOORS)) to = Popup.DOORS;
+        else if (now < doorsUntil && !a.leaving() && !doorsShut && wanted(Popup.DOORS)) to = Popup.DOORS;
         else if (now < climateUntil && wanted(Popup.CLIMATE)) to = Popup.CLIMATE;
         if (to < 0 && shown != null && !tw.reversing && !unitOff(a, what) && HomeService.unitOver(place(shown)) != null) {   // the unit's own window still lies under ours: it would show for a moment
             if (underAt == 0) underAt = now;
@@ -213,12 +213,16 @@ final class Popups {
             volumeAt(HomeService.barShown() ? 0 : -BAR);
             volume.sheet.showDrawn();
             Popup v = volume;
+            Ui.UI.post(a::hear);   // once it is up: what plays may have changed since the home screen left
             for (int t : new int[]{40, 120, 250, 450}) Ui.UI.postDelayed(() -> { if (v == volume) overPanel(); }, t);
         } else if (SystemClock.elapsedRealtime() >= ownUntil) level(level, muted, max);
         Ui.UI.removeCallbacks(volumeOver);
         Ui.UI.postDelayed(volumeOver, ms);
         return true;
     }
+
+    /** Another song, or its cover, while it is open. */
+    void song() { if (volume != null) { a.sound(volume); volume.invalidate(); } }
 
     /** How long ours still has to cover the unit's own panel. */
     int volumeLeft() { return volume == null ? 0 : (int) Math.max(0, volumeUntil - SystemClock.elapsedRealtime()); }

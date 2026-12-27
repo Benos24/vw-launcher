@@ -11,7 +11,7 @@ import android.view.View;
 
 /** Small drawing of the home screen for the settings, with the driver's own apps. Positions are those of the real screen, 1280x720. */
 final class Preview extends View {
-    static final int HOME = 0, CAR = 1, MAP = 2, CAR_BARS = 3, DRIVING = 4, GAUGES = 5;   // CAR_BARS: bars of the car page, nothing between; the last two are drawn by their own views over it
+    static final int HOME = 0, CAR = 1, MAP = 2, CAR_BARS = 3, DRIVING = 4, GAUGES = 5, BYE = 6;   // CAR_BARS: bars of the car page, nothing between; the last three are drawn by their own views over it
 
     /** Places of the bar icons (centre) and of the tiles (left, top, right, bottom), also used by the zones to touch. */
     static Object[][] bar(boolean left) {
@@ -20,8 +20,13 @@ final class Preview extends View {
     }
     static final Object[][] TILES = {{"nav", 28, 96, 788, 624}, {"weather", 804, 96, 1023, 320}, {"speed", 1037, 96, 1256, 320}, {"media", 804, 334, 1256, 624}};
 
+    /** How much lower a tile of the right column is when the player goes on top. */
+    static int shift(String tile, boolean mediaTop) { return !mediaTop || tile.equals("nav") ? 0 : tile.equals("media") ? -238 : 304; }
+
     private final int what;
     boolean day, h24 = true, vw = true, left, bare, black, own;   // left: the buttons of the top bar on the left; bare: no player; black: plain night background
+    boolean mediaTop;   // the player above weather and compass
+    int info;   // beside the clock: 1 date, 2 temperature, 3 both
     int accent, player, tiles;   // accent: already in the shade of the mode
     String title = "";
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
@@ -57,12 +62,12 @@ final class Preview extends View {
         for (int y = 0; y <= 632; y += 632)
         { Drawable d = Ui.bar(accent, y > 0, day); d.setBounds(0, y, (int) w, y + 88); d.draw(c); }
         if (day) { box(0, 86, w, 2, 0, 0xFF8FA9B8); box(0, 632, w, 2, 0, 0xFF8FA9B8); }
-        glyph(R.drawable.ms_view_carousel_f, left ? 157 : 1123, 44, 56, accent);
-        glyph(R.drawable.mib_car, left ? 248 : 1032, 44, 44, day ? Ui.DARK : Ui.WHITE);
+        metal(R.drawable.ms_view_carousel_f, left ? 157 : 1123, 44, 56);
+        metal(R.drawable.mib_car, left ? 248 : 1032, 44, 44);
         for (int x : new int[]{112, 203, 294, 613}) box(left ? x - 1 : 1280 - x - 1, 31, 2.5f, 26, 0, day ? 0xFF1F3542 : 0xFFAEB6BC);
-        glyph(R.drawable.mo_perf, 899, 676, 54, accent);
-        glyph(R.drawable.ms_volume_up_f, 991, 676, 58, accent);
-        glyph(day ? R.drawable.ms_dark_mode_f : R.drawable.ms_sunny_f, 1083, 676, 52, accent);
+        metal(R.drawable.mo_perf, 899, 676, 52);
+        metal(R.drawable.ms_volume_up_f, 991, 676, 56);
+        metal(day ? R.drawable.ms_dark_mode_f : R.drawable.ms_sunny_f, 1083, 676, 50);
         for (int x : new int[]{845, 1136}) box(x, 662, 2.5f, 28, 0, day ? 0xFF1F3542 : 0xFFAEB6BC);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(4);
@@ -74,11 +79,16 @@ final class Preview extends View {
     }
 
     private void tiles(int ink) {
-        text(h24 ? "13:50" : "1:50 PM", left ? h24 ? 1200 : 1176 : h24 ? 80 : 104, 56, 36, 800, ink);
-        text("14°C", left ? 1020 : 260, 54, 26, 700, ink);
-        text("Mardi 22 Décembre", left ? 794 : 486, 54, 26, 700, ink);
+        text(h24 ? "13:50" : "1:50 PM", (left ? h24 ? 1200 : 1176 : h24 ? 80 : 104) + (info != 0 ? 0 : left ? -4 : 4), info == 0 ? 58 : 56, info == 0 ? 42 : 36, 800, ink);
+        if (info == 3) text("14°C", left ? 1020 : 260, 54, 26, 700, ink);
+        if (info != 0) text(info == 2 ? "14°C" : "Mardi 22 Décembre", info == 3 ? left ? 794 : 486 : left ? 850 : 430, 54, 26, 700, ink);
         map(28, 96, 760, 528, 14);
+        c.save();
+        c.translate(0, shift("weather", mediaTop));
         pair(ink);
+        c.restore();
+        c.save();
+        c.translate(0, shift("media", mediaTop));
         int lit = own ? 0xFFFF3048 : accent;   // own: the player has the colour of its source, here the music
         if (!own || tiles == Ui.RAISED || tiles == Ui.NEON) { Drawable d = own ? Ui.raised(0xFFA8202F, day) : Ui.playerLook(tiles, day, accent); d.setBounds(804, 334, 1256, 624); d.draw(c); }
         else if (day) shade(804, 334, 452, 290, 0xFFD39AA5, 0xFFD9A9B2, 0xFFDFB9C1); else shade(804, 334, 452, 290, 0xFF8D1828, 0xFF55101B, 0xFF22060B);
@@ -92,6 +102,7 @@ final class Preview extends View {
         box(894, 510, 100, 8, 4, own ? day ? 0xFF6B1420 : Ui.WHITE : accent);
         keys(1034, 572, 72, 102, ink);
         if (day && !own) { disc(1034, 572, 36, accent); glyph(R.drawable.ms_play_arrow_f, 1034, 572, 47, Ui.WHITE); }
+        c.restore();
     }
 
     /** Weather and compass, in the look chosen for the tiles. */
@@ -135,13 +146,31 @@ final class Preview extends View {
         Drawable d = getContext().getDrawable(R.drawable.cc_car);
         int w = 700, h = w * d.getIntrinsicHeight() / Math.max(1, d.getIntrinsicWidth());
         d.setBounds(516, 585 - h, 516 + w, 585);
+        c.save();
+        c.clipRect(0, 88, 1280, 632);
+        c.translate(516, 585 - h);
+        c.scale(w / (float) Stage.CAR, w / (float) Stage.CAR);
+        Stage.behind(getContext(), c, accent, accent, day ? 1 : 0);
+        c.restore();
         d.draw(c);
-        if (!title.isEmpty()) text(title, 886, 178, 40, 500, ink);
-        text(h24 ? "13:50" : "1:50", 236, 330, 130, 700, ink);
-        text("Mardi 22 décembre", 236, 396, 32, 700, ink);
+        c.save();
+        c.translate(516, 585 - h);
+        c.scale(w / (float) Stage.CAR, w / (float) Stage.CAR);
+        Stage.lamps(c, day ? 1 : 0);
+        c.restore();
+        if (!title.isEmpty()) says(title, 926, 201, 40, 500, ink);
+        says(h24 ? "13:50" : "1:50", 236, 330, 130, 600, ink);
+        says("Mardi 22 décembre", 236, 396, 35, 600, ink);
         box(48, 412, 380, 3, 0, accent);
         glyph(R.drawable.ms_partly_cloudy_day_f, 82, 466, 60, 0xFFFFB52E);
-        text("14°", 160, 484, 50, 800, ink);
+        says("14°", 160, 484, 53, 700, ink);
+    }
+
+    /** Same as text(), in the font of the page with the car. */
+    private void says(String s, float x, float base, float size, int weight, int colour) {
+        text("", x, base, size, weight, colour);
+        p.setTypeface(Ui.sarabun(getContext(), weight));
+        c.drawText(s, x, base, p);
     }
 
     /** The three styles of the player of the car page, in the light of the bar. */
@@ -222,6 +251,8 @@ final class Preview extends View {
         d.setBounds(Math.round(x - size / 2), Math.round(y - size / 2), Math.round(x + size / 2), Math.round(y + size / 2));
         d.draw(c);
     }
+
+    private void metal(int res, float x, float y, int size) { android.graphics.Bitmap b = Ui.metal(getContext(), res, size, day); p.setColor(0xFF000000); c.drawBitmap(b, x - b.getWidth() / 2f, y - b.getHeight() / 2f, p); }
 
     private void disc(float x, float y, float r, int colour) { p.setColor(colour); c.drawCircle(x, y, r, p); }
 
