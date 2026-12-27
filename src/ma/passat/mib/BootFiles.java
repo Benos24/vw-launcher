@@ -16,8 +16,8 @@ import java.io.InputStream;
  * So install() sends the two orders of that app, with the driver's agreement (27 December 2026). Nothing else goes that way.
  */
 final class BootFiles {
-    static final String[] LOGOS = {"logo-vw-centre.png"}, ANIMATION = {"bootanimation-cercle.zip"};   // seen in the car: the unit lays the logo in the bottom left corner, as it is. This one is wide and high enough to end up in the middle
-    private static final String[] OLD = {"logo-vw.png", "logo-vw-droite.png", "logo-vw-gauche.png"};   // of the 5.4
+    static final String[] LOGOS = {"logo-vw-tourne.png"}, ANIMATION = {"bootanimation-cercle.zip"};   // photo of the car, 27 December 2026: the panel is upright (720 x 1280). The unit lays the file in its top left corner, as it is, then all is seen turned to the left. So this file is turned to the right, 512 x 792, its logo in the middle of the screen
+    private static final String[] OLD = {"logo-vw.png", "logo-vw-droite.png", "logo-vw-gauche.png", "logo-vw-centre.png"};   // of the 5.4 to 5.4.2
 
     static final Intent LOGO_APP = new Intent("com.tw.LogoActivity").setClassName("com.dofun.carsetting", "com.dofun.carsetting.activity.LogoActivity"),
             ANIMATION_APP = new Intent(Intent.ACTION_MAIN).setClassName("com.tw.bootanimation", "com.tw.bootanimation.BootAnimationActivity");

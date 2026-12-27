@@ -1093,8 +1093,8 @@ public class SettingsActivity extends Activity {
         head("Logo et animation", r);
         boolean may = BootFiles.allowed(), logo = may && BootFiles.there(BootFiles.LOGOS), anim = may && BootFiles.there(BootFiles.ANIMATION);
         page.addView(line(R.drawable.ms_settings_f, "1. Autoriser la copie", may ? "C'est fait" : "Activez l'accès aux fichiers pour VW Launcher, puis revenez", may ? icon(this, R.drawable.ms_check, ok, 40) : more(), () -> open(BootFiles.allow(this))), at(-1, 100, 0, 18));
-        page.addView(line(R.drawable.ms_car_gear_f, "2. Installer le logo", "Touchez l'image où le logo est en haut à droite, pas la première", copied(logo),
-                () -> lay(BootFiles.LOGOS, BootFiles.LOGO_APP, "Pas la première image : celle où le logo est en haut à droite")), at(-1, 100, 0, 16));
+        page.addView(line(R.drawable.ms_car_gear_f, "2. Installer le logo", "Touchez l'image avec une moitié de logo, en haut à droite", copied(logo),
+                () -> lay(BootFiles.LOGOS, BootFiles.LOGO_APP, "Touchez l'image avec une moitié de logo, en haut à droite")), at(-1, 100, 0, 16));
         page.addView(line(R.drawable.ms_restart_alt, "3. Installer l'animation", "Le launcher la met en place tout seul, visible au prochain démarrage",
                 BootFiles.installed(this) ? say("Installée", 20, 800, ok) : prefs.getBoolean("boot_sent", false) ? say("Envoyée", 20, 800, ok) : more(),
                 this::animation), at(-1, 100, 0, 16));

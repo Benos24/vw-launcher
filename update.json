@@ -1,5 +1,5 @@
 {
-  "version": "5.4.2",
-  "apk": "releases/VW-Launcher-5.4.2.apk",
-  "notes": "• Animation de démarrage : installée autrement, et le launcher vérifie qu'elle est arrivée\n• Logo de démarrage : la page dit quelle image toucher"
+  "version": "5.4.3",
+  "apk": "releases/VW-Launcher-5.4.3.apk",
+  "notes": "• Logo de démarrage : image tournée dans le sens de l'écran, pour qu'il soit au centre\n• La page dit quelle image toucher"
 }
