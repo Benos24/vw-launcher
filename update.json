@@ -1,5 +1,5 @@
 {
-  "version": "5.4.1",
-  "apk": "releases/VW-Launcher-5.4.1.apk",
-  "notes": "• Logo de démarrage : centré, à réinstaller (« logo-vw-centre »)\n• Animation de démarrage : installée par le launcher, sans touche Menu"
+  "version": "5.4.2",
+  "apk": "releases/VW-Launcher-5.4.2.apk",
+  "notes": "• Animation de démarrage : installée autrement, et le launcher vérifie qu'elle est arrivée\n• Logo de démarrage : la page dit quelle image toucher"
 }

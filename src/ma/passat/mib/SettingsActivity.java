@@ -1093,10 +1093,10 @@ public class SettingsActivity extends Activity {
         head("Logo et animation", r);
         boolean may = BootFiles.allowed(), logo = may && BootFiles.there(BootFiles.LOGOS), anim = may && BootFiles.there(BootFiles.ANIMATION);
         page.addView(line(R.drawable.ms_settings_f, "1. Autoriser la copie", may ? "C'est fait" : "Activez l'accès aux fichiers pour VW Launcher, puis revenez", may ? icon(this, R.drawable.ms_check, ok, 40) : more(), () -> open(BootFiles.allow(this))), at(-1, 100, 0, 18));
-        page.addView(line(R.drawable.ms_car_gear_f, "2. Installer le logo", "La page Logo du TS10 s'ouvre : choisissez « logo-vw-centre »", copied(logo),
-                () -> lay(BootFiles.LOGOS, BootFiles.LOGO_APP, "Choisissez « logo-vw-centre »")), at(-1, 100, 0, 16));
+        page.addView(line(R.drawable.ms_car_gear_f, "2. Installer le logo", "Touchez l'image où le logo est en haut à droite, pas la première", copied(logo),
+                () -> lay(BootFiles.LOGOS, BootFiles.LOGO_APP, "Pas la première image : celle où le logo est en haut à droite")), at(-1, 100, 0, 16));
         page.addView(line(R.drawable.ms_restart_alt, "3. Installer l'animation", "Le launcher la met en place tout seul, visible au prochain démarrage",
-                may && BootFiles.installed() ? say("Installée", 20, 800, ok) : prefs.getBoolean("boot_sent", false) ? say("Envoyée", 20, 800, ok) : more(),
+                BootFiles.installed(this) ? say("Installée", 20, 800, ok) : prefs.getBoolean("boot_sent", false) ? say("Envoyée", 20, 800, ok) : more(),
                 this::animation), at(-1, 100, 0, 16));
         if (logo || anim) page.addView(line(R.drawable.ms_delete, "4. Effacer les copies", "Quand le démarrage est bon : le logo et l'animation installés restent", more(),
                 () -> { BootFiles.erase(); refresh(); }), at(-1, 100, 0, 16));
@@ -1119,7 +1119,7 @@ public class SettingsActivity extends Activity {
         laying = true;
         new Thread(() -> {
             String no = null;
-            try { BootFiles.copy(this, files); if (app == null) no = BootFiles.install(); } catch (Exception e) { no = String.valueOf(e.getMessage()); }
+            try { BootFiles.copy(this, files); if (app == null) no = BootFiles.install(this); } catch (Exception e) { no = String.valueOf(e.getMessage()); }
             String failed = no;
             runOnUiThread(() -> {
                 laying = false;
@@ -1127,7 +1127,7 @@ public class SettingsActivity extends Activity {
                 if (failed != null) { toast(this, "Installation impossible : " + failed); return; }
                 if (app == null) prefs.edit().putBoolean("boot_sent", true).apply();
                 refresh();
-                if (app == null) toast(this, BootFiles.installed() ? "Animation installée : redémarrez pour la voir" : "Commande envoyée : redémarrez pour voir l'animation");
+                if (app == null) toast(this, BootFiles.installed(this) ? "Animation installée : redémarrez pour la voir" : "Commande envoyée : redémarrez pour voir l'animation");
                 else if (open(app)) toast(this, hint);
             });
         }).start();

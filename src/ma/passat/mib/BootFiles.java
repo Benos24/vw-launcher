@@ -13,7 +13,7 @@ import java.io.InputStream;
 /**
  * PROVISIONAL, to be removed once the start-up logo and animation are on the unit: this class, assets/boot_* (flat: aapt2 on Windows spoils sub-folders), MANAGE_EXTERNAL_STORAGE and what is marked « BootFiles » in SettingsActivity.
  * It lays the files where the unit's own two apps look for them (no USB key needed). The logo is installed by its app. The animation cannot be: its app only imports with a « Menu » key, which this unit does not have.
- * So install() sends the two orders of that app, word for word, with the driver's agreement (27 December 2026). Nothing else goes that way.
+ * So install() sends the two orders of that app, with the driver's agreement (27 December 2026). Nothing else goes that way.
  */
 final class BootFiles {
     static final String[] LOGOS = {"logo-vw-centre.png"}, ANIMATION = {"bootanimation-cercle.zip"};   // seen in the car: the unit lays the logo in the bottom left corner, as it is. This one is wide and high enough to end up in the middle
@@ -40,25 +40,34 @@ final class BootFiles {
     private static final String INSTALLED = "/data/local/bootanimation.zip";
     private static final int SHELL = 40730;
 
-    /** The two orders of com.tw.bootanimation, same numbers, same order. Null when they left, else what went wrong. « Android » in that app takes the animation away again. */
-    static String install() {
+    /**
+     * The two orders of com.tw.bootanimation. Null when they left, else what went wrong. « Android » in that app takes the animation away again.
+     * That app copies in mode 0 (do not wait): sent that way, nothing changed in the car. Mode 3 (wait for the end) and a link opened with a list then started are those of the unit's logo page, which did write in this car.
+     */
+    static String install(Context x) {
         File zip = place(ANIMATION[0]);
         if (!zip.isFile()) return "animation absente";
         try {
             Class<?> k = Class.forName("android.tw.john.TWUtil");
             Object u = k.getConstructor().newInstance();
-            int opened = (Integer) k.getMethod("open", short[].class).invoke(u, (Object) null);
+            int opened = (Integer) k.getMethod("open", short[].class).invoke(u, (Object) new short[]{515});
+            k.getMethod("start").invoke(u);
             java.lang.reflect.Method w = k.getMethod("write", int.class, int.class, int.class, Object.class);
-            w.invoke(u, SHELL, 0, 0, "cp \"/sdcard/" + ANIMATION[0] + "\" " + INSTALLED);
-            w.invoke(u, SHELL, 2, 0, "chmod 755 " + INSTALLED);
-            android.os.SystemClock.sleep(3000);   // that app keeps its link while it copies
+            w.invoke(u, SHELL, 3, 0, "cp \"/sdcard/" + ANIMATION[0] + "\" " + INSTALLED);
+            w.invoke(u, SHELL, 3, 0, "chmod 755 " + INSTALLED);
+            for (int i = 0; i < 20 && !installed(x); i++) android.os.SystemClock.sleep(250);
+            k.getMethod("stop").invoke(u);
             k.getMethod("close").invoke(u);
-            return opened == 0 ? null : "réponse " + opened + " du TS10";   // that app does not look at the answer: the orders leave all the same
+            return opened == 0 ? null : "réponse " + opened + " du TS10";
         } catch (Throwable e) { return (e.getCause() == null ? e : e.getCause()).getClass().getSimpleName(); }
     }
 
     /** Ours is in place, as far as Android lets us look. False says nothing. */
-    static boolean installed() { long n = new File(INSTALLED).length(); return n > 0 && n == place(ANIMATION[0]).length(); }
+    static boolean installed(Context x) {
+        long n = new File(INSTALLED).length();
+        if (n <= 0) return false;
+        try (InputStream in = x.getAssets().open("boot_" + ANIMATION[0])) { return n == in.available(); } catch (java.io.IOException e) { return false; }
+    }
 
     /** Under another name first: a copy cut short must never be offered to the unit's apps. */
     static void copy(Context x, String[] names) throws java.io.IOException {
