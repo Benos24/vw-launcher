@@ -1,5 +1,5 @@
 {
-  "version": "5.2",
-  "apk": "releases/VW-Launcher-5.2.apk",
-  "notes": "• Radar, portes, climatisation et volume : nouvelles fenêtres, qui s'ouvrent tout de suite et recouvrent celles d'origine\n• Radar : boutons Fermer et Son\n• Couleur assortie partout : barres, fonds, tuiles et lecteur\n• Barre du haut : 4 applis et un bouton voiture\n• Réglages refaits, avec un grand aperçu et « Valider mon choix »\n• Conduite, État et Performance : animations et valeurs plus rapides\n• Marche arrière : l'écran reste habillé jusqu'à l'image de la caméra\n• Essai moteur dans Diagnostic"
+  "version": "5.3",
+  "apk": "releases/VW-Launcher-5.3.apk",
+  "notes": "• Lecteur du haut à droite : pochette à gauche, titre au milieu, boutons à droite\n• Volume : le panneau d'origine reste caché quand on ouvre une appli, couleur choisie, pochette carrée\n• Climatisation : température corrigée, rien d'affiché quand elle est éteinte, SYNC retiré\n• Radar : n'hésite plus entre « Obstacle » et « Aucun obstacle »\n• Marche arrière : entrée et sortie plus propres\n• Titres longs : défilent sans passage vide"
 }

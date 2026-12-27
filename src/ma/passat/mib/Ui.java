@@ -665,11 +665,12 @@ final class Ui {
     }
 
     /**
-     * One centred line. Too long, it shrinks down to its smallest size; still too long, it waits, leaves entirely on the left, then comes back from the right, for ever.
+     * One centred line. Too long, it shrinks down to its smallest size; still too long, it waits, then rolls to the left with a second one behind it, for ever: never an empty line.
      * Follows the clock, so a new layout (the progress line, every second) cannot disturb it, unlike the scrolling of a TextView.
      */
     static final class Ticker extends View {
         private static final long WAIT = 2000;
+        private static final int GAP = 70;   // between the end of the text and its beginning again
         private final android.text.TextPaint p = new android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         private String s = "";
         private final float max, min;   // sizes of the text
@@ -722,7 +723,7 @@ final class Ui {
         @Override public void draw(android.graphics.Canvas c) {
             gone = 0;
             if (rolls()) {
-                float lap = wide + getWidth(), speed = px(80) / 1000f;
+                float lap = wide + px(GAP), speed = px(80) / 1000f;
                 long t = (android.os.SystemClock.uptimeMillis() - since) % (WAIT + (long) (lap / speed));
                 if (t > WAIT) { gone = (t - WAIT) * speed; postInvalidateOnAnimation(); }
                 else postInvalidateDelayed(WAIT - t + 1);
@@ -733,7 +734,8 @@ final class Ui {
         @Override protected void onDraw(android.graphics.Canvas c) {
             float y = (high - p.ascent() - p.descent()) / 2;
             if (!rolls()) { c.drawText(s, (getWidth() - wide) / 2, y, p); return; }
-            c.drawText(s, gone < wide ? -gone : wide + getWidth() - gone, y, p);
+            c.drawText(s, -gone, y, p);
+            if (gone > 0) c.drawText(s, wide + px(GAP) - gone, y, p);
         }
     }
 

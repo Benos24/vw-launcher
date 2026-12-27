@@ -106,6 +106,20 @@ final class Popup extends View {
     private float clock, spin, blow, left = 21, right = 21, fan, screen, chest, feet, front, sound0 = -1;
     private final float[] ajar = new float[5];
     private final float[] far = new float[8], there = new float[8], pulse = new float[8];   // sensors, ahead then behind: distance, lit or not, beat
+    private static final int HOLD = 1200;
+    private final int[] near = new int[8];                   // what the marks and the sentence say
+    private final long[] nearAt = new long[8];
+
+    /** A sensor at the end of its reach is heard one time in two: its last word stays a little, else the window hesitates between « Obstacle » and « Aucun obstacle ». */
+    private void listen(boolean first, long now) {
+        for (int i = 0; i < 8; i++) {
+            int v = (i < 4 ? cabin.ahead : cabin.behind)[i & 3];
+            if (v > 0) nearAt[i] = now;
+            if (v > 0 || first || now - nearAt[i] >= HOLD) near[i] = v;
+        }
+    }
+    private int nearest() { int m = 0; for (int v : near) if (v > 0 && (m == 0 || v < m)) m = v; return m; }
+
     private float beat = 1000, air, warmLeft, warmRight;      // beat: seconds since the last picture; air: how far it has come out of the vents
     private final float[] lamps = new float[9];              // signs of the air conditioning, lit or not
     private boolean moving, seen;   // seen: has been on screen, so it has last values to slide from
@@ -140,8 +154,9 @@ final class Popup extends View {
         front = go(front, cabin.front ? 1 : 0, 6, dt);
         sound0 = go(sound0 < 0 ? level : sound0, level, 14, dt);
         for (int i = 0; i < 5; i++) ajar[i] = go(ajar[i], cabin.open[i] ? 1 : 0, 6, dt);
+        listen(first, now);
         for (int i = 0; i < 8; i++) {   // the car speaks a few times a second: the marks slide in between
-            int v = (i < 4 ? cabin.ahead : cabin.behind)[i & 3];
+            int v = near[i];
             if (v > 0 && there[i] < .05f) far[i] = v;
             if (v > 0) far[i] = go(far[i], v, 9, dt);
             there[i] = go(there[i], v > 0 ? 1 : 0, 8, dt);
@@ -151,7 +166,7 @@ final class Popup extends View {
         clock += dt;
         if (fan > .05f) spin += dt * (.6f + fan);
         blow += dt * (40 + 32 * fan);
-        if (what == CLIMATE && fan > .05f || what == SENSORS && (cabin.nearest() > 0 || style == BIG)) moving = true;
+        if (what == CLIMATE && fan > .05f || what == SENSORS && (nearest() > 0 || style == BIG)) moving = true;
     }
 
     @Override protected void onDraw(Canvas canvas) {
@@ -382,9 +397,8 @@ final class Popup extends View {
         degrees(cabin.right, right, 1240, cy, 72, true);
         seat(290, cy - 6, warmLeft, 48, false);
         seat(990, cy - 6, warmRight, 48, true);
-        cooling(382, sy, 24);
-        word(6, "AUTO", 474, sy, cabin.auto, 22);
-        word(7, "SYNC", 880, sy, cabin.sync, 22);
+        cooling(422, sy, 24);
+        word(6, "AUTO", 858, sy, cabin.auto, 22);   // no SYNC: the box of the car never says it
         fanIcon(552, cy, 46, cabin.fan > 0 ? ink() : faint());
         bars(588, cy, 180, 50, 7);
     }
@@ -392,7 +406,7 @@ final class Popup extends View {
     /** Exactly the bottom bar. */
     private void strip() {
         bar();
-        int cl = heat(left), cr = heat(right), a = blend(0xD9000000, 0xA6000000);
+        int cl = heat(left), cr = heat(right), a = cabin.off() ? 0 : blend(0xD9000000, 0xA6000000);
         shade(0, 0, 340, 0, new int[]{a & 0xFF000000 | cl & 0xFFFFFF, cl & 0xFFFFFF}, null);
         c.drawRect(0, 632, 340, 720, p);
         shade(1280, 0, 940, 0, new int[]{a & 0xFF000000 | cr & 0xFFFFFF, cr & 0xFFFFFF}, null);
@@ -409,10 +423,9 @@ final class Popup extends View {
         fanIcon(478, cy, 42, cabin.fan > 0 ? ink() : faint());
         bars(508, cy, 112, 44, 5);
         word(6, "AUTO", 668, sy, cabin.auto, 19);
-        cooling(731, sy, 22);
-        word(7, "SYNC", 794, sy, cabin.sync, 19);
-        sign(3, 857, sy, cabin.recycle, false, R.drawable.pop_recycle, 40);
-        sign(4, 920, sy, cabin.front, false, R.drawable.pop_front, 34);
+        cooling(747, sy, 22);
+        sign(3, 826, sy, cabin.recycle, false, R.drawable.pop_recycle, 40);
+        sign(4, 904, sy, cabin.front, false, R.drawable.pop_front, 34);
         sign(5, 983, sy, cabin.rear, false, R.drawable.pop_rear, 34);
     }
 
@@ -423,7 +436,7 @@ final class Popup extends View {
     }
 
     private void edge() {
-        shade(0, 0, 1280, 0, new int[]{heat(left), accent(), accent(), heat(right)}, new float[]{0, .3f, .7f, 1});
+        shade(0, 0, 1280, 0, new int[]{cabin.off() ? accent() : heat(left), accent(), accent(), cabin.off() ? accent() : heat(right)}, new float[]{0, .3f, .7f, 1});
         c.drawRect(0, 632, 1280, 635, p);
     }
 
@@ -454,6 +467,7 @@ final class Popup extends View {
 
     /** 22,5° with a smaller decimal, as Volkswagen writes it. said: what the car says; t: where the figure is on its way there: only the digits that change roll. */
     private void degrees(float said, float t, float x, float y, float size, boolean toRight) {
+        if (cabin.off()) return;   // as in the car
         String w = said == Cabin.LO ? "LO" : said == Cabin.HI ? "HI" : Float.isNaN(said) ? "--" : null;
         if (w != null) { text(w, x, y, size, 700, ink(), toRight ? Paint.Align.RIGHT : Paint.Align.LEFT); return; }
         float end = aim(said) * 2, at = Math.max(32, Math.min(64, t * 2 + Math.round(end) - end));   // in half degrees
@@ -768,7 +782,7 @@ final class Popup extends View {
         c.translate(cx, cy);
         c.scale(u, u);
         for (int end = -1; end <= 1; end += 2) for (int i = 0; i < 4; i++) {
-            int n = i == 0 || i == 3 ? 6 : end < 0 ? 8 : 11, q = end < 0 ? i : 4 + i, v = (end < 0 ? cabin.ahead : cabin.behind)[i];
+            int n = i == 0 || i == 3 ? 6 : end < 0 ? 8 : 11, q = end < 0 ? i : 4 + i, v = near[q];
             float dd = 110f / n, beat = v <= 1 || sample || Math.sin(pulse[q]) >= 0 ? 1 : .44f, cur = Math.min(n - 1, (far[q] - 1) * n / 10);
             for (int k = 0; k < n; k++) {
                 mark(end, i, 12 + k * dd, 12 + (k + 1) * dd - 2.4f);
@@ -787,8 +801,8 @@ final class Popup extends View {
     }
 
     private void nearText() {
-        int v = cabin.nearest();
-        boolean f = Cabin.any(cabin.ahead), b = Cabin.any(cabin.behind);
+        int v = nearest();
+        boolean f = near[0] + near[1] + near[2] + near[3] > 0, b = near[4] + near[5] + near[6] + near[7] > 0;
         c.save();
         c.translate(keysX(), 296);   // a little larger than for the doors; with the keys below, centred between the two bars
         c.scale(1.12f, 1.12f);

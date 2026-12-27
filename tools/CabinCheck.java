@@ -25,7 +25,7 @@ public class CabinCheck {
         Cabin n = new Cabin(); ok("clim : premier message, lu sans fenêtre", n.frame(33, b(0x45, 0x74, 5, 9, 0x21)) + " " + n.fan, "0 4");
         ok("clim", c.frame(33, b(0x45, 0x74, 5, 10, 0x21)), Cabin.CLIMATE);
         ok("clim répétée : pas de fenêtre", c.frame(33, b(0x45, 0x74, 5, 10, 0x21)), Cabin.NOTHING);
-        ok("valeurs", c.left + " " + c.right + " " + c.fan + " " + c.ac + c.sync + c.rear + c.front + c.auto + " " + c.screen + c.chest + c.feet + " " + c.seatLeft + c.seatRight, "20.0 22.5 4 truefalsetruefalsefalse falsetruetrue 21");
+        ok("valeurs", c.left + " " + c.right + " " + c.fan + " " + c.ac + "" + c.rear + c.front + c.auto + " " + c.screen + c.chest + c.feet + " " + c.seatLeft + c.seatRight, "20.0 22.5 4 truetruefalsefalse falsetruetrue 21");
         c.frame(33, b(0x10, 0x10, 0, 31, 4)); ok("LO, HI, MAX, AUTO", c.left + " " + c.right + " " + c.max + c.auto + c.fan, "-1.0 99.0 truetrue0");
         c.frame(33, b(0, 0x1F, 32, 29)); ok("16 et 32°, ventilation bornée, message court", c.left + " " + c.right + " " + c.fan, "16.0 32.0 7");
         c.frame(33, b(0, 0x11, 200, 35)); ok("code inconnu : ancienne valeur", c.left + " " + c.right, "16.0 17.5");
@@ -53,7 +53,8 @@ public class CabinCheck {
         ok("trame 65 qui se tait sur les portes : ne referme rien", u.frame(65, b(1, 32)) + " " + u.ajar, "0 true");
         ok("1285 fermé", u.unit(1285, b(0)) + " " + u.ajar, "1 false");
         ok("1289 premier : pas de fenêtre", u.unit(1289, b(0x44, 0x73, 15, 15, 0, 0)), 0);
-        ok("1289 changé", u.unit(1289, b(0x44, 0x74, 15, 16, 0x28, 0x21)) + " " + u.left + " " + u.right + " " + u.fan + " " + u.ac + u.sync + u.auto + u.recycle + u.max + u.front + " " + u.screen + u.chest + u.feet + " " + u.seatLeft + u.seatRight, "2 21.5 22.0 4 truefalsefalsetruetruefalse falsetruetrue 21");
+        ok("1289 changé", u.unit(1289, b(0x44, 0x74, 15, 16, 0x28, 0x21)) + " " + u.left + " " + u.right + " " + u.fan + " " + u.ac + "" + u.auto + u.recycle + u.max + u.front + " " + u.screen + u.chest + u.feet + " " + u.seatLeft + u.seatRight, "2 21.0 21.5 4 truefalsetruetruefalse falsetruetrue 21");
+        ok("1289 éteinte", u.off() + " " + (u.unit(1289, b(0x04, 0x10, 21, 21, 0, 0)) > 0 && u.off()) + " " + u.left, "false true 24.0"); u.unit(1289, b(0x44, 0x74, 15, 16, 0x28, 0x21));
         ok("1289 LO, HI", u.unit(1289, b(0, 0x11, 0, 47, 0xC0, 0)) + " " + u.left + " " + u.right + " " + u.front + u.rear, "2 -1.0 99.0 truetrue");
         ok("1289 Fahrenheit", u.unit(1289, b(0, 0x11, 10, 12, 1, 0)) + " " + u.left, "2 21.0");
         ok("1289 sans l'ordre d'afficher", u.unit(1289, b(0, 1, 10, 12, 1, 0)), 0);

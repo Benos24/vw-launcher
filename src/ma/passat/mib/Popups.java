@@ -12,7 +12,7 @@ import android.util.DisplayMetrics;
  */
 final class Popups {
     private static final String[] KEYS = {"pop_climate", "pop_sensors", "pop_doors", "pop_volume"};
-    private static final int SENSORS_MS = 3000, CLEAR_MS = 1200, SHUT_MS = 1000, VOLUME_MS = 2500;   // read in com.tw.reverse and com.tw.service
+    private static final int SENSORS_MS = 3000, CLEAR_MS = 2400, SHUT_MS = 1000, VOLUME_MS = 2500;   // read in com.tw.reverse and com.tw.service
 
     private final MainActivity a;
     private final Tw tw;
@@ -155,7 +155,7 @@ final class Popups {
         if (!HomeService.running || a.isDestroyed() || tw.reversing) return;
         for (int w : new int[]{Popup.CLIMATE, Popup.SENSORS, Popup.DOORS, Popup.VOLUME}) {
             int style = w == Popup.VOLUME ? Popup.BIG : size(w);
-            boolean of = wanted(w) && (w != Popup.VOLUME || a.away()) && (shown == null || shown.what != w) && (w != Popup.VOLUME || volume == null);
+            boolean of = wanted(w) && (shown == null || shown.what != w) && (w != Popup.VOLUME || volume == null);
             if (kept[w] != null && (!of || kept[w].style != style)) { kept[w].sheet.remove(); kept[w] = null; }
             if (!of || kept[w] != null) continue;
             Popup v = make(w, style);
@@ -199,9 +199,12 @@ final class Popups {
 
     // ---------------------------------------------------------------- volume over another app
 
-    void volume(int level, boolean muted, int max) {
-        if (tw.reversing || !wanted(Popup.VOLUME)) return;
-        volumeUntil = SystemClock.elapsedRealtime() + VOLUME_MS + 150;   // the unit's own panel is gone by then
+    void volume(int level, boolean muted, int max) { volume(level, muted, max, VOLUME_MS + 150); }   // the unit's own panel is gone by then
+
+    /** ms: for how long the unit's own panel may still be there. False: not shown. */
+    boolean volume(int level, boolean muted, int max, int ms) {
+        if (tw.reversing || !wanted(Popup.VOLUME)) return false;
+        volumeUntil = SystemClock.elapsedRealtime() + ms;
         if (volume == null) {
             volume = take(Popup.VOLUME, Popup.BIG);
             volume.tap = this::volumeTouched;
@@ -210,11 +213,15 @@ final class Popups {
             volumeAt(HomeService.barShown() ? 0 : -BAR);
             volume.sheet.showDrawn();
             Popup v = volume;
-            for (int ms : new int[]{40, 120, 250, 450}) Ui.UI.postDelayed(() -> { if (v == volume) overPanel(); }, ms);
+            for (int t : new int[]{40, 120, 250, 450}) Ui.UI.postDelayed(() -> { if (v == volume) overPanel(); }, t);
         } else if (SystemClock.elapsedRealtime() >= ownUntil) level(level, muted, max);
         Ui.UI.removeCallbacks(volumeOver);
-        Ui.UI.postDelayed(volumeOver, VOLUME_MS + 150);
+        Ui.UI.postDelayed(volumeOver, ms);
+        return true;
     }
+
+    /** How long ours still has to cover the unit's own panel. */
+    int volumeLeft() { return volume == null ? 0 : (int) Math.max(0, volumeUntil - SystemClock.elapsedRealtime()); }
 
     private static final int BAR = 54;   // from the top of the screen to our card, right under the unit's bar, as on the mockup
 

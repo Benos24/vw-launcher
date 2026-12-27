@@ -61,7 +61,10 @@ final class Cabin {
     static final float LO = -1, HI = 99;
     float left = Float.NaN, right = Float.NaN;   // °C, LO, HI, NaN = not said
     int fan, seatLeft, seatRight;                // 0 to 7, then 0 to 3
-    boolean ac, max, auto, sync, recycle, front, rear, screen, chest, feet;
+    boolean ac, max, auto, recycle, front, rear, screen, chest, feet;
+
+    /** Switched off: the car then shows no temperature at all, though its box goes on sending the last one. */
+    boolean off() { return fan == 0 && !ac && !auto && !max && !front; }
 
     private byte[] air;            // last message
 
@@ -74,7 +77,6 @@ final class Cabin {
         ac = (a & 0x40) != 0;
         recycle = (a & 0x20) != 0 || (e & 0x80) != 0;
         auto = (a & 0x18) != 0;
-        sync = (a & 0x04) == 0;                  // the bit says « two zones » (DUAL in the unit's own window): off = SYNC lit, seen in the car
         front = (a & 0x02) != 0;
         rear = (a & 0x01) != 0;
         screen = (d & 0x80) != 0;
@@ -98,7 +100,6 @@ final class Cabin {
         ac = (a & 0x40) != 0;
         recycle = (a & 0x20) != 0 || (e & 0x20) != 0;
         auto = (a & 0x18) != 0;
-        sync = (a & 0x04) == 0;                  // as above
         front = (e & 0x80) != 0;                 // the unit reads it twice, this one last
         rear = (e & 0x40) != 0;
         screen = (d & 0x80) != 0;
@@ -117,7 +118,7 @@ final class Cabin {
     boolean seats;                 // LEFT_RIGHT_SEAT, a setting of the unit: the two temperatures change places
 
     private static float unitDegrees(int v, boolean f, float was) {
-        return v == 0 ? LO : v == 47 ? HI : v > 47 ? was : f ? Math.round((v + 28) / 1.8f * 2) / 2f : 14.5f + (v - 1) / 2f;   // the unit counts from 14: half a degree under the car's own display (22.0 for 22.5, photos of 26 December 2026)
+        return v == 0 ? LO : v == 47 ? HI : v > 47 ? was : f ? Math.round((v + 28) / 1.8f * 2) / 2f : 14 + (v - 1) / 2f;   // the same as the display of the car (films of 27 December 2026: 23.0, 22.0, 24.0, at rest)
     }
 
     /** was: kept when the code means nothing. */

@@ -244,7 +244,16 @@ public class MainActivity extends Activity {
         super.onResume();
         paused = false;
         resumedAt = SystemClock.elapsedRealtime();
-        popups.moved();
+        handed = false;
+        int left = popups.volumeLeft();
+        if (left > 100 && volumeSheet != null && tw.level >= 0) {   // back with the unit's panel still open: ours of the home screen takes over
+            panelUntil = resumedAt + left;
+            freeze();
+            showVolume(tw.level, tw.muted, tw.levels, left);
+            volumeBar.animate().cancel();
+            volumeBar.setAlpha(1);
+            ui.postDelayed(() -> popups.moved(), 120);   // the other one goes once this one is there
+        } else popups.moved();
         boolean back = away;
         away = false;
         // While guiding, Maps shrinks itself into a floating picture as soon as something covers it. Moving it before that has settled leaves it small for good (seen at 1.5 s).
@@ -505,7 +514,8 @@ public class MainActivity extends Activity {
     /** Our bar and pages lie above the camera's picture. They stay until it is there, else the tiles showed for a second. Never later: the picture comes first. */
     private void onReverse(boolean on) {
         ui.removeCallbacks(cameraSeen);
-        if (!on) { if (camera) camera(false); else popups.refresh(); return; }   // out before the picture: nothing had moved
+        if (!on) { if (camera) camera(false); else { hold(volumeFrozen); popups.refresh(); } return; }   // out before the picture: nothing had moved
+        if (!gone() && homePage == 0 && !perfUp() && still != null && still.ready() && still.age() < 4000) hold(true);   // the unit draws its little car over the map half a second before the picture: the last one of the map hides it until then
         int more = 0;
         try { more = Math.max(0, Math.min(3000, Settings.System.getInt(getContentResolver(), "REVERSE_DELAY", 0))); } catch (Exception ignored) { }   // the unit's own delay
         ui.postDelayed(cameraSeen, SystemClock.elapsedRealtime() - born < 10_000 ? 0 : CAMERA_MS + more);   // just started: it may have been there for long
@@ -519,8 +529,10 @@ public class MainActivity extends Activity {
         camera = on;
         popups.reversing();
         if (on) { dropDrawer(); Ui.closeDialogs(); dropOld(); }
+        if (on && barSheet != null && !gone()) coverFoot();   // coming out, the unit's black window stays longer over the real one
         if (footSheet != null) footSheet.cover(on);
-        if (volumeSheet != null) { volumeSheet.cover(on); stillSheet.cover(on); if (on) still.stepBack(); else shootSoon(1500); }
+        if (!on) ui.postDelayed(settled, 1200);
+        if (volumeSheet != null) { volumeSheet.cover(on); stillSheet.cover(on); if (on) { still.stepBack(); hold(volumeFrozen); } else shootSoon(1500); }
         if (barSheet != null) barSheet.cover(on);
         monitor.run(!on && homePage == MONITOR && !perfUp() && !gone());
         perf.run(!on && perfOn && !gone());   // nothing to draw behind the camera
@@ -548,6 +560,13 @@ public class MainActivity extends Activity {
     void hideSheets() {
         ui.removeCallbacks(hideSheets);
         if (passing != null) return;   // they hide the app of the start
+        int left = panelLeft();
+        if (left > 100 && !handed && popups.volume(tw.level, tw.muted, tw.levels, left)) {   // ours goes once the one of the apps is there: the unit's own panel is still open under it
+            handed = true;
+            ui.postDelayed(hideSheets, 90);
+            return;
+        }
+        handed = false;
         away = true;
         bareFoot();
         ui.removeCallbacks(reserve);
@@ -805,7 +824,7 @@ public class MainActivity extends Activity {
         FrameLayout bar = new PullBar(this, false);
         barLook(bar, Gravity.BOTTOM);
         LinearLayout all = row(this), r = row(this);   // r: clock, icons, date; the player lies over it and they swap during the swipe
-        all.setPadding(px(appsLeft ? 24 : 10), 0, px(appsLeft ? 10 : 24), 0);   // the cover as far from the end of the bar as from its top and bottom
+        all.setPadding(px(appsLeft ? 24 : 10), 0, px(appsLeft ? 10 : 24), 0);   // player on the left: its cover as far from the end of the bar as from its top and bottom
         r.setPadding(px(appsLeft ? 0 : 18), 0, px(appsLeft ? 18 : 0), 0);
         all.setClipToPadding(false);   // the shadow of the cover spreads outside its box
         all.setClipChildren(false);
@@ -2221,15 +2240,15 @@ public class MainActivity extends Activity {
         miniRadio.setVisibility(View.GONE);
         FrameLayout both = new FrameLayout(this);
         both.setClipChildren(false);
-        if (appsLeft) { coverLast(m); coverLast((LinearLayout) miniRadio); }
         for (View v : new View[]{m, miniRadio}) {
             FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-1, -1);
             if (style == 1) {
                 if (tileStyle == Ui.RAISED || tileStyle == Ui.NEON) Ui.matched(v);
                 else v.setBackground(new Duo(box(0xFF0B151C, 16, 0xFF1C3A4A, 2), box(0xFFEEF5F9, 16, 0xFF9DBCCD, 2), false));
-                v.setPadding(px(appsLeft ? 0 : 7), 0, px(appsLeft ? 7 : 0), tileStyle == Ui.RAISED ? px(8) : 0);   // clear of the thickness
+                v.setPadding(px(7), 0, 0, tileStyle == Ui.RAISED ? px(8) : 0);   // clear of the thickness
                 p.setMargins(px(appsLeft ? 8 : 0), px(4), px(appsLeft ? 0 : 8), px(4));
             }
+            else p.leftMargin = px(appsLeft ? 10 : 0);   // clear of the line beside it
             both.addView(v, p);
         }
         mini = both;
@@ -2239,14 +2258,6 @@ public class MainActivity extends Activity {
     }
 
     private int miniStyle;
-
-    /** Player on the right: its cover at the end of the bar, where its colour starts; the buttons keep their order. */
-    private static void coverLast(LinearLayout l) {
-        View cover = l.getChildAt(0), text = l.getChildAt(1);
-        l.removeViewAt(0);
-        l.addView(cover);
-        text.setPadding(text.getPaddingRight(), 0, text.getPaddingLeft(), 0);
-    }
 
     /** The name goes below the logo as soon as the title is a real one; until then the title already says « CarPlay ». */
     private void phoneLogo(ImageView v) {
@@ -2348,7 +2359,7 @@ public class MainActivity extends Activity {
         miniFreq.setText(cur.show == null ? freq : freq.isEmpty() ? cur.show : freq + " - " + cur.show);
     }
 
-    /** The player of the top bar takes the light of the bar itself: always the colour chosen. That of the source stays on the tile and on the volume. */
+    /** The player of the top bar takes the light of the bar itself: always the colour chosen. That of the source is for the tile and the volume, with the option. */
     private void paintMini() {
         if (miniStyle != 0) return;
         int soft = 0xFF000000 | mix(accent >> 16) << 16 | mix(accent >> 8) << 8 | mix(accent);
@@ -2621,6 +2632,10 @@ public class MainActivity extends Activity {
     }
 
     private long panelUntil;        // the unit's panel may be open until then
+    private boolean handed;         // the volume has passed to the window of the other apps
+
+    /** For how long the unit's panel may still lie under our volume. */
+    private int panelLeft() { return !volumeOpen || tw.level < 0 ? 0 : (int) (Math.max(panelUntil, ownUntil + 1750) - SystemClock.elapsedRealtime()); }
 
     /** Before the unit opens its panel. */
     private void freeze() {
@@ -2716,12 +2731,12 @@ public class MainActivity extends Activity {
 
     /** Same thing for the volume over another app. */
     void sound(Popup v) {
-        if (cur == null) { v.colour = col(ACCENT); return; }
+        v.colour = volumeColor();
+        if (cur == null) return;
         Object[] src = source(cur.pkg);
-        Bitmap b = radio() ? trimmed(cur.small) : cur.art;
+        Bitmap b = radio() ? trimmed(cur.small) : square(cur.art);
         v.sound = radio() && cur.title != null ? cur.title : (String) src[0];
-        v.colour = radio() ? stationColor(cur.art) : musicColor();
-        if (b != null) v.logo = new android.graphics.drawable.BitmapDrawable(getResources(), radio() && Ui.day ? dayLogo(b, deep(v.colour, .24f)) : b);
+        if (b != null) v.logo = new android.graphics.drawable.BitmapDrawable(getResources(), radio() && Ui.day ? dayLogo(b, deep(stationColor(cur.art), .24f)) : b);
         else {
             boolean phone = isPhone(cur.pkg);
             v.logo = phone ? new Ui.PhoneLogo(this, false, false) : getDrawable((Integer) src[2]).mutate();
@@ -2729,20 +2744,29 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Logo, name and colour of what is playing, as in the player of the top bar. */
+    /** Of the volume, as for the player: the colour chosen, or that of what plays with the option media_own. */
+    private int volumeColor() { return !mediaOwn ? accent : cur == null ? 0xFF2A5C8E : radio() ? stationColor(cur.art) : musicColor(); }
+
+    /** The middle of a cover: those of the videos are wide. */
+    private static Bitmap square(Bitmap b) {
+        if (b == null || b.getWidth() == b.getHeight()) return b;
+        int s = Math.min(b.getWidth(), b.getHeight());
+        return Bitmap.createBitmap(b, (b.getWidth() - s) / 2, (b.getHeight() - s) / 2, s, s);
+    }
+
+    /** Logo and name of what is playing, as in the player of the top bar. */
     private void volumeSound() {
-        int colour = 0xFF2A5C8E, ink = 0, high = px(66), wide = high;
+        int colour = mediaOwn ? volumeColor() : Ui.scale(accent, .7f) | 0xFF000000, ink = 0, high = px(66), wide = high;
         String name = "Volume";
         android.graphics.drawable.Drawable d = null;
         if (cur != null) {
             Object[] src = source(cur.pkg);
-            Bitmap b = radio() ? trimmed(cur.small) : cur.art;
+            Bitmap b = radio() ? trimmed(cur.small) : square(cur.art);
             name = radio() && cur.title != null ? cur.title : (String) src[0];
-            colour = radio() ? stationColor(cur.art) : musicColor();
             if (b != null) {
                 wide = Math.min(px(140), high * b.getWidth() / b.getHeight());
                 d = new android.graphics.drawable.BitmapDrawable(getResources(), b);
-                if (radio()) d = new Duo(d, new android.graphics.drawable.BitmapDrawable(getResources(), dayLogo(b, deep(colour, .24f))), true);
+                if (radio()) d = new Duo(d, new android.graphics.drawable.BitmapDrawable(getResources(), dayLogo(b, deep(stationColor(cur.art), .24f))), true);
             } else {
                 boolean phone = isPhone(cur.pkg);
                 d = phone ? new Ui.PhoneLogo(this, false, false) : getDrawable((Integer) src[2]).mutate();
@@ -3866,6 +3890,7 @@ public class MainActivity extends Activity {
     private void pass(Apps.AppInfo a) {
         appBefore = HomeService.lastApp;
         startTries = 0;
+        reversed = false;
         if (carSheet != null) coverFoot();
         passing = a.cn.getPackageName();
         if (still != null) still.pinned = still.ready() && still.age() < 3000;
@@ -3882,12 +3907,13 @@ public class MainActivity extends Activity {
         }, 120);
     }
 
+    private boolean reversed;      // meanwhile
     private final Runnable comeBack = new Runnable() {
         @Override public void run() {
             if (passing == null) return;
-            if (tw.reversing) { ui.postDelayed(this, 1000); return; }   // the camera is in front
+            if (tw.reversing) { reversed = true; ui.postDelayed(this, 1000); return; }   // the camera is in front
             String now = HomeService.running ? HomeService.lastApp : passing;
-            if (!passing.equals(now)) {
+            if (!passing.equals(now) && !(reversed && ("com.tw.service".equals(now) || "com.tw.reverse".equals(now)))) {   // the window of the camera says its name too: that app stayed in front once out of reverse
                 boolean other = now != null && !now.equals(appBefore);
                 if (!other && ++startTries < 5) { ui.postDelayed(this, 600); return; }   // slow to open
                 if (other) { passed(); return; }   // a call, CarPlay…: it stays in front

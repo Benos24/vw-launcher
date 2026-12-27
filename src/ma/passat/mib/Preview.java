@@ -147,15 +147,15 @@ final class Preview extends View {
     /** The three styles of the player of the car page, in the light of the bar. */
     private void player() {
         int ink = day ? Ui.DARK : Ui.WHITE, on = day ? Ui.WHITE : 0xFF04222B;
-        float mid = left ? 783 : 257, play = left ? 1077 : 540;
-        if (player == 1) { float x = left ? 621 : 10; box(x, 4, 649, 80, 16, day ? 0xFF9DBCCD : 0xFF1C3A4A); box(x + 2, 6, 645, 76, 14, day ? 0xFFEEF5F9 : 0xFF0B151C); }
+        float at = left ? 620 : 0, mid = at + 257, play = left ? 1151 : 540;
+        if (player == 1) { float x = at + 10, w = left ? 640 : 649; box(x, 4, w, 80, 16, day ? 0xFF9DBCCD : 0xFF1C3A4A); box(x + 2, 6, w - 4, 76, 14, day ? 0xFFEEF5F9 : 0xFF0B151C); }
         if (player == 2) {
-            float x = left ? 1124 : 10;
+            float x = at + 10;
             box(x, 14, 146, 60, 14, accent);
             glyph(R.drawable.ms_music_note_f, x + 24, 44, 30, on);
             text("Musique", x + 90, 51, 21, 800, on);
         } else {
-            float side = player == 1 ? 62 : 72, x = left ? 1270 - side - (player == 1 ? 7 : 0) : player == 1 ? 17 : 10;
+            float side = player == 1 ? 62 : 72, x = at + (player == 1 ? 17 : 10);
             box(x, 44 - side / 2, side, side, 13, day ? 0xFFEAF1F5 : 0xFF1A1C20);
             glyph(R.drawable.ms_music_note_f, x + side / 2, 44, 50, accent);
         }
