@@ -1,5 +1,5 @@
 {
-  "version": "5.4.3",
-  "apk": "releases/VW-Launcher-5.4.3.apk",
-  "notes": "• Logo de démarrage : image tournée dans le sens de l'écran, pour qu'il soit au centre\n• La page dit quelle image toucher"
+  "version": "5.4.4",
+  "apk": "releases/VW-Launcher-5.4.4.apk",
+  "notes": "• Animation de démarrage : vidéo « Volkswagen CC », à installer avec l'application du TS10, étapes affichées à l'écran\n• Le launcher n'envoie plus aucune commande au système pour l'animation"
 }

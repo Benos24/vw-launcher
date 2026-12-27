@@ -12,12 +12,12 @@ import java.io.InputStream;
 
 /**
  * PROVISIONAL, to be removed once the start-up logo and animation are on the unit: this class, assets/boot_* (flat: aapt2 on Windows spoils sub-folders), MANAGE_EXTERNAL_STORAGE and what is marked « BootFiles » in SettingsActivity.
- * It lays the files where the unit's own two apps look for them (no USB key needed). The logo is installed by its app. The animation cannot be: its app only imports with a « Menu » key, which this unit does not have.
- * So install() sends the two orders of that app, with the driver's agreement (27 December 2026). Nothing else goes that way.
+ * It lays the files where the unit's own two apps look for them (no USB key needed); those apps install them. The way of the TS10S manual, chapter 16, for the animation: its app open, « Menu » in the panel pulled from the top, OK, password « Topway », the file, OK.
+ * The animation is an MP4 made like the unit's own (/system_tw/media/boot.mp4). The 5.4.1 to 5.4.3 sent the copy orders of that app themselves: nothing changed in the car. No order leaves from here any more.
  */
 final class BootFiles {
-    static final String[] LOGOS = {"logo-vw-tourne.png"}, ANIMATION = {"bootanimation-cercle.zip"};   // photo of the car, 27 December 2026: the panel is upright (720 x 1280). The unit lays the file in its top left corner, as it is, then all is seen turned to the left. So this file is turned to the right, 512 x 792, its logo in the middle of the screen
-    private static final String[] OLD = {"logo-vw.png", "logo-vw-droite.png", "logo-vw-gauche.png", "logo-vw-centre.png"};   // of the 5.4 to 5.4.2
+    static final String[] LOGOS = {"logo-vw-tourne.png"}, ANIMATION = {"vw-cercle.mp4"};   // photo of the car, 27 December 2026: the panel is upright (720 x 1280). The unit lays the file in its top left corner, as it is, then all is seen turned to the left. So this file is turned to the right, 512 x 792, its logo in the middle of the screen
+    private static final String[] OLD = {"logo-vw.png", "logo-vw-droite.png", "logo-vw-gauche.png", "logo-vw-centre.png", "bootanimation-cercle.zip"};   // of the 5.4 to 5.4.3
 
     static final Intent LOGO_APP = new Intent("com.tw.LogoActivity").setClassName("com.dofun.carsetting", "com.dofun.carsetting.activity.LogoActivity"),
             ANIMATION_APP = new Intent(Intent.ACTION_MAIN).setClassName("com.tw.bootanimation", "com.tw.bootanimation.BootAnimationActivity");
@@ -29,7 +29,7 @@ final class BootFiles {
 
     private static File place(String name) {
         File root = Environment.getExternalStorageDirectory();
-        return new File(name.endsWith(".zip") ? root : new File(root, "logo"), name);
+        return new File(name.endsWith(".png") ? new File(root, "logo") : root, name);
     }
 
     static boolean there(String[] names) {
@@ -37,41 +37,9 @@ final class BootFiles {
         return true;
     }
 
-    private static final String INSTALLED = "/data/local/bootanimation.zip";
-    private static final int SHELL = 40730;
-
-    /**
-     * The two orders of com.tw.bootanimation. Null when they left, else what went wrong. « Android » in that app takes the animation away again.
-     * That app copies in mode 0 (do not wait): sent that way, nothing changed in the car. Mode 3 (wait for the end) and a link opened with a list then started are those of the unit's logo page, which did write in this car.
-     */
-    static String install(Context x) {
-        File zip = place(ANIMATION[0]);
-        if (!zip.isFile()) return "animation absente";
-        try {
-            Class<?> k = Class.forName("android.tw.john.TWUtil");
-            Object u = k.getConstructor().newInstance();
-            int opened = (Integer) k.getMethod("open", short[].class).invoke(u, (Object) new short[]{515});
-            k.getMethod("start").invoke(u);
-            java.lang.reflect.Method w = k.getMethod("write", int.class, int.class, int.class, Object.class);
-            w.invoke(u, SHELL, 3, 0, "cp \"/sdcard/" + ANIMATION[0] + "\" " + INSTALLED);
-            w.invoke(u, SHELL, 3, 0, "chmod 755 " + INSTALLED);
-            for (int i = 0; i < 20 && !installed(x); i++) android.os.SystemClock.sleep(250);
-            k.getMethod("stop").invoke(u);
-            k.getMethod("close").invoke(u);
-            return opened == 0 ? null : "réponse " + opened + " du TS10";
-        } catch (Throwable e) { return (e.getCause() == null ? e : e.getCause()).getClass().getSimpleName(); }
-    }
-
-    /** Ours is in place, as far as Android lets us look. False says nothing. */
-    static boolean installed(Context x) {
-        long n = new File(INSTALLED).length();
-        if (n <= 0) return false;
-        try (InputStream in = x.getAssets().open("boot_" + ANIMATION[0])) { return n == in.available(); } catch (java.io.IOException e) { return false; }
-    }
-
     /** Under another name first: a copy cut short must never be offered to the unit's apps. */
     static void copy(Context x, String[] names) throws java.io.IOException {
-        if (names == LOGOS) for (String n : OLD) place(n).delete();
+        for (String n : OLD) place(n).delete();
         for (String n : names) {
             File to = place(n), part = new File(to.getParentFile(), "." + n + ".part");
             to.getParentFile().mkdirs();
