@@ -33,6 +33,7 @@ public class TWUtil {
     private boolean sourde; private int avant = -1;
     /** Comme la Passat (diagnostic du 24 decembre 2026) : l'etat vient si on le demande, sinon seulement a un changement (suppose). --ez sourde true : ne repond jamais. */
     public int write(int a, int b, int c, Object o) {
+        if (a == 40730) { android.util.Log.i("FAUXTW", "commande " + a + " " + b + " " + c + " " + o); return 0; }   // jamais executee, seulement notee
         byte[] q = (byte[]) o;
         android.util.Log.i("FAUXTW", "boitier " + a + " " + b + " " + c + " " + java.util.Arrays.toString(q));
         if (h != null && b == 198) { h.sendMessageDelayed(h.obtainMessage(1281, 37, 1, new byte[]{q[1]}), 80); return 0; }   // son du radar

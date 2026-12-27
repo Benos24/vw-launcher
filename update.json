@@ -1,5 +1,5 @@
 {
-  "version": "5.4",
-  "apk": "releases/VW-Launcher-5.4.apk",
-  "notes": "• Au revoir : un écran s'affiche à la coupure du contact (frein à main, feux, téléphone, température)\n• Service : kilomètres avant la vidange dans « État », appui long pour régler\n• Page voiture : phares allumés la nuit, éclairage de jour, nouvelle police\n• Boutons des barres en métal, fenêtres assorties à la couleur choisie\n• Volume : titre et artiste affichés\n• Conduite et État : on passe de l'un à l'autre en glissant\n• Portes : contour lumineux dans la couleur choisie\n• Réglages : infos en haut, tuile audio en haut ou en bas, style de l'au revoir\n• Système, Avancé : logo et animation de démarrage (provisoire)\n• Diagnostic : durée d'extinction de l'écran"
+  "version": "5.4.1",
+  "apk": "releases/VW-Launcher-5.4.1.apk",
+  "notes": "• Logo de démarrage : centré, à réinstaller (« logo-vw-centre »)\n• Animation de démarrage : installée par le launcher, sans touche Menu"
 }
