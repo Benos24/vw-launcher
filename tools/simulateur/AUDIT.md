@@ -61,6 +61,22 @@ Limites du simulateur : la touche Retour envoyée par `adb` ne passe pas par le 
 
 Pièges des essais : la fausse voiture n'annonce que les changements ; la clim ne s'ouvre qu'au 2e message différent ; la radio d'origine n'est remplacée que 3 fois par minute ; `logcat -d` peut bloquer (`timeout`, `-t`) ; tuer le launcher (`kill`) a précédé deux pannes d'image : passer plutôt par ses réglages. `essais/reel.pl` et `taches.sh` donnent à la copie d'essai la vraie liste des applis, comme dans la voiture (« réels » dans le diagnostic).
 
+## Audit du 27 décembre 2026 (avant la 5.2)
+
+Code du nouveau relu en entier, ordres envoyés à la voiture comparés au système du TS10S, puis chaque partie essayée, 5 200 gestes au hasard, mise à jour par-dessus la 5.1 publiée, et une deuxième fois toute la série sur le code final.
+
+Pièges trouvés cette nuit-là, à relire avant le prochain audit :
+
+- Après CHAQUE réouverture du simulateur : `apres.sh` (sinon `taches.sh` ne tourne pas, la carte ne revient pas dans sa tuile et l'essai ne vaut rien). `sain.sh` le contrôle.
+- `am force-stop` du launcher coupe aussi son service d'accessibilité : tout ce qui suit est faux. Le remettre (`settings put secure enabled_accessibility_services …`). `sain.sh` le contrôle.
+- Le vrai `VW-Launcher.apk` n'entend pas la fausse voiture : il ne sert qu'aux essais de mise à jour. Pour tout le reste, la version d'essai, compilée du même code avec le faux `TWUtil`.
+- Un essai lancé sans son argument (`rl1`, `rl2`, `rm1`…) ne fait rien et dit « erreurs 0 ». Vérifier qu'il a produit une photo ou un film.
+- Réponse au-dessus de 900 ms à `sain.sh` : simulateur essoufflé, l'essai ne compte pas ; fermer et rouvrir.
+- Diagnostic est dans Système → Avancé (1186,51 puis 980,405), « Tout remettre à zéro » aussi (520,494). Les vieux essais tapaient à côté.
+- Au démarrage, écran noir de 10 à 18 s dans le simulateur, avec la 5.1 comme avec la 5.2 : Android n'a pas encore donné la main au launcher.
+
+Nouveaux essais : `ta3`, `ta4`, `ta5` (nos Réglages juste après Accueil ou pendant l'appli du démarrage), `fu1` (fuite d'images), `ge1`, `ge2` (temps de calcul), `qc8` (GPS plein écran et appli qui s'ouvre), `sb6` (balayage juste après une validation).
+
 ## Audit complet du 26 décembre 2026 (page Performance, avant la 5.0)
 
 Toute la liste ci-dessus, un essai à la fois, planches et films regardés. Final : 7 500 gestes au hasard en 3 séries (même processus, 0 plantage du launcher), mémoire stable sur Performance en roulant (87 → 82 Mo), vraie « Tout remettre à zéro », mise à jour signée par-dessus la 4.9 publiée (réglages, service gardés), porte ouverte au démarrage à froid, météo sans Internet. Une 4e série a été arrêtée par Google Maps (« ne répond pas »), sur un simulateur chargé. Corrigé : volume lent à répondre, balayage perdu pendant une fermeture, appuis perdus quand l’appli du démarrage s’ouvre, pastilles vertes à tort, fausse montée, « NaN % » du diagnostic, Off-road oubliée quand l’accueil se redessine, Performance et menu fermés quand le service revenait dans les 3 min après l’allumage (`inFront`).

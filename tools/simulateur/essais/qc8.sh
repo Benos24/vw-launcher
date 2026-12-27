@@ -1,0 +1,3 @@
+# journal d'un seul tour de qc6 : qui remet la carte devant l'appli ? $1 = 1 avec l'appui sur la carte, 0 sans
+. /data/local/tmp/lib.sh; home; sleep 3; t 1200 44; sleep 1; t 560 212; sleep 1.6; logcat -b events -c; input keyevent HOME; sleep .9; [ $1 = 1 ] && t 230 580; am start -n com.android.settings/.Settings >/dev/null 2>&1; sleep 3; s qc8_a; t 900 640; sleep 1.2; s qc8_b; input keyevent HOME; sleep 3; s qc8_c
+logcat -d -b events -v time | grep -E "wm_task_moved|wm_task_to_front|wm_create_activity|wm_restart|wm_set_resumed|wm_on_paused|wm_on_top|wm_focused|input_focus" | cut -c7-140 | grep -E "wm_task_moved|wm_task_to_front|paused_called|restart_act|to_front" | head -26; input keyevent HOME; fin

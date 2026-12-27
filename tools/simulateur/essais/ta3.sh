@@ -1,0 +1,3 @@
+# nos Reglages ouverts $1 s apres un retour a l'accueil : l'accueil doit s'effacer ; $2 fois ; compte ce qui est vraiment devant (fenetres de l'accueil encore visibles 1,2 s apres)
+. /data/local/tmp/lib.sh; logcat -c; page 0; bad=0; i=0
+while [ $i -lt $2 ]; do am start -n com.google.android.deskclock/com.android.deskclock.DeskClock >/dev/null 2>&1; sleep 1.5; input keyevent HOME; sleep $1; am start -n $P/.SettingsActivity >/dev/null; sleep 1.2; screencap -p > ta3_$i.png; sleep 1.5; screencap -p > ta3_${i}z.png; cmp -s ta3_$i.png ta3_${i}z.png || bad=$((bad+1)); input keyevent HOME; sleep 2.5; i=$((i+1)); done; echo "differents entre 1,2 s et 2,7 s : $bad sur $2"; fin

@@ -74,7 +74,7 @@ final class Cabin {
         ac = (a & 0x40) != 0;
         recycle = (a & 0x20) != 0 || (e & 0x80) != 0;
         auto = (a & 0x18) != 0;
-        sync = (a & 0x04) != 0;
+        sync = (a & 0x04) == 0;                  // the bit says « two zones » (DUAL in the unit's own window): off = SYNC lit, seen in the car
         front = (a & 0x02) != 0;
         rear = (a & 0x01) != 0;
         screen = (d & 0x80) != 0;
@@ -98,7 +98,7 @@ final class Cabin {
         ac = (a & 0x40) != 0;
         recycle = (a & 0x20) != 0 || (e & 0x20) != 0;
         auto = (a & 0x18) != 0;
-        sync = (a & 0x04) != 0;
+        sync = (a & 0x04) == 0;                  // as above
         front = (e & 0x80) != 0;                 // the unit reads it twice, this one last
         rear = (e & 0x40) != 0;
         screen = (d & 0x80) != 0;
@@ -117,7 +117,7 @@ final class Cabin {
     boolean seats;                 // LEFT_RIGHT_SEAT, a setting of the unit: the two temperatures change places
 
     private static float unitDegrees(int v, boolean f, float was) {
-        return v == 0 ? LO : v == 47 ? HI : v > 47 ? was : f ? Math.round((v + 28) / 1.8f * 2) / 2f : 14 + (v - 1) / 2f;
+        return v == 0 ? LO : v == 47 ? HI : v > 47 ? was : f ? Math.round((v + 28) / 1.8f * 2) / 2f : 14.5f + (v - 1) / 2f;   // the unit counts from 14: half a degree under the car's own display (22.0 for 22.5, photos of 26 December 2026)
     }
 
     /** was: kept when the code means nothing. */
@@ -130,16 +130,22 @@ final class Cabin {
     /** From left to right, 0 = nothing, 1 = touching, 10 = far. */
     final int[] ahead = new int[4], behind = new int[4];
     int beep = -1;                 // sound of the sensors: 1 on, 0 off, -1 not said
+    int wish = -1;                 // what the key last asked for, the same way
+    /** What the car says; until it has said anything, what was asked, on at first. */
+    boolean sound() { return beep >= 0 ? beep == 1 : wish != 0; }
 
     private static void sensors(byte[] b, int[] to) { for (int i = 0; i < 4 && i < b.length; i++) { int v = b[i] & 255; to[i] = v > 10 ? 0 : v; } }
+
+    private boolean said;          // its last message had an obstacle: the first « nothing » after it counts, even long after, as for the unit (RadarView2.isInvalid)
 
     /** Message 1287: behind on 0 to 3 with their limit on 4, ahead on 5 to 8 with theirs on 9. */
     private boolean unitSensors(byte[] b) {
         if (b.length < 10) return false;
-        boolean was = any(behind) || any(ahead);
+        boolean was = said || any(behind) || any(ahead);
         unitSensors(b, 0, behind);
         unitSensors(b, 5, ahead);
-        return was || any(behind) || any(ahead);
+        said = any(behind) || any(ahead);
+        return was || said;
     }
 
     private static void unitSensors(byte[] b, int from, int[] to) {

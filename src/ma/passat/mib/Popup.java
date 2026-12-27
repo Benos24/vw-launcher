@@ -32,15 +32,16 @@ import static ma.passat.mib.Ui.blend;
  */
 final class Popup extends View {
     static final int CLIMATE = 0, SENSORS = 1, DOORS = 2, VOLUME = 3;
-    static final int BIG = 0, SMALL = 1, OFF = 2;   // preferences pop_climate, pop_sensors, pop_doors: dashboard or strip, whole middle or window; pop_volume: BIG or OFF
+    static final int BIG = 0, SMALL = 1, OFF = 2, BARE = 3;   // preferences pop_climate, pop_sensors, pop_doors: dashboard or strip, whole middle or window; pop_volume: BIG or OFF. BARE: the sensors in the whole middle, the car alone, no text
 
     interface Tap { void at(float x, float y); }
 
     private final Cabin cabin;
-    private final int what;
+    final int what;
+    Sheet sheet;                                             // its window
     final int style;
     private final RectF area = new RectF();                  // place on the screen of the mockups
-    boolean leaving;                                         // fading out: the opening no longer decides how much of it is seen
+    boolean waiting;                                         // ready beside the screen: drawn once, then still
     View foot;                                               // top of our bottom bar, once more: by day the shadow of the map window falls on the real one
     static final int LIP = 17;
     Tap tap;
@@ -66,7 +67,8 @@ final class Popup extends View {
         // the big ones only open on our own pages, between the two bars (Popups.size)
         if (what == CLIMATE) area.set(0, style == SMALL ? 632 : 88, 1280, 720);
         else if (what == VOLUME) area.set(250, 46, 1030, 218);
-        else if (style == SMALL) area.set(160, 108, 1120, 608);
+        // the unit's own is 920 x 460, in the middle of what its bar leaves: 159 to 619 under a bar of 58, 130 to 590 over a whole-screen app
+        else if (style == SMALL) area.set(160, 108, 1120, what == SENSORS ? 644 : 608);
         else area.set(0, 88, 1280, 632 + LIP);
     }
 
@@ -78,28 +80,38 @@ final class Popup extends View {
 
     @Override public boolean onTouchEvent(MotionEvent e) {
         if (sample) return false;
-        if (tap == null) return true;
-        if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE) tap.at(-1, -1);
-        else if (e.getActionMasked() == MotionEvent.ACTION_UP) {
-            float k = getWidth() / area.width();
-            tap.at(area.left + e.getX() / k, area.top + e.getY() / k);
-        }
+        if (tap == null || waiting) return true;
+        int m = e.getActionMasked();
+        float k = getWidth() / area.width(), x = area.left + e.getX() / k, y = area.top + e.getY() / k;
+        if (what == SENSORS && m != MotionEvent.ACTION_MOVE) { pressed = m != MotionEvent.ACTION_DOWN ? 0 : onClose(x, y) ? 1 : onBeep(x, y) ? 2 : 0; if (pressed == 2) hitAt = SystemClock.elapsedRealtime(); invalidate(); }
+        if (m == MotionEvent.ACTION_OUTSIDE) tap.at(-1, -1);
+        else if (m == MotionEvent.ACTION_UP) tap.at(x, y);
         return true;
     }
 
-    /** Speaker of the parking sensors, drawn where the unit has its own: bottom right. */
-    private float beepX() { return style == SMALL ? 1064 : 1236; }
-    private float beepY() { return style == SMALL ? 550 : 588; }
-    boolean onBeep(float x, float y) { return cabin.beep >= 0 && Math.hypot(x - beepX(), y - beepY()) < 48; }
+    /** Close and sound of the parking sensors: two round keys under the text when there is one, half way between the edge of the screen and the first mark (382); else under the car. */
+    private float keysX() { return style == BIG ? 191 : 640; }
+    private float keysY() { return style == BIG ? 496 : 584; }
+    /** Larger than what is drawn: pressed while driving. */
+    boolean onBeep(float x, float y) { return x >= keysX() && x < keysX() + 120 && Math.abs(y - keysY()) < 52; }
+    private boolean onClose(float x, float y) { return x < keysX() && x > keysX() - 120 && Math.abs(y - keysY()) < 52; }
+    private long hitAt;                                       // the sound key, last time: a ring runs out of it
+    private int pressed;                                     // 1 close, 2 sound: drawn smaller under the finger
     /** -1, 1, or 2 = mute, 0 = elsewhere. */
     static int volumeKey(float x, float y) { return y < 54 || y > 210 ? 0 : x > 909 && x < 1020 ? 1 : x > 819 && x <= 909 ? -1 : x > 720 && x <= 819 ? 2 : 0; }
 
     // ---------------------------------------------------------------- values that slide to those of the car
 
-    private long at, openAt;
+    private long at;
     private float clock, spin, blow, left = 21, right = 21, fan, screen, chest, feet, front, sound0 = -1;
     private final float[] ajar = new float[5];
-    private boolean moving;
+    private final float[] far = new float[8], there = new float[8], pulse = new float[8];   // sensors, ahead then behind: distance, lit or not, beat
+    private float beat = 1000, air, warmLeft, warmRight;      // beat: seconds since the last picture; air: how far it has come out of the vents
+    private final float[] lamps = new float[9];              // signs of the air conditioning, lit or not
+    private boolean moving, seen;   // seen: has been on screen, so it has last values to slide from
+
+    /** On screen now. The air slides from its last values to the new ones, the others are right at once. */
+    void wake() { waiting = false; pressed = 0; air = 0; at = seen && what == CLIMATE && at != 0 ? SystemClock.elapsedRealtime() : 0; if (what == VOLUME) sound0 = -1; seen = true; setAlpha(1); invalidate(); }
 
     private float go(float a, float b, float speed, float dt) {
         if (Math.abs(b - a) < .004f) return b;
@@ -110,10 +122,15 @@ final class Popup extends View {
     private static float aim(float t) { return t == Cabin.LO ? 15 : t == Cabin.HI ? 33 : Float.isNaN(t) ? 21 : t; }
 
     private void step(long now) {
-        boolean first = at == 0 || sample;
+        boolean first = at == 0 || sample || waiting;
         float dt = first ? 1000 : Math.min(100, now - at) / 1000f;
         at = now;
+        beat = dt;
         moving = false;
+        air = sample ? 1 : waiting ? 0 : Math.min(1, air + Math.min(dt, .034f) / .6f);
+        if (what == CLIMATE && air < 1) moving = true;
+        warmLeft = go(warmLeft, cabin.seatLeft, 9, dt);
+        warmRight = go(warmRight, cabin.seatRight, 9, dt);
         left = go(left, aim(cabin.left), 12, dt);
         right = go(right, aim(cabin.right), 12, dt);
         fan = go(fan, cabin.fan, 12, dt);
@@ -123,20 +140,26 @@ final class Popup extends View {
         front = go(front, cabin.front ? 1 : 0, 6, dt);
         sound0 = go(sound0 < 0 ? level : sound0, level, 14, dt);
         for (int i = 0; i < 5; i++) ajar[i] = go(ajar[i], cabin.open[i] ? 1 : 0, 6, dt);
-        if (first) { moving = false; if (sample) clock = 1.2f; return; }
+        for (int i = 0; i < 8; i++) {   // the car speaks a few times a second: the marks slide in between
+            int v = (i < 4 ? cabin.ahead : cabin.behind)[i & 3];
+            if (v > 0 && there[i] < .05f) far[i] = v;
+            if (v > 0) far[i] = go(far[i], v, 9, dt);
+            there[i] = go(there[i], v > 0 ? 1 : 0, 8, dt);
+            if (!first) pulse[i] = (pulse[i] + dt * (22 - v * 1.7f)) % (float) (2 * Math.PI);
+        }
+        if (first) { moving = !sample && !waiting; if (sample) clock = 1.2f; return; }
         clock += dt;
         if (fan > .05f) spin += dt * (.6f + fan);
         blow += dt * (40 + 32 * fan);
-        if (what == CLIMATE && fan > .05f || what == SENSORS && cabin.nearest() > 0) moving = true;
+        if (what == CLIMATE && fan > .05f || what == SENSORS && (cabin.nearest() > 0 || style == BIG)) moving = true;
     }
 
     @Override protected void onDraw(Canvas canvas) {
         c = canvas;
         long now = SystemClock.elapsedRealtime();
-        if (openAt == 0) openAt = now;
         step(now);
         if (sample) { Ui.inMode(byDay, accent, this::picture); return; }
-        float t = Math.min(1, (now - openAt) / 340f), o = 1 - (1 - t) * (1 - t) * (1 - t), k = getWidth() / area.width();
+        float k = getWidth() / area.width();   // there at once, whole: anything slower shows the unit's own window behind
         if (foot != null) {
             c.save();
             c.translate(0, (632 - area.top) * k);
@@ -147,28 +170,23 @@ final class Popup extends View {
         c.save();
         c.scale(k, k);
         c.translate(-area.left, -area.top);
-        if (what == DOORS && style == BIG) c.translate(0, -area.height() * (1 - o));   // comes down from under the top bar
-        else if (what == CLIMATE && style == SMALL) c.translate(0, 88 * (1 - o));
-        else {
-            if (!leaving) setAlpha(what == VOLUME || style == SMALL ? Math.min(1, t * 1.8f) : o);
-            if (what == VOLUME || style == SMALL) { float s = .94f + .06f * o; c.scale(s, s, 640, what == VOLUME ? 54 : 360); }
-        }
         window();
         c.restore();
-        if (t < 1 || moving) postInvalidateOnAnimation();
+        if (moving && !waiting) postInvalidateOnAnimation();
     }
 
     private void window() {
         if (what == CLIMATE) { if (style == SMALL) strip(); else dashboard(); }
         else if (what == VOLUME) volume();
         else if (style == SMALL) {
-            card(170, 118, 940, 480);
-            if (what == DOORS) doorsSmall(); else { cars(640, 1.17f); beep(); }
+            card(170, 118, 940, what == SENSORS ? 516 : 480);
+            if (what == DOORS) doorsSmall(); else { cars(640, 379, 1.17f); keys(); }
         } else {
             shade3(0, 88, 0, 632, 0xFF0C1A23, 0xFF081117, 0xFF04090C, 0xFFE8F0F5, 0xFFD9E5EC, 0xFFC9D8E2);
             c.drawRect(0, 88, 1280, 632, p);
-            if (what == DOORS) doorsBig(); else { nearText(); cars(812, 1.18f); }
-            if (what == SENSORS) beep();
+            if (what == DOORS) doorsBig();
+            else if (style == BARE) { cars(640, 364, 1.58f); keys(); }
+            else { nearText(); cars(812, 363, 1.18f); keys(); }
         }
     }
 
@@ -292,6 +310,16 @@ final class Popup extends View {
     private static final java.lang.ref.SoftReference<?>[] KEPT = new java.lang.ref.SoftReference<?>[4];
     private final Bitmap[] held = new Bitmap[4];
 
+    /** Read from the disk ahead of time, on any thread: 0.1 s and more at the first opening otherwise. */
+    static void warm(Context x) {
+        int d = Ui.light < .5f ? 0 : 1;
+        for (int i = d; i < 4; i += 2) if (KEPT[i] == null || KEPT[i].get() == null) {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inScaled = false;
+            KEPT[i] = new java.lang.ref.SoftReference<>(BitmapFactory.decodeResource(x.getResources(), RES[i], o));
+        }
+    }
+
     /** The dashboard is behind the air, the steering wheel in front. Decoded once, given back when memory is short. */
     private Bitmap image(int i) {
         if (held[i] != null) return held[i];
@@ -342,21 +370,21 @@ final class Popup extends View {
         r.set(0, 0, 1280, 544);
         c.drawBitmap(image(d + 2), null, r, p);
         c.restore();
-        sign(46, 370, cabin.screen, true, R.drawable.pop_to_glass, 42);
-        sign(46, 444, cabin.chest, true, R.drawable.pop_to_chest, 42);
-        sign(46, 518, cabin.feet, true, R.drawable.pop_to_feet, 42);
-        sign(1234, 370, cabin.recycle, true, R.drawable.pop_recycle, 44);
-        sign(1234, 444, cabin.front, true, R.drawable.pop_front, 40);
-        sign(1234, 518, cabin.rear, true, R.drawable.pop_rear, 40);
+        sign(0, 46, 370, cabin.screen, true, R.drawable.pop_to_glass, 42);
+        sign(1, 46, 444, cabin.chest, true, R.drawable.pop_to_chest, 42);
+        sign(2, 46, 518, cabin.feet, true, R.drawable.pop_to_feet, 42);
+        sign(3, 1234, 370, cabin.recycle, true, R.drawable.pop_recycle, 44);
+        sign(4, 1234, 444, cabin.front, true, R.drawable.pop_front, 40);
+        sign(5, 1234, 518, cabin.rear, true, R.drawable.pop_rear, 40);
         bar();
         float cy = 677, sy = 668;
         degrees(cabin.left, left, 40, cy, 72, false);
         degrees(cabin.right, right, 1240, cy, 72, true);
-        seat(290, cy - 6, cabin.seatLeft, 48, false);
-        seat(990, cy - 6, cabin.seatRight, 48, true);
+        seat(290, cy - 6, warmLeft, 48, false);
+        seat(990, cy - 6, warmRight, 48, true);
         cooling(382, sy, 24);
-        word("AUTO", 474, sy, cabin.auto, 22);
-        word("SYNC", 880, sy, cabin.sync, 22);
+        word(6, "AUTO", 474, sy, cabin.auto, 22);
+        word(7, "SYNC", 880, sy, cabin.sync, 22);
         fanIcon(552, cy, 46, cabin.fan > 0 ? ink() : faint());
         bars(588, cy, 180, 50, 7);
     }
@@ -373,19 +401,19 @@ final class Popup extends View {
         float cy = 677, sy = 668;
         degrees(cabin.left, left, 36, cy, 62, false);
         degrees(cabin.right, right, 1244, cy, 62, true);
-        seat(222, cy - 6, cabin.seatLeft, 44, false);
-        seat(1050, cy - 6, cabin.seatRight, 44, true);
-        sign(292, sy, cabin.screen, false, R.drawable.pop_to_glass, 40);
-        sign(350, sy, cabin.chest, false, R.drawable.pop_to_chest, 40);
-        sign(408, sy, cabin.feet, false, R.drawable.pop_to_feet, 40);
+        seat(222, cy - 6, warmLeft, 44, false);
+        seat(1050, cy - 6, warmRight, 44, true);
+        sign(0, 292, sy, cabin.screen, false, R.drawable.pop_to_glass, 40);
+        sign(1, 350, sy, cabin.chest, false, R.drawable.pop_to_chest, 40);
+        sign(2, 408, sy, cabin.feet, false, R.drawable.pop_to_feet, 40);
         fanIcon(478, cy, 42, cabin.fan > 0 ? ink() : faint());
         bars(508, cy, 112, 44, 5);
-        word("AUTO", 668, sy, cabin.auto, 19);
+        word(6, "AUTO", 668, sy, cabin.auto, 19);
         cooling(731, sy, 22);
-        word("SYNC", 794, sy, cabin.sync, 19);
-        sign(857, sy, cabin.recycle, false, R.drawable.pop_recycle, 40);
-        sign(920, sy, cabin.front, false, R.drawable.pop_front, 34);
-        sign(983, sy, cabin.rear, false, R.drawable.pop_rear, 34);
+        word(7, "SYNC", 794, sy, cabin.sync, 19);
+        sign(3, 857, sy, cabin.recycle, false, R.drawable.pop_recycle, 40);
+        sign(4, 920, sy, cabin.front, false, R.drawable.pop_front, 34);
+        sign(5, 983, sy, cabin.rear, false, R.drawable.pop_rear, 34);
     }
 
     private void bar() {
@@ -400,40 +428,64 @@ final class Popup extends View {
     }
 
     /** Small light under a sign, as on the keys of the car: these are not buttons. dark: over the picture of the dashboard, dark in both modes. */
-    private int lamp(float x, float y, boolean on, boolean dark) {
-        fill(on ? dark ? LIT : accent() : dark ? 0x29FFFFFF : blend(0xFF23343E, 0xFFB4C8D4));
+    private int lamp(int n, float x, float y, boolean on, boolean dark) {
+        float k = lamps[n] = go(lamps[n], on ? 1 : 0, 11, beat), w = 26 * k;
+        fill(dark ? 0x29FFFFFF : blend(0xFF23343E, 0xFFB4C8D4));
         round(x - 13, y + 27, 26, 4, 2);
-        return on ? dark ? 0xFFFFFFFF : ink() : dark ? 0x6BFFFFFF : faint();
+        if (k > .02f) { fill(fade(dark ? LIT : accent(), Math.min(1, k * 1.5f))); round(x - w / 2, y + 27, w, 4, 2); }   // opens from its middle
+        return Board.mixed(dark ? 0x6BFFFFFF : faint(), dark ? 0xFFFFFFFF : ink(), k);
     }
 
-    private void sign(float x, float y, boolean on, boolean dark, int res, float size) {
-        int col = lamp(x, y, on, dark);
+    private void sign(int n, float x, float y, boolean on, boolean dark, int res, float size) {
+        int col = lamp(n, x, y, on, dark);
         boolean air = res == R.drawable.pop_to_glass || res == R.drawable.pop_to_chest || res == R.drawable.pop_to_feet;
         if (air) icon(R.drawable.pop_man, x, y, size, col);
-        icon(res, x, y, size, air && on ? dark ? LIT : blend(LIT, 0xFF0074B8) : col);
+        icon(res, x, y, size, air ? Board.mixed(dark ? 0x6BFFFFFF : faint(), dark ? LIT : blend(LIT, 0xFF0074B8), lamps[n]) : col);
     }
 
-    private void word(String s, float x, float y, boolean on, float size) { text(s, x, y, size, 800, lamp(x, y, on, false)); }
+    private void word(int n, String s, float x, float y, boolean on, float size) { text(s, x, y, size, 800, lamp(n, x, y, on, false)); }
 
     private void cooling(float x, float y, float s) {
-        int col = lamp(x, y, cabin.ac, false);
+        int col = lamp(8, x, y, cabin.ac, false);
         if (!cabin.max) { text("A/C", x, y, s, 800, col); return; }
         text("A/C", x, y - s * .4f, s * .8f, 800, col);
         text("MAX", x, y + s * .42f, s * .66f, 800, col);
     }
 
-    /** 22,5° with a smaller decimal, as Volkswagen writes it. said: what the car says; t: where the figure is on its way there. */
+    /** 22,5° with a smaller decimal, as Volkswagen writes it. said: what the car says; t: where the figure is on its way there: only the digits that change roll. */
     private void degrees(float said, float t, float x, float y, float size, boolean toRight) {
         String w = said == Cabin.LO ? "LO" : said == Cabin.HI ? "HI" : Float.isNaN(said) ? "--" : null;
         if (w != null) { text(w, x, y, size, 700, ink(), toRight ? Paint.Align.RIGHT : Paint.Align.LEFT); return; }
-        float q = Math.round(Math.max(16, Math.min(32, t)) * 2) / 2f;
-        String a = String.valueOf((int) q), b = q % 1 > 0 ? ",5" : ",0";
-        float wa = wide(a, size, 700), wb = wide(b, size * .56f, 700), x0 = toRight ? x - wa - wb - size * .255f : x;
-        text(a, x0, y, size, 700, ink(), Paint.Align.LEFT);
-        font(size * .56f, 700);
-        c.drawText(b, x0 + wa, y + size * .355f, p);
+        float end = aim(said) * 2, at = Math.max(32, Math.min(64, t * 2 + Math.round(end) - end));   // in half degrees
+        int low = (int) (at + .002f);
+        float u = Math.max(0, at - low), h = size * .5f;
+        u = u * u * (3 - 2 * u);
+        String a = half(low), b = half(low + 1);
+        float[] xa = cells(a, size), xb = cells(b, size);
+        float ga = toRight ? x - xa[4] - size * .255f : x, gb = toRight ? x - xb[4] - size * .255f : x, in = (float) Math.sin(u * Math.PI / 2);
+        in *= in;
+        p.setTextAlign(Paint.Align.LEFT);
+        for (int i = 0; i < 4; i++) {
+            float s = i < 2 ? size : size * .56f, xo = ga + xa[i], xn = gb + xb[i];
+            font(s, 700);
+            boolean same = a.charAt(i) == b.charAt(i);
+            fill(same ? ink() : fade(ink(), 1 - in));
+            c.drawText(a, i, i + 1, same ? xo + (xn - xo) * u : xo, y + size * .355f + (same ? 0 : -h * u * s / size), p);
+            if (same || in < .004f) continue;
+            fill(fade(ink(), in));
+            c.drawText(b, i, i + 1, xn, y + size * .355f + h * (1 - u) * s / size, p);
+        }
         line(ink(), size * .055f);
-        c.drawCircle(x0 + wa + wb + size * .15f, y - size * .25f, size * .085f, p);
+        c.drawCircle(ga + xa[4] + (gb + xb[4] - ga - xa[4]) * u + size * .15f, y - size * .25f, size * .085f, p);
+    }
+
+    private static String half(int n) { return n / 2 + (n % 2 > 0 ? ",5" : ",0"); }
+
+    /** Where each of the four signs starts, then where they end. */
+    private float[] cells(String s, float size) {
+        float[] q = new float[5];
+        for (int i = 0; i < 4; i++) q[i + 1] = q[i] + wide(s.substring(i, i + 1), i < 2 ? size : size * .56f, 700);
+        return q;
     }
 
     private void bars(float x, float y, float w, float h, float gap) {
@@ -446,14 +498,15 @@ final class Popup extends View {
         }
     }
 
-    private void seat(float x, float y, int v, float size, boolean flip) {
+    private void seat(float x, float y, float v, float size, boolean flip) {
         int warm = blend(0xFFFF7A22, 0xFFE04E00);
+        float on = Math.min(1, v);
         c.save();
         if (flip) c.scale(-1, 1, x, y);
-        icon(R.drawable.pop_seat, x, y, size, v > 0 ? ink() : faint());
-        icon(R.drawable.pop_heat, x, y, size, v > 0 ? warm : faint());
+        icon(R.drawable.pop_seat, x, y, size, Board.mixed(faint(), ink(), on));
+        icon(R.drawable.pop_heat, x, y, size, Board.mixed(faint(), warm, on));
         c.restore();
-        for (int i = 0; i < 3; i++) { fill(i < v ? warm : blend(0xFF2A3A44, 0xFFAFC3CF)); round(x - 19 + i * 14, y + size / 2 + 2, 10, 5, 2.5f); }
+        for (int i = 0; i < 3; i++) { fill(Board.mixed(blend(0xFF2A3A44, 0xFFAFC3CF), warm, Math.max(0, Math.min(1, v - i)))); round(x - 19 + i * 14, y + size / 2 + 2, 10, 5, 2.5f); }
     }
 
     // The air: coloured sheets and thin lines that move, all in one list of triangles. Hundreds of separate shapes would be too slow for the unit.
@@ -476,7 +529,7 @@ final class Popup extends View {
         int first = verts / 2;
         for (int j = 0; j <= ALONG; j++) for (int i = 0; i <= ACROSS; i++) {
             float t = j / (float) ALONG, q = i / (float) ACROSS;
-            float g = t < .35f ? between(t, 0, .95f, .35f, .62f) : between(t, .35f, .62f, 1, 0), one = (float) Math.pow(Math.sin(q * Math.PI), .8) * .16f * force * g * k;
+            float out = Math.max(0, Math.min(1, (air * 1.4f - t) / .4f)), g = t < .35f ? between(t, 0, .95f, .35f, .62f) : between(t, .35f, .62f, 1, 0), one = (float) Math.pow(Math.sin(q * Math.PI), .8) * .16f * force * g * k * out;
             point(flowX(q, t, ax0, ax1, bx0, bx1, seed, bow), flowY(q, t, ay0, ay1, by0, by1), fade(col, 1 - (float) Math.pow(1 - Math.max(0, Math.min(1, one)), 6)));
             if (i == ACROSS || j == ALONG) continue;
             int n = first + j * (ACROSS + 1) + i, m = n + ACROSS + 1;
@@ -494,6 +547,7 @@ final class Popup extends View {
                     float t = t0 + (t1 - t0) * j / BITS, x = flowX(q, t, ax0, ax1, bx0, bx1, seed, bow), y = flowY(q, t, ay0, ay1, by0, by1);
                     float dx = flowX(q, t + .02f, ax0, ax1, bx0, bx1, seed, bow) - x, dy = flowY(q, t + .02f, ay0, ay1, by0, by1) - y, l = Math.max(.01f, (float) Math.hypot(dx, dy)) / 1.8f;
                     float a = t < .18f ? between(t, 0, 0, .18f, .75f) : t < .6f ? between(t, .18f, .75f, .6f, .3f) : between(t, .6f, .3f, 1, 0);
+                    a *= Math.max(0, Math.min(1, (air * 1.4f - t) / .4f));
                     point(x - dy / l, y + dx / l, 0xFFFFFF);   // soft on both sides
                     point(x, y, fade(0xFFFFFFFF, a * k));
                     point(x + dy / l, y - dx / l, 0xFFFFFF);
@@ -708,16 +762,21 @@ final class Popup extends View {
         path.close();
     }
 
-    private void cars(float cx, float u) {
+    /** cy: the car itself, mirror to wheels, stands 2.5 u higher than this. */
+    private void cars(float cx, float cy, float u) {
         c.save();
-        c.translate(cx, 360);
+        c.translate(cx, cy);
         c.scale(u, u);
         for (int end = -1; end <= 1; end += 2) for (int i = 0; i < 4; i++) {
-            int n = i == 0 || i == 3 ? 6 : end < 0 ? 8 : 11, v = (end < 0 ? cabin.ahead : cabin.behind)[i], cur = v > 0 ? Math.min(n - 1, (v - 1) * n / 10) : n;
-            float dd = 110f / n, beat = v <= 1 || sample ? 1 : Math.sin(clock * (22 - v * 1.7f)) >= 0 ? 1 : .44f;
+            int n = i == 0 || i == 3 ? 6 : end < 0 ? 8 : 11, q = end < 0 ? i : 4 + i, v = (end < 0 ? cabin.ahead : cabin.behind)[i];
+            float dd = 110f / n, beat = v <= 1 || sample || Math.sin(pulse[q]) >= 0 ? 1 : .44f, cur = Math.min(n - 1, (far[q] - 1) * n / 10);
             for (int k = 0; k < n; k++) {
                 mark(end, i, 12 + k * dd, 12 + (k + 1) * dd - 2.4f);
-                if (k < cur) fill(blend(0xFF22353F, 0xFFB5C9D5)); else fill(fade(near(v), k == cur ? beat : Math.max(.12f, .46f - (k - cur) * .09f)));
+                fill(blend(0xFF22353F, 0xFFB5C9D5));
+                c.drawPath(path, p);
+                float z = k - cur, lit = z <= -1 ? 0 : z <= 0 ? (1 + z) * beat : z < 1 ? beat * (1 - z) + .46f * z : Math.max(.12f, .46f - (z - 1) * .09f);   // between two marks, both are partly lit
+                if (lit * there[q] < .01f) continue;
+                fill(fade(near(far[q]), lit * there[q]));
                 c.drawPath(path, p);
             }
         }
@@ -730,18 +789,47 @@ final class Popup extends View {
     private void nearText() {
         int v = cabin.nearest();
         boolean f = Cabin.any(cabin.ahead), b = Cabin.any(cabin.behind);
-        if (v == 0) column(204, 310, 360, green(), true, "Aucun obstacle", null, 0);
-        else column(204, 310, 360, near(v), false, v <= 2 ? "Très proche" : v <= 5 ? "Proche" : "Obstacle", f && b ? "Devant et derrière" : f ? "Devant" : "Derrière", v > 5 ? 0xFF0C1A23 : 0xFFFFFFFF);
+        c.save();
+        c.translate(keysX(), 296);   // a little larger than for the doors; with the keys below, centred between the two bars
+        c.scale(1.12f, 1.12f);
+        if (v == 0) column(0, 310, 0, green(), true, "Aucun obstacle", null, 0);
+        else column(0, 310, 0, near(v), false, v <= 2 ? "Très proche" : v <= 5 ? "Proche" : "Obstacle", f && b ? "Devant et derrière" : f ? "Devant" : "Derrière", v > 5 ? 0xFF0C1A23 : 0xFFFFFFFF);
+        c.restore();
     }
 
-    /** Sound of the sensors on or off, once the car has said which. */
-    private void beep() {
-        if (cabin.beep < 0) return;
-        float x = beepX(), y = beepY();
-        fill(blend(0xFF1A2B35, 0xFFFFFFFF));
-        c.drawCircle(x, y, 30, p);
-        horn(x - 6, y, 1.05f, ink(), cabin.beep == 0, 1);
+    /** Close and sound. */
+    private void keys() {
+        float apart = style == BIG ? 66 : 52, e = style == BIG ? 36 : 30;
+        neon(keysX() - apart, keysY(), e, true);
+        neon(keysX() + apart, keysY(), e, false);
     }
+
+    private void glow(float x, float y, float r0, float r1, int col, float in, float out) {
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(fade(0xFF000000, veil));
+        float k = r0 / r1;
+        p.setShader(new RadialGradient(x, y, r1, new int[]{fade(col, 0), fade(col, 0), fade(col, in), fade(col, out), fade(col, out * .36f), fade(col, 0)}, new float[]{0, k * .55f, k, k, k + (1 - k) * .4f, 1}, Shader.TileMode.CLAMP));
+        c.drawCircle(x, y, r1, p);
+        p.setShader(null);
+    }
+
+    /** Round key with a soft neon edge (_maquette v20, glow lowered by the owner: nothing that draws the eye from the obstacle). */
+    private void neon(float x, float y, float e, boolean close) {
+        boolean on = close || cabin.sound(), down = pressed == (close ? 1 : 2);
+        int col = on ? accent() : red();
+        float breath = sample ? 1 : .92f + .08f * (float) Math.sin(clock * 1.8f), t = close || sample ? 1 : (SystemClock.elapsedRealtime() - hitAt) / 550f;
+        if (down) e *= .94f;
+        if (t < 1) { line(fade(col, .5f * (1 - t)), .5f + 2.5f * (1 - t)); c.drawCircle(x, y, e + 22 * t, p); moving = true; }
+        shade2(0, y - e, 0, y + e, 0xFF12262B, 0xFF060D11, 0xFFFFFFFF, 0xFFE3EEF2);
+        c.drawCircle(x, y, e, p);
+        glow(x, y, e, e + 22, col, (.10f + .08f * nightly()) * breath, (.20f + .14f * nightly()) * breath);
+        line(col, 2.6f);
+        c.drawCircle(x, y, e, p);
+        float s = e * .236f;
+        if (close) { line(col, 3.4f); c.drawLine(x - s, y - s, x + s, y + s, p); c.drawLine(x + s, y - s, x - s, y + s, p); }
+        else icon(on ? R.drawable.ms_volume_up_f : R.drawable.ms_volume_off_f, x, y, e * .97f, col);
+    }
+    private static float nightly() { return (blend(0xFF000000, 0xFFFFFFFF) & 255) < 128 ? 1 : 0; }
 
     // ---------------------------------------------------------------- volume
 

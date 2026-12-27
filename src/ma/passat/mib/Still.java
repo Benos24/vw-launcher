@@ -34,6 +34,7 @@ final class Still extends View {
     /** Painter of the tiles page without its map, over which Android slides the map into place; null = none. */
     java.util.function.Consumer<Canvas> veil;
     boolean held;                     // the picture is wanted, over the veil too
+    boolean pinned;                   // over the veil, the map of the picture alone: the tiles beside it stay live
 
     private boolean mine;   // on the map, which is not there
 
@@ -92,7 +93,7 @@ final class Still extends View {
 
     @Override protected void onDraw(Canvas c) {
         c.translate(0, -top);
-        if (veil != null) { c.save(); veil.accept(c); c.restore(); postInvalidateDelayed(250); if (!held) return; }
+        if (veil != null) { c.save(); veil.accept(c); c.restore(); postInvalidateDelayed(250); if (!held) { if (pinned && last != null) c.drawBitmap(last, map, map, null); return; } }
         if (last == null) return;
         c.drawBitmap(last, map, map, null);
         if (was != null) c.drawBitmap(was, map.left, row.top, null); else c.drawBitmap(last, row, row, null);

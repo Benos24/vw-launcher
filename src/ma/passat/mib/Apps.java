@@ -42,7 +42,7 @@ final class Apps {
     // Order matters: the first pattern that matches the app's label wins ("car settings" before "settings").
     private static final Object[][] STYLES = {
             {"^launcher$", R.drawable.sliders, 0xFFB07CFF},   // its own settings: sliders, not the gear of the other settings
-            {"car ?info|infos? voiture", R.drawable.ms_directions_car_f, 0xFF2BB5C9},
+            {"car ?info|infos? voiture", R.drawable.ms_info_f, 0xFF2BB5C9},
             {"car ?settings|r[ée]glages voiture", R.drawable.ms_car_gear_f, 0xFFFF7A1A},
             {"carmate", R.drawable.ms_car_repair_f, 0xFFFF7A1A},
             {"d3d|360|avm|cam[ée]ra|camera", R.drawable.ms_n360, 0xFF8C96FF},
@@ -88,13 +88,13 @@ final class Apps {
     }
 
     /** Default content of each slot: first app whose label matches one of the keywords. */
+    private static final String CAMERA = "d3d|360|avm";
     static final Map<String, String> DEFAULTS = new LinkedHashMap<>();
     static {
         DEFAULTS.put("top0", "bluetooth|phone|t[ée]l[ée]phone");
         DEFAULTS.put("top1", "^music$|^musique$");
         DEFAULTS.put("top2", "^radio$");
-        DEFAULTS.put("top3", "car ?info");
-        DEFAULTS.put("top4", "d3d|360|avm");
+        DEFAULTS.put("top3", CAMERA);
         DEFAULTS.put("bot0", "^dsp$|equali");
         DEFAULTS.put("bot1", "ambient");
         DEFAULTS.put("bot2", "^color$");
@@ -179,6 +179,27 @@ final class Apps {
             return a;
         }
         return find(c, p.getString("slot_" + id, ""));
+    }
+
+    /** Once: the fifth place of the top bar has become the button of the car. What was there takes an empty place, else that of Car info, which the button replaces. */
+    static void neon(Context c) {
+        SharedPreferences p = prefs(c);
+        if (!p.contains("neon_once")) p.edit().putBoolean("neon_once", true).putInt("tile_look", Ui.NEON).putInt("mon_tile", Board.NEON).apply();   // once: the look chosen by the user takes over from the former one
+    }
+
+    static void fourPlaces(Context c) {
+        SharedPreferences p = prefs(c);
+        if (p.contains("four_places")) return;
+        p.edit().putBoolean("four_places", true).apply();
+        AppInfo last = p.contains("slot_top4") ? find(c, p.getString("slot_top4", "")) : matchFirst(c, CAMERA);
+        if (last == null) return;
+        String free = null;
+        for (int i = 3; i >= 0; i--) {
+            AppInfo a = slot(c, "top" + i);
+            if (a != null && a.key().equals(last.key())) return;
+            if (a == null || free == null && a.name.toLowerCase(Locale.ROOT).matches(".*car ?info.*")) free = "top" + i;
+        }
+        if (free != null) setSlot(c, free, last);
     }
 
     static void setSlot(Context c, String id, AppInfo a) {

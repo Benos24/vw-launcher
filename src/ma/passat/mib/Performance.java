@@ -181,6 +181,10 @@ final class Performance extends Dials {
         postOnAnimation(tick);
     }
 
+    private float rose = 1;
+    /** It comes up with its needles down: they rise once it is in place. */
+    void rise() { rose = grown = 0; }
+
     /** Everything as it is at this moment. */
     void now() {
         aim(1000);
@@ -197,6 +201,7 @@ final class Performance extends Dials {
             float s = Math.max(0, now - drawnAt) / 1000f;
             drawnAt = now;
             boolean change = busy | aim(s) | read();
+            if (rose < 1) { rose = Math.min(1, rose + Math.min(s, .05f) / .7f); grown = soft(rose, 0, 1); change = true; }
             if (pages.step(s)) change = true;
             float q = Math.max(0, -pages.p);
             if (q != toHome) host.homeAt(toHome = q);   // compared with what was said last: the finger may have moved it since
@@ -337,9 +342,10 @@ final class Performance extends Dials {
         if (strong <= .004f) return;
         float x = 24 + 312 * i;
         veil = strong;
-        glyph(icon, x + 58, 581 + dy, 42, runs ? mix(BLUE) : style == COLOURS ? mix(own) : mix(INK));
+        glyph(icon, x + 58, 581 + dy, 42, runs ? mix(blue) : style == COLOURS ? mix(own) : mix(INK));
         pen(17, 600); centred(name, x + 188, 567 + dy, mix(INK));
-        figure(figure, unit, 28, 17, x + 188, 605 + dy, runs ? mix(BLUE) : mix(INK));
+        if (runs) figure(figure, unit, 28, 17, x + 188, 605 + dy, mix(blue));   // a stopwatch does not roll
+        else turning(name, figure, unit, 28, 17, x + 188, 605 + dy, mix(INK));
         veil = 1;
     }
 
@@ -348,7 +354,7 @@ final class Performance extends Dials {
     private String edgesFor = "";
 
     private void edges(float k) {
-        String key = getWidth() + "x" + getHeight() + ":" + Ui.light;
+        String key = getWidth() + "x" + getHeight() + ":" + Ui.light + Ui.chosen();
         if (Ui.light != 0 && Ui.light != 1 && above == null) return;
         if (!key.equals(edgesFor) && (Ui.light == 0 || Ui.light == 1)) {
             edgesFor = key;

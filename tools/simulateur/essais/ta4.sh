@@ -1,0 +1,3 @@
+# carte tout juste envoyee dans sa tuile, puis page voiture, puis nos Reglages : l'accueil s'efface-t-il ? $1 = attente ; $2 = am | menu (icone Launcher du menu)
+. /data/local/tmp/lib.sh; logcat -c; settings put system SYSTEM_FRONT_FRADAR 0; settings put system AIR_POPUP_WINDOW 0; settings put system SYSTEM_DOOR2 0
+for j in 1 2 3; do am start -n com.google.android.deskclock/com.android.deskclock.DeskClock >/dev/null 2>&1; sleep 1.5; page 0; t 1123 44; sleep $1; am start -n $P/.SettingsActivity >/dev/null; sleep 1.6; s ta4_$j; t 128 583; sleep .5; t 1186 51; sleep .9; s ta4_${j}b; input keyevent HOME; sleep 3; done; fin

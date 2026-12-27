@@ -1,0 +1,4 @@
+<!-- Front of a car, drawn after the button of the original MIB screen -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="32" android:viewportHeight="32"><group android:translateX="-8" android:translateY="-3.600">
+<path android:strokeColor="#fff" android:strokeWidth="2.300" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M13.900 15.200L16 10.700Q16.800 9 18.700 9H29.300Q31.200 9 32 10.700L34.100 15.200M9.700 15.200H38.300M11.700 15.800L11.200 19.500V28.700Q11.200 30.200 12.700 30.200H13.600Q15.100 30.200 15.100 28.700V27.200H32.900V28.700Q32.900 30.200 34.400 30.200H35.300Q36.800 30.200 36.800 28.700V19.500L36.300 15.800"/>
+<path android:fillColor="#fff" android:pathData="M12 19H36V20.400L35.600 22.900L31.500 22.400L28.600 20.900H26L24.600 21.900H23.400L22 20.900H19.400L16.500 22.400L12.400 22.900L12 20.400Z"/></group></vector>

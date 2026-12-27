@@ -60,6 +60,38 @@ public class HomeService extends AccessibilityService {
         return false;
     }
 
+    /** Where a window of the unit's own (volume, radar, doors, air) lies over this part of the screen, null when there is none. Not its bar, nor a window as large as the screen. */
+    static android.graphics.Rect unitOver(android.graphics.Rect part) {
+        HomeService s = me;
+        if (s == null) return null;
+        int h = s.getResources().getDisplayMetrics().heightPixels;
+        android.graphics.Rect r = new android.graphics.Rect();
+        try {
+            for (android.view.accessibility.AccessibilityWindowInfo w : s.getWindows()) {
+                if (w.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM || "VW Launcher".contentEquals(String.valueOf(w.getTitle()))) continue;
+                w.getBoundsInScreen(r);
+                if (r.height() > h / 9 && r.height() < h * 9 / 10 && android.graphics.Rect.intersects(r, part) && !Sheet.mine(r)) return r;
+            }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    /** The unit's bar at the top. Apps like CarPlay hide it, and the unit's volume then opens at the very top. */
+    static boolean barShown() {
+        HomeService s = me;
+        if (s == null) return true;
+        android.util.DisplayMetrics m = s.getResources().getDisplayMetrics();
+        android.graphics.Rect r = new android.graphics.Rect();
+        try {
+            for (android.view.accessibility.AccessibilityWindowInfo w : s.getWindows()) {
+                if (w.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM || "VW Launcher".contentEquals(String.valueOf(w.getTitle()))) continue;
+                w.getBoundsInScreen(r);
+                if (r.top <= 0 && r.height() > 0 && r.height() <= m.heightPixels / 9 && r.width() >= m.widthPixels) return true;
+            }
+        } catch (Exception ignored) { }
+        return false;
+    }
+
     /** Picture of the screen, kept in memory only. Null when Android refuses. */
     static void picture(java.util.function.Consumer<android.graphics.Bitmap> to) {
         HomeService s = me;
@@ -237,7 +269,10 @@ public class HomeService extends AccessibilityService {
         }
         // only real app screens: not our own launcher, not the system bars or the keyboard
         if (p != null && e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !p.toString().equals(getPackageName())
-                && !p.toString().startsWith("com.android.systemui") && !p.toString().contains("inputmethod")) lastApp = p.toString();
+                && !p.toString().startsWith("com.android.systemui") && !p.toString().contains("inputmethod")) {
+            lastApp = p.toString();
+            MainActivity.came(lastApp, String.valueOf(e.getClassName()));
+        }
     }
     @Override public void onInterrupt() { }
 }

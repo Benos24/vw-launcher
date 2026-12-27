@@ -121,7 +121,7 @@ abstract class Dials extends Board {
     // ---------------------------------------------------------------- digits
 
     /**
-     * A figure always has the same number of places, and they never move: 87 is written 087, its first zero pale (the real screen writes 003 kW too). Read again three times a second;
+     * A figure always has the same number of places, and they never move: 87 is written 087, its first zero pale (the real screen writes 003 kW too). Read again four or five times a second;
      * only the digits that change roll, the last one first. The old one goes exactly as the new one comes: no flicker.
      */
     private static final class Digits {
@@ -133,7 +133,7 @@ abstract class Dials extends Board {
         int[] way;
     }
 
-    private static final int EVERY = 320, ROLL = 240;
+    private static final int EVERY = 220, ROLL = 150;   // the last place to roll is done (150 + 3 x 22) before the next figure
     private final Digits[] digits = new Digits[7];
     private final float[] last = new float[7];
     { Arrays.fill(last, Float.NaN); }
@@ -224,16 +224,56 @@ abstract class Dials extends Board {
         veil = v;
     }
 
+    /** The figure of a tile: when it changes, only the places that differ roll; all of it when it gets longer or shorter. */
+    private static final class Turn { String now = "", was; long from, seen; }
+    private final Map<String, Turn> turns = new HashMap<>();
+
+    void turning(String name, String s, String unit, float size, float small, float mid, float y, int col) {
+        long now = AnimationUtils.currentAnimationTimeMillis();
+        Turn t = turns.get(name);
+        if (t == null) turns.put(name, t = new Turn());
+        if (!s.equals(t.now)) { t.was = now - t.seen > 500 || s.equals("--") || t.now.equals("--") ? null : t.now; t.now = s; t.from = now; }
+        t.seen = now;
+        float q = (now - t.from) / (float) ROLL;
+        if (drive == null || t.was == null || q >= 1) { t.was = null; figure(s, unit, size, small, mid, y, col); return; }
+        busy = true;
+        q = soft(q, 0, 1);
+        float in = (float) Math.sin(q * Math.PI / 2), v = veil, h = size * .6f;
+        in *= in;
+        if (t.was.length() != s.length()) {
+            veil = v * (1 - in); figure(t.was, unit, size, small, mid, y - h * q, col);
+            veil = v * in; figure(s, unit, size, small, mid, y + h * (1 - q), col);
+            veil = v;
+            return;
+        }
+        float left = mid - wide(s, unit, size, small) / 2;
+        pen(size, 700);
+        even(true);
+        float w = p.measureText(s);
+        for (int i = 0; i < s.length(); i++) {
+            float x = left + p.measureText(s, 0, i);
+            char a = t.was.charAt(i), b = s.charAt(i);
+            if (a == b) { write(String.valueOf(b), x, y, col); continue; }
+            veil = v * (1 - in); write(String.valueOf(a), x, y - h * q, col);
+            veil = v * in; write(String.valueOf(b), x, y + h * (1 - q), col);
+            veil = v;
+        }
+        even(false);
+        pen(small, 700);
+        write(unit, left + w + 5, y, mix(INK));
+    }
+
     // ---------------------------------------------------------------- shared by both looks
 
-    private static int blue() { return two(0xFF2B84F2, 0xFF0A6FE0); }
+    private static int blue() { int a = Ui.chosen(); return two(Ui.tone(0xFF2B84F2, a), Ui.tone(0xFF0A6FE0, a)); }
     private static int red() { return two(0xFFFF2A3C, 0xFFE0001F); }
-    private float part(int kind) { return Math.max(0, Math.min(1, or0(at[kind]) / FULL[kind])); }
+    float grown = 1;                                         // the page has just come up: its needles rise from nothing to where they belong
+    private float part(int kind) { return Math.max(0, Math.min(1, or0(at[kind]) / FULL[kind])) * grown; }
 
     // Acceleration: the mark goes down when the car pulls, up when it brakes, as the weight of the driver does
     private int side = 1;
     private int pull() { float g = or0(at[G]); if (g > .02f) side = 1; else if (g < -.02f) side = -1; return side * 90; }
-    private float force() { return Math.min(1, Math.abs(or0(at[G])) / FULL[G]); }
+    private float force() { return Math.min(1, Math.abs(or0(at[G])) / FULL[G]) * grown; }
 
     private void rays(float r0, float r1, int dir, float v) {
         int ink = two(0xFFFFFFFF, 0xFF0C1A23) & 0xFFFFFF;

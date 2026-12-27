@@ -17,19 +17,18 @@ public class TWUtil {
     private int retard = 40, vol, rouler, litres, etat, rythme = 200;
     private long depart;
     private double km = 142380;
-    /** rouler 1 : 0 a 130, puis freinage, en boucle de 40 s ; autre valeur : vitesse fixe en km/h. etat : octet de la trame 1 (32 = tout va bien, 192 = ceinture, lave-glace, frein). */
-    private final Runnable route = new Runnable() {
-        @Override public void run() {
+    /** rouler 1 : 0 a 130, puis freinage, en boucle de 40 s ; 2 : a l arret, coups d accelerateur ; autre valeur : vitesse fixe en km/h. etat : octet de la trame 1 (32 = tout va bien, 192 = ceinture, lave-glace, frein). */
+    private final Runnable route = new Runnable() { @Override public void run() { dire(); h.postDelayed(this, rythme); } };
+    private int reponse = 1; private byte[] dernier;
+    private void dire() {
             double s = (android.os.SystemClock.elapsedRealtime() - depart) / 1000. % 40;
-            double v = rouler > 1 ? rouler : s < 4 ? 0 : s < 20 ? Math.min(130, (s - 4) * 9.4) : s < 30 ? 90 + 40 * Math.exp(20 - s) : Math.max(0, 90 - (s - 30) * 12);
+            double v = rouler == 2 ? 0 : rouler > 1 ? rouler : s < 4 ? 0 : s < 20 ? Math.min(130, (s - 4) * 9.4) : s < 30 ? 90 + 40 * Math.exp(20 - s) : Math.max(0, 90 - (s - 30) * 12);
             double[] r = {121.2, 71.7, 45.5, 31.5, 23.6, 19.6};
-            int g = v < 25 ? 0 : v < 45 ? 1 : v < 65 ? 2 : v < 85 ? 3 : v < 105 ? 4 : 5, t = v < 7 ? 830 : (int) (v * r[g]), x = gros ? (int) Math.round(v) * 100 : (int) (v * 100), b = v < 1 ? 1390 : 1410;
+            int g = v < 25 ? 0 : v < 45 ? 1 : v < 65 ? 2 : v < 85 ? 3 : v < 105 ? 4 : 5, t = rouler == 2 ? (int) (1200 + 400 * Math.sin(s * 2)) : v < 7 ? 830 : (int) (v * r[g]), x = gros ? (int) Math.round(v) * 100 : (int) (v * 100), b = v < 1 ? 1390 : 1410;
             km += v / 3600 * rythme / 1000;
             int k = (int) km;
-            h.obtainMessage(1281, 65, 13, new byte[]{2, (byte) (t >> 8), (byte) t, (byte) (x >> 8), (byte) x, (byte) (b >> 8), (byte) b, 0, (byte) 170, (byte) (k >> 16), (byte) (k >> 8), (byte) k, (byte) litres}).sendToTarget();
-            h.postDelayed(this, rythme);
-        }
-    };
+            h.obtainMessage(1281, 65, 13, dernier = new byte[]{2, (byte) (t >> 8), (byte) t, (byte) (x >> 8), (byte) x, (byte) (b >> 8), (byte) b, 0, (byte) 170, (byte) (k >> 16), (byte) (k >> 8), (byte) k, (byte) litres}).sendToTarget();
+    }
     private boolean gros;   // --ez gros true --ei rythme 600 : comme la Passat, vitesse au km/h pres
     private boolean sourde; private int avant = -1;
     /** Comme la Passat (diagnostic du 24 decembre 2026) : l'etat vient si on le demande, sinon seulement a un changement (suppose). --ez sourde true : ne repond jamais. */
@@ -38,6 +37,12 @@ public class TWUtil {
         android.util.Log.i("FAUXTW", "boitier " + a + " " + b + " " + c + " " + java.util.Arrays.toString(q));
         if (h != null && b == 198) { h.sendMessageDelayed(h.obtainMessage(1281, 37, 1, new byte[]{q[1]}), 80); return 0; }   // son du radar
         if (h == null || rouler == 0 || sourde || a != 1281 || b != 144 || q[0] != 65) return 0;
+        if (q[1] == 2) {   // essai du diagnostic. --ei reponse 0 : ignore, 1 : valeur neuve, 2 : repete la derniere, 3 : se bloque
+            if (reponse == 3) h.removeCallbacks(route);
+            else if (reponse == 2) h.sendMessageDelayed(h.obtainMessage(1281, 65, 13, dernier), 100);
+            else if (reponse == 1) h.postDelayed(new Runnable() { @Override public void run() { dire(); } }, 100);
+            return 0;
+        }
         avant = etat;
         h.sendMessageDelayed(h.obtainMessage(1281, 65, 2, new byte[]{q[1], (byte) (q[1] == 1 ? etat : 0)}), 60);
         return 0;
@@ -45,7 +50,7 @@ public class TWUtil {
     private final BroadcastReceiver r = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             if (i.hasExtra("dehors")) { int t = i.getIntExtra("dehors", 0); h.obtainMessage(1281, 65, 13, new byte[]{2, 6, 0x19, 0x1F, 0x40, 5, 0x5F, (byte) (t >> 8), (byte) t, 2, 0x64, 0x32, 12}).sendToTarget(); return; }
-            if (i.hasExtra("rouler")) { rouler = i.getIntExtra("rouler", 0); litres = i.getIntExtra("litres", 42); etat = i.getIntExtra("etat", 32); rythme = i.getIntExtra("rythme", 200); gros = i.getBooleanExtra("gros", false); h.removeCallbacks(route); depart = android.os.SystemClock.elapsedRealtime(); if (i.hasExtra("sourde")) sourde = i.getBooleanExtra("sourde", false); if (rouler != 0) { h.post(route); if (etat != avant && avant >= 0 && !sourde) h.obtainMessage(1281, 65, 2, new byte[]{1, (byte) etat}).sendToTarget(); avant = etat; } return; }
+            if (i.hasExtra("rouler")) { rouler = i.getIntExtra("rouler", 0); litres = i.getIntExtra("litres", 42); etat = i.getIntExtra("etat", 32); rythme = i.getIntExtra("rythme", 200); gros = i.getBooleanExtra("gros", false); reponse = i.getIntExtra("reponse", 1); h.removeCallbacks(route); depart = android.os.SystemClock.elapsedRealtime(); if (i.hasExtra("sourde")) sourde = i.getBooleanExtra("sourde", false); if (rouler != 0) { h.post(route); if (etat != avant && avant >= 0 && !sourde) h.obtainMessage(1281, 65, 2, new byte[]{1, (byte) etat}).sendToTarget(); avant = etat; } return; }
             if (i.hasExtra("retard")) { retard = i.getIntExtra("retard", 40); return; }
             if (i.hasExtra("vol")) { vol = i.getIntExtra("vol", 0); h.obtainMessage(515, vol, 30).sendToTarget(); return; }
             if (i.hasExtra("phares")) { h.obtainMessage(516, i.getIntExtra("phares", 0), 0).sendToTarget(); return; }

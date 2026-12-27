@@ -27,7 +27,7 @@ final class Monitor extends Board {
                 int i = tabAt(x(e), y(e));
                 if (i < 0 || i == tab) return true;
                 fresh();
-                if (slide.still()) for (Kept k : kept) k.old();
+                if (slide.still()) { for (Kept k : kept) k.old(); open[i] = 0; }
                 slide.to = tab = i;
                 if (tab == STATE && onState != null) onState.run();
                 return true;
@@ -54,7 +54,7 @@ final class Monitor extends Board {
         if (on == running) return;
         running = on;
         removeCallbacks(tick);
-        if (on) { fresh(); postOnAnimation(tick); if (tab == STATE && onState != null) onState.run(); }
+        if (on) { fresh(); if (slide.still()) open[tab] = 0; postOnAnimation(tick); if (tab == STATE && onState != null) onState.run(); }
     }
 
     private void fresh() { readAt = 0; long now = SystemClock.elapsedRealtime(); aim(now); System.arraycopy(aim, 0, at, 0, at.length); read(now); invalidate(); }
@@ -77,6 +77,8 @@ final class Monitor extends Board {
             boolean moved = read(now) | slide.step((now - shownAt) / 1000f);
             // between two messages the car goes on: the aim moves too (Drive.ahead), and the figures only have to soften what the next message sets right
             float step = 1 - (float) Math.exp(-Math.min(100, now - shownAt) / Math.max(25, Math.min(70, gap * .35f)));
+            if (Math.abs(slide.p - tab) < .5f && open[tab] < 1) { open[tab] = Math.min(1, open[tab] + Math.min(50, now - shownAt) / 750f); moved = true; }
+            if (now < busy) moved = true;
             shownAt = now;
             for (int i = 0; i < at.length; i++) {
                 float d = aim[i] - at[i];
@@ -147,25 +149,53 @@ final class Monitor extends Board {
         // each page glides in one piece, one fades while the other comes
         if (at == 0) driving(); else if (at == 1) state();
         else {
-            kept[0].draw(0, -at * 120, 1 - soft(at, .15f, .85f), this::driving);
-            kept[1].draw(0, (1 - at) * 120, soft(at, .15f, .9f), this::state);
+            kept[0].draw(Math.round(open[0] * 1000), -at * 120, 1 - soft(at, .15f, .85f), this::driving);
+            kept[1].draw(Math.round(open[1] * 1000), (1 - at) * 120, soft(at, .15f, .9f), this::state);
         }
         tabs(new String[]{"Conduite", "État"}, new int[]{R.drawable.mo_wheel, R.drawable.mo_state}, new float[]{26, 30}, at);
     }
 
+    // ---------------------------------------------------------------- what moves: the figures say the truth at once, the rest comes to them
+
+    private final float[] open = {1, 1};                     // each page, 0 = it has just come up
+    private long busy;                                       // something is moving until then
+    private static final android.graphics.PathMeasure MEASURE = new android.graphics.PathMeasure();
+    private final android.graphics.Path piece = new android.graphics.Path();
+
+    /** A word or a figure that has just changed: what it said before, since when. */
+    private static final class Turn { String now, was; boolean bad, wasBad, warn; long at = -9999; }
+    private final Turn[] turns = {new Turn(), new Turn(), new Turn(), new Turn(), new Turn(), new Turn(), new Turn()};
+
+    /** Ms since it changed. */
+    private long since(int i, String s, boolean bad, boolean words) {
+        Turn t = turns[i];
+        long n = SystemClock.elapsedRealtime();
+        if (drive == null) return 9999;
+        if (t.now == null) { t.now = t.was = s; t.bad = t.wasBad = bad; }
+        if (!s.equals(t.now) || bad != t.bad) {
+            boolean tell = (words || bad != t.bad) && !t.now.equals("--");
+            t.was = t.now; t.wasBad = t.bad; t.warn = bad && !t.bad; t.now = s; t.bad = bad;
+            t.at = tell ? n : -9999;
+            if (tell) busy = Math.max(busy, n + 1400);
+        }
+        return n - t.at;
+    }
+
     private void driving() {
+        float o = drive == null ? 1 : open[0], up = soft(o, .1f, 1);
+        long g = since(6, gear, false, true);
         int[] a = colour(ORANGE), b = colour(GREEN), d = colour(VIOLET), e = colour(CYAN);
         picture(R.drawable.mo_face, 295, 300, 690, 295, 1);
-        card(24, 225, R.drawable.mo_range, "Autonomie", range, "km", null, ring(3), a);
-        card(24, 540, R.drawable.mo_drop, "Conso \u2248", instant, "l/100", "moyenne " + average, ring(4), b);
-        card(1044, 225, R.drawable.mo_gear, "Rapport", gear, "sur 6", null, ring(2), d);
-        card(1044, 540, R.drawable.mo_engine, "Régime", rpm, "tr/min", null, ring(0), e);
-        link(236, 225, 347, 409, false, a);
-        link(130, 494, 307, 440, true, b);
-        link(1044, 225, 862, 392, false, d);
-        link(1150, 494, 972, 440, true, e);
+        card(24, 225, R.drawable.mo_range, "Autonomie", range, "km", null, ring(3) * up, a);
+        card(24, 540, R.drawable.mo_drop, "Conso \u2248", instant, "l/100", "moyenne " + average, ring(4) * up, b);
+        card(1044, 225, R.drawable.mo_gear, "Rapport", gear, "sur 6", null, ring(2) * up, d);
+        card(1044, 540, R.drawable.mo_engine, "Régime", rpm, "tr/min", null, ring(0) * up, e);
+        link(236, 225, 347, 409, false, a, o, 0);
+        link(130, 494, 307, 440, true, b, o, 0);
+        link(1044, 225, 862, 392, false, d, o, g < 450 ? g / 450f : 0);
+        link(1150, 494, 972, 440, true, e, o, 0);
         raised(598, 172, 84, 84, 42, 5, false, null);
-        ring(640, 214, 38, 5, ring(1), colour(SKY));
+        ring(640, 214, 38, 5, ring(1) * up, colour(SKY));
         pen(29, 700); even(true); centred(speed, 640, 217, mix(INK)); even(false);
         pen(14, 700); centred("km/h", 640, 237.5f, mix(INK));
     }
@@ -176,17 +206,17 @@ final class Monitor extends Board {
         boolean dry = washer == 0;
         int l = 24, d = 1056;
         int[] p = brake < 0 ? null : brake == 0 ? GREEN : RED;   // handbrake: its sign alone, green when on, red when off
-        line(l, 215, R.drawable.mo_belt, "Ceinture", b, beltBad, GREEN);
-        line(l, 385, R.drawable.mo_fuel, "Carburant", fuel, fuelBad, GREEN);
-        line(l, 555, R.drawable.mo_road, "Kilométrage", km, false, VIOLET);
-        line(d, 215, R.drawable.mo_battery, "Batterie", volts, voltsBad, GREEN);
-        line(d, 385, R.drawable.mo_washer, "Lave-glace", w, dry, GREEN);
-        line(d, 555, R.drawable.mo_brake, "Frein à main", h, false, GREEN, p);
-        mark(636, 330, R.drawable.mo_belt, 31, beltBad, belt < 0 ? INK : null);   // nothing said yet: neither good nor bad
-        mark(626, 541, R.drawable.mo_brake, 27.5f, false, p == null ? INK : p);
-        mark(876, 321, R.drawable.mo_battery, 26, voltsBad, volts.equals("--") ? INK : null);
-        mark(890, 435, R.drawable.mo_washer, 25.5f, dry, washer < 0 ? INK : null);
-        mark(381, 468, R.drawable.mo_fuel, 29, fuelBad, fuel.equals("--") ? INK : null);
+        line(0, l, 215, R.drawable.mo_belt, "Ceinture", b, beltBad, GREEN);
+        line(1, l, 385, R.drawable.mo_fuel, "Carburant", fuel, fuelBad, GREEN);
+        line(2, l, 555, R.drawable.mo_road, "Kilométrage", km, false, VIOLET);
+        line(3, d, 215, R.drawable.mo_battery, "Batterie", volts, voltsBad, GREEN);
+        line(4, d, 385, R.drawable.mo_washer, "Lave-glace", w, dry, GREEN);
+        line(5, d, 555, R.drawable.mo_brake, "Frein à main", h, false, GREEN, p);
+        mark(0, 1, 636, 330, R.drawable.mo_belt, 31, beltBad, belt < 0 ? INK : null);   // nothing said yet: neither good nor bad
+        mark(5, 2, 626, 541, R.drawable.mo_brake, 27.5f, false, p == null ? INK : p);
+        mark(3, 3, 876, 321, R.drawable.mo_battery, 26, voltsBad, volts.equals("--") ? INK : null);
+        mark(4, 4, 890, 435, R.drawable.mo_washer, 25.5f, dry, washer < 0 ? INK : null);
+        mark(1, 0, 381, 468, R.drawable.mo_fuel, 29, fuelBad, fuel.equals("--") ? INK : null);
     }
 
     /** Tile of the driving tab: ring, name, figure, and a second line when there is one. All of it in the middle of the tile. */
@@ -203,14 +233,35 @@ final class Monitor extends Board {
         ring(left + 27, cy, 25, 4, q, col);
         glyph(icon, left + 27, cy, 30, style == COLOURS ? mix(col) : mix(INK));
         pen(16, 600); centred(name, mid, two ? cy - 18 : longer ? cy - 8.5f : cy - 11.6f, mix(INK));
-        figure(figure, unit, size, small, mid, two ? cy + 9.8f : longer ? cy + 19.4f : cy + 21.6f, mix(INK));
+        float base = two ? cy + 9.8f : longer ? cy + 19.4f : cy + 21.6f;
+        long g = icon == R.drawable.mo_gear && drive != null ? SystemClock.elapsedRealtime() - turns[6].at : 9999;
+        if (g < 170 && figure.length() == 1 && turns[6].was.length() == 1) {
+            float e = soft(g / 170f, 0, 1), way = figure.compareTo(turns[6].was) > 0 ? 1 : -1, all = wide(figure, unit, size, small), v = veil;
+            pen(size, 700); even(true);
+            float wide = p.measureText(figure);
+            veil = v * (1 - e); write(turns[6].was, mid - all / 2, base - way * 20 * e, mix(INK));
+            veil = v * e; write(figure, mid - all / 2, base + way * 20 * (1 - e), mix(INK));
+            veil = v; even(false);
+            pen(small, 700); write(unit, mid - all / 2 + wide + 5, base, mix(INK));
+        } else figure(figure, unit, size, small, mid, base, mix(INK));
         if (two) { pen(15, 600); centred(more, mid, cy + 29.8f, mix(INK)); }
     }
 
-    private void line(float x, float cy, int icon, String name, String figure, boolean bad, int[] own) { line(x, cy, icon, name, figure, bad, own, null); }
+    private void line(int i, float x, float cy, int icon, String name, String figure, boolean bad, int[] own) { line(i, x, cy, icon, name, figure, bad, own, null); }
 
     /** sign: colour of the icon alone. */
-    private void line(float x, float cy, int icon, String name, String figure, boolean bad, int[] own, int[] sign) {
+    private void line(int i, float x, float cy, int icon, String name, String figure, boolean bad, int[] own, int[] sign) {
+        long t = since(i, figure, bad, i == 0 || i > 3);
+        if (t >= 260) { tile(x, cy, icon, name, figure, bad, own, sign); return; }
+        // the new one comes over the old one: never an empty tile
+        float v = veil;
+        tile(x, cy, icon, name, turns[i].was, turns[i].wasBad, own, sign);
+        veil = v * soft(t / 260f, 0, 1);
+        tile(x, cy, icon, name, figure, bad, own, sign);
+        veil = v;
+    }
+
+    private void tile(float x, float cy, int icon, String name, String figure, boolean bad, int[] own, int[] sign) {
         raised(x, cy - 46, 200, 92, 14, 6, bad, own);
         int col = bad ? mix(YELLOW) : sign != null ? mix(sign) : style == COLOURS ? mix(figure.equals("--") ? INK : own) : mix(INK);
         pen(16, 600);
@@ -223,7 +274,36 @@ final class Monitor extends Board {
         pen(size, 700); centred(figure, mid, cy + 19, bad ? mix(YELLOW) : mix(INK));
     }
 
-    private void mark(float x, float y, int icon, float size, boolean bad, int[] sign) {
+    private void mark(int i, int turn, float x, float y, int icon, float size, boolean bad, int[] sign) {
+        float o = drive == null ? 1 : open[1], q = soft(o, turn * .13f, turn * .13f + .45f), v = veil;
+        long t = drive == null ? 9999 : SystemClock.elapsedRealtime() - turns[i].at;
+        if (q <= 0) return;
+        int[] tint = bad ? EDGE : sign != null && sign != INK ? sign : colour(sign == INK ? CYAN : GREEN);
+        // a wave when it lights up, one when its state changes, two when something is to be seen to
+        if (q < 1) wave(x, y, q, tint);
+        if (t < 650) wave(x, y, t / 650f, tint);
+        if (turns[i].warn && t > 600 && t < 1250) wave(x, y, (t - 600) / 650f, tint);
+        c.save();
+        float k = (.55f + .45f * q) * (t < 300 ? 1 + .16f * (float) Math.sin(Math.PI * t / 300) : 1);
+        c.scale(k, k, x, y);
+        veil = v * q;
+        disc(x, y, icon, size, bad, sign);
+        veil = v;
+        c.restore();
+    }
+
+    private void wave(float x, float y, float q, int[] col) {
+        float v = veil;
+        veil = v * (1 - q) * .8f;
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(3.5f - 2 * q);
+        dye(mix(col));
+        c.drawCircle(x, y, 22 + 26 * ease(q), p);
+        p.setStyle(Paint.Style.FILL);
+        veil = v;
+    }
+
+    private void disc(float x, float y, int icon, float size, boolean bad, int[] sign) {
         dye(mix(bad ? YELLOW_DISC : DISC));
         c.drawCircle(x, y, 23, p);
         p.setStyle(Paint.Style.STROKE);
@@ -235,7 +315,7 @@ final class Monitor extends Board {
     }
 
     /** From the edge of a tile to its point on the car, with one rounded corner. up: leaves by the top of the tile, else by its side. */
-    private void link(float x0, float y0, float x, float y, boolean up, int[] col) {
+    private void link(float x0, float y0, float x, float y, boolean up, int[] col, float o, float light) {
         float h = x > x0 ? 14 : -14, v = y > y0 ? 14 : -14;
         path.rewind();
         path.moveTo(x0, y0);
@@ -251,15 +331,32 @@ final class Monitor extends Board {
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(2);
         dye(mix(col));
-        c.drawPath(path, p);
+        float q = soft(o, 0, .62f), pop = soft(o, .52f, .75f);
+        MEASURE.setPath(path, false);
+        float all = MEASURE.getLength();
+        if (q >= 1) c.drawPath(path, p);
+        else if (q > 0) { piece.rewind(); MEASURE.getSegment(0, all * q, piece, true); c.drawPath(piece, p); }
+        if (q > 0 && q < 1 || light > 0) {   // the head of the stroke, or the light that runs to the car on a new gear
+            float at = q < 1 ? q : soft(light, 0, 1), old = veil;
+            piece.rewind();
+            MEASURE.getSegment(Math.max(0, all * at - 34), all * at, piece, true);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeWidth(9); veil = old * .35f; dye(mix(col)); c.drawPath(piece, p);
+            p.setStrokeWidth(4); veil = old; dye(mix(INK)); c.drawPath(piece, p);
+            p.setStrokeCap(Paint.Cap.BUTT); p.setStrokeWidth(2);
+        }
         p.setStyle(Paint.Style.FILL);
+        if (pop <= 0) return;
+        c.save();
+        c.scale(pop, pop, x, y);
         dye(mix(DISC));
         c.drawCircle(x, y, 8, p);
         p.setStyle(Paint.Style.STROKE);
         dye(mix(col));
         c.drawCircle(x, y, 8, p);
         p.setStyle(Paint.Style.FILL);
-        dye(mix(style == COLOURS ? col : PIP));
+        dye(mix(style == COLOURS ? col : pip));
         c.drawCircle(x, y, 3.5f, p);
+        c.restore();
     }
 }

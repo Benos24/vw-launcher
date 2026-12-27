@@ -1,5 +1,5 @@
 {
-  "version": "5.1",
-  "apk": "releases/VW-Launcher-5.1.apk",
-  "notes": "• Climatisation, radar et portes : le launcher écoute maintenant les mêmes messages que l'écran d'origine\n• Sortie de CarPlay ou d'une autre appli : le bas de l'appli ne reste plus affiché\n• Diagnostic : montre les messages reçus de la voiture"
+  "version": "5.2",
+  "apk": "releases/VW-Launcher-5.2.apk",
+  "notes": "• Radar, portes, climatisation et volume : nouvelles fenêtres, qui s'ouvrent tout de suite et recouvrent celles d'origine\n• Radar : boutons Fermer et Son\n• Couleur assortie partout : barres, fonds, tuiles et lecteur\n• Barre du haut : 4 applis et un bouton voiture\n• Réglages refaits, avec un grand aperçu et « Valider mon choix »\n• Conduite, État et Performance : animations et valeurs plus rapides\n• Marche arrière : l'écran reste habillé jusqu'à l'image de la caméra\n• Essai moteur dans Diagnostic"
 }

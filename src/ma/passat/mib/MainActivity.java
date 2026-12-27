@@ -125,6 +125,7 @@ public class MainActivity extends Activity {
     private ImageView radioLogo;
     private TextView radioName, radioFreq, radioShow;   // name, frequency, programme on air
     private int radioWide = RADIO_TEXT;                  // width left for them: more when the programme is shown
+    private boolean mediaOwn;      // the player takes the colour of the source and of the station (preference media_own), else the colour chosen
     private int tileTint;          // colour painted behind the music tile (cover or station), 0 = none yet
     private Bitmap tintOf;
     private int tint;
@@ -222,6 +223,20 @@ public class MainActivity extends Activity {
     boolean away() { return paused && passing == null && !mapPaused(); }   // the app of the start opens under our own windows: nothing moves
     /** On some units, showing the map in its tile pauses this screen for a moment. */
     private boolean mapPaused() { return nav.shown && SystemClock.elapsedRealtime() - navLaunchAt < 2000; }
+
+    /**
+     * A screen of another app has just shown. Right after the map was sent to its tile, onPause cannot tell it from the map: our pages stayed over
+     * a call or CarPlay until Android stopped us, and took the touches. Only a real screen counts: the unit's volume panel says its name too.
+     */
+    static void came(String pkg, String screen) {
+        MainActivity a = home;
+        if (a == null || !a.paused || a.passing != null || !a.mapPaused() || pkg.equals(a.navPackage())) return;
+        try { a.getPackageManager().getActivityInfo(new ComponentName(pkg, screen), 0); } catch (Exception e) { return; }
+        a.navLaunchAt = 0;
+        a.nav.left();   // its orders still waiting would put the map over that app
+        a.hideSheets();
+        a.popups.moved();
+    }
 
     private boolean overOthers;   // allowed to show over the other apps when the screen was built
 
@@ -468,6 +483,9 @@ public class MainActivity extends Activity {
     /** What was learnt about the GPS window and the radio link, erased from the diagnostic. */
     static void forget() { if (home != null) { home.nav.forget(); home.tw.retry(); } }
 
+    /** Link to the unit, for the trial of the diagnostic; null when the home screen is gone. */
+    static Tw link() { MainActivity m = home; return m == null || m.isDestroyed() ? null : m.tw; }
+
     /** An app opens, wherever it was asked from (tile, bar, steering wheel). */
     static void left() { if (home != null) { home.passed(); home.nav.left(); home.veil(false); } }
 
@@ -481,8 +499,24 @@ public class MainActivity extends Activity {
         return true;
     }
 
-    /** Our bar and pages lie above the camera's picture: they step aside at once and come back with the same state. */
+    boolean camera;                                           // its picture is on screen
+    private static final int CAMERA_MS = 950;                 // from the message to the first picture (video of 26 December 2026): the unit's window is see-through until then
+
+    /** Our bar and pages lie above the camera's picture. They stay until it is there, else the tiles showed for a second. Never later: the picture comes first. */
     private void onReverse(boolean on) {
+        ui.removeCallbacks(cameraSeen);
+        if (!on) { if (camera) camera(false); else popups.refresh(); return; }   // out before the picture: nothing had moved
+        int more = 0;
+        try { more = Math.max(0, Math.min(3000, Settings.System.getInt(getContentResolver(), "REVERSE_DELAY", 0))); } catch (Exception ignored) { }   // the unit's own delay
+        ui.postDelayed(cameraSeen, SystemClock.elapsedRealtime() - born < 10_000 ? 0 : CAMERA_MS + more);   // just started: it may have been there for long
+    }
+
+    private final long born = SystemClock.elapsedRealtime();
+    private final Runnable cameraSeen = () -> camera(true);
+
+    /** They come back with the same state. */
+    private void camera(boolean on) {
+        camera = on;
         popups.reversing();
         if (on) { dropDrawer(); Ui.closeDialogs(); dropOld(); }
         if (footSheet != null) footSheet.cover(on);
@@ -607,10 +641,18 @@ public class MainActivity extends Activity {
         return (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
     }
 
-    private int nightColour() { return new int[]{0xFF000000, 0xFF050B14, 0xFF111214}[Math.min(2, prefs.getInt("bg", 0))]; }
-
     /** Background of the screen and of the car page, whose top is y. */
-    private android.graphics.drawable.Drawable ground(int y) { return new Duo(new android.graphics.drawable.ColorDrawable(nightColour()), new Sky(this, 0, y), false); }
+    private android.graphics.drawable.Drawable ground(int y) { return new Duo(night(y), sky(y), false); }
+
+    private android.graphics.drawable.Drawable night(int y) {
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        return prefs.getBoolean("bg_black", false) ? new android.graphics.drawable.ColorDrawable(0xFF000000) : new Ui.Ground(m.widthPixels, m.heightPixels, y, accent);
+    }
+
+    private android.graphics.drawable.Drawable sky(int y) {
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        return new Sky(m.widthPixels, m.heightPixels, y, dayAccent());
+    }
 
     private void rebuild() {
         if (isFinishing() || isDestroyed()) return;   // a copy being replaced (see onCreate) would empty the colour list of the new one
@@ -620,10 +662,14 @@ public class MainActivity extends Activity {
         accent = prefs.getInt("accent", 0xFF2ED0EE);
         if (toDay != null) toDay.cancel();
         theme(prefs.getBoolean("day", false), accent);
+        Apps.fourPlaces(this); Apps.neon(this);
         shownApps = usedApps();
+        appsLeft = prefs.getBoolean("apps_left", false);
+        miniOn = prefs.getBoolean("mini_on", true);
         StockRadio.name(this);
         vw = prefs.getBoolean("vw_icons", true);
-        tileStyle = prefs.getInt("tile_look", Ui.RAISED);
+        Ui.look(prefs.getInt("tile_look", Ui.NEON));
+        mediaOwn = prefs.getBoolean("media_own", false);
         FrameLayout root = new FrameLayout(this);
         // Full screen: nothing is reserved. Only while Android really keeps its bar on, the home screen makes room for it.
         root.setOnApplyWindowInsetsListener((v, in) -> {
@@ -643,7 +689,7 @@ public class MainActivity extends Activity {
         if (over) {
             barSheet = new Sheet(this, top, true);
             barSheet.place(new android.graphics.Rect(0, 0, getResources().getDisplayMetrics().widthPixels, px(88)));
-            barSheet.cover(tw.reversing);
+            barSheet.cover(camera);
             barSheet.show(!paused);
         }
         if (HomeService.running) volumeBar();
@@ -681,7 +727,7 @@ public class MainActivity extends Activity {
             });
             carPager.addView(lip, new FrameLayout.LayoutParams(-1, px(LIP), Gravity.BOTTOM));
             Sheet car = carSheet = new Sheet(this, carPager, !allowed), apps = drawerSheet = new Sheet(this, menu, !allowed);
-            car.cover(tw.reversing);
+            car.cover(camera);
             boolean[] placed = new boolean[1];
             placeSheets = () -> {
                 if (pager.getWidth() == 0) return;
@@ -759,7 +805,8 @@ public class MainActivity extends Activity {
         FrameLayout bar = new PullBar(this, false);
         barLook(bar, Gravity.BOTTOM);
         LinearLayout all = row(this), r = row(this);   // r: clock, icons, date; the player lies over it and they swap during the swipe
-        all.setPadding(px(28), 0, px(24), 0);
+        all.setPadding(px(appsLeft ? 24 : 10), 0, px(appsLeft ? 10 : 24), 0);   // the cover as far from the end of the bar as from its top and bottom
+        r.setPadding(px(appsLeft ? 0 : 18), 0, px(appsLeft ? 18 : 0), 0);
         all.setClipToPadding(false);   // the shadow of the cover spreads outside its box
         all.setClipChildren(false);
         clock = text(this, "", 34, INK, true);
@@ -794,34 +841,68 @@ public class MainActivity extends Activity {
         r.addView(dateBox, dp);
         dateBox.addOnLayoutChangeListener((v, l, tp, rt, b, ol, ot, or, ob) -> { if (rt - l != or - ol) v.post(this::updateClock); });   // the date is shortened to fit
         topInfo = r;
-        FrameLayout glow = new FrameLayout(this);
-        glow.setVisibility(View.GONE);
-        glow.addView(new View(this), new FrameLayout.LayoutParams(-1, px(2), Gravity.BOTTOM));   // same line as the bottom bar, in the station colour
-        bar.addView(glow, new FrameLayout.LayoutParams(px(711), -1));
-        miniGlow = glow;
         FrameLayout left = new FrameLayout(this);
         left.setClipChildren(false);
         left.addView(r, new FrameLayout.LayoutParams(-1, -1));
         left.addView(miniPlayer(), new FrameLayout.LayoutParams(-1, -1));
         all.addView(left, new LinearLayout.LayoutParams(0, -1, 1));
         all.addView(separator(this));
-        for (int i = 0; i < 5; i++) all.addView(slot("top" + i, 48, 76));
+        LinearLayout four = row(this);
+        for (int i = 0; i < 4; i++) four.addView(slot("top" + i, 48, 76));
+        all.addView(four, new LinearLayout.LayoutParams(-2, -1));
+        all.addView(separator(this));
+        all.addView(statusButton());
         all.addView(separator(this));
         View next = barIcon(R.drawable.ms_view_carousel_f, 56, "Changer d'affichage d'accueil", v -> nextPage());
         all.addView(next, new LinearLayout.LayoutParams(px(76), -1));
         all.addView(separator(this));
         all.addView(gridButton());
+        if (appsLeft) { mirror(all); mirror(r); }
         bar.addView(all, new FrameLayout.LayoutParams(-1, -1));
-        View handle = new View(this);   // decorative MIB4 handle, at the exact centre of the screen
-        handle.setBackground(box(GRIP, 2, 0, 0));
-        FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(px(64), px(3), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        hp.topMargin = px(8);
-        bar.addView(handle, hp);
         topAt(homePage);   // set before the first frame: no flash when the screen is rebuilt
         return bar;
     }
 
     private android.graphics.Typeface montserrat(int weight) { return Ui.montserrat(this, weight); }
+
+    private boolean appsLeft, miniOn;                 // top bar: the buttons on the left as on the original screen; the player is shown
+
+    /** Same things from right to left, with their margins. */
+    private static void mirror(LinearLayout l) {
+        List<View> all = new java.util.ArrayList<>();
+        for (int i = l.getChildCount() - 1; i >= 0; i--) all.add(l.getChildAt(i));
+        l.removeAllViews();
+        for (View v : all) {
+            ViewGroup.MarginLayoutParams m = (ViewGroup.MarginLayoutParams) v.getLayoutParams();
+            m.setMargins(m.rightMargin, m.topMargin, m.leftMargin, m.bottomMargin);
+            l.addView(v, m);
+        }
+    }
+
+    private View statusLit;
+    private int beforeStatus = CAR;
+
+    /** Always there, as on the original screen: opens Conduite / État at once, and goes back with a second press. */
+    private View statusButton() {
+        FrameLayout f = (FrameLayout) barIcon(R.drawable.mib_car, 44, "État de la voiture", v -> carStatus());
+        ImageView car = (ImageView) f.getChildAt(0);
+        tint(car, INK);
+        f.setLayoutParams(new LinearLayout.LayoutParams(px(76), -1));
+        statusLit = new View(this);
+        statusLit.setBackground(new Duo(box(veil(accent, 0x33), 16, 0, 0), box(veil(dayAccent(), 0x29), 16, 0, 0), true));
+        f.addView(statusLit, 0, new FrameLayout.LayoutParams(px(72), px(60), Gravity.CENTER));
+        statusLight();
+        return f;
+    }
+
+    private void statusLight() { if (statusLit != null) statusLit.setAlpha(homePage == MONITOR && !perfOn ? 1 : 0); }
+
+    private void carStatus() {
+        closeDrawer();
+        stayPerformance();
+        if (homePage != MONITOR) beforeStatus = homePage; else if (!perfOn) { showHomePage(beforeStatus, true); return; }
+        if (perfOn) { homePage = lastSide = MONITOR; performance(false); } else showHomePage(MONITOR, true);
+    }
 
     private View gridButton() {
         GridLayout g = new GridLayout(this);
@@ -846,20 +927,15 @@ public class MainActivity extends Activity {
 
     private void hairline(FrameLayout bar, int side) {
         View v = new View(this);
-        v.setBackground(box(HAIR, 0, 0, 0));
+        v.setBackground(new Duo(new android.graphics.drawable.ColorDrawable(0), box(HAIR, 0, 0, 0), true));   // by night the light alone, as on the original
         bar.addView(v, new FrameLayout.LayoutParams(-1, Math.max(1, px(1)), side));
     }
 
-    /** The two bars look the same, one mirrors the other: blue line and tint on the side of the pages. */
+    /** The two bars mirror each other: light of the chosen colour on the side of the pages (see BarGlow). */
     private void barLook(FrameLayout bar, int side) {
-        bar.setBackground(new Duo(new GradientDrawable(side == Gravity.TOP ? GradientDrawable.Orientation.TOP_BOTTOM : GradientDrawable.Orientation.BOTTOM_TOP,
-                new int[]{0xFF071C24, 0xFF000000, 0xFF000000}), dayBar(), false));
+        boolean top = side == Gravity.TOP;
+        bar.setBackground(new Duo(Ui.bar(accent, top, false), Ui.bar(dayAccent(), top, true), false));
         hairline(bar, side);
-        View glow = new View(this);
-        int deep = veil(dayAccent(), 0);
-        glow.setBackground(new Duo(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0x00000000, veil(accent, 0x8C), 0x00000000}),
-                new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{deep, veil(deep, 0x66), deep}), true));
-        bar.addView(glow, new FrameLayout.LayoutParams(-1, px(2), side));
     }
 
     /** Empty bottom bar, ready to be drawn by the windows that lie over the map. */
@@ -883,6 +959,7 @@ public class MainActivity extends Activity {
         r.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         r.addView(separator(this));
         ViewGroup dials = (ViewGroup) barIcon(R.drawable.mo_perf, 54, "Performance", v -> performance(!perfOn));
+        dials.setForeground(null);   // its light answers at once: a ripple had the whole bar drawn again on each picture of the page coming up
         perfLit = new View(this);
         perfLit.setBackground(new Duo(box(veil(accent, 0x33), 16, 0, 0), box(veil(dayAccent(), 0x29), 16, 0, 0), true));
         perfLit.setAlpha(perfOn ? 1 : 0);
@@ -940,7 +1017,7 @@ public class MainActivity extends Activity {
         if (monitor != null) monitor.run(false);
         monitor = new Monitor(this, tw.drive);
         monitor.style = prefs.getInt("mon_style", Monitor.PLAIN);
-        monitor.tile = prefs.getInt("mon_tile", Monitor.GLASS);
+        monitor.tile = prefs.getInt("mon_tile", Monitor.NEON);
         monitor.onState = tw::askState;
         monitor.prepare();
         homePages = new View[]{homeTiles(), homeCar(), monitor};
@@ -977,6 +1054,7 @@ public class MainActivity extends Activity {
         closeDrawer();
         stayPerformance();
         perfOn = on;
+        statusLight();
         float h = homePager.getHeight() + px(8);
         android.view.ViewPropertyAnimator an = perf.animate();
         an.cancel();
@@ -985,19 +1063,19 @@ public class MainActivity extends Activity {
         if (on) {
             for (View v : homePages) v.animate().cancel();
             showHomePage(homePage, false);
-            if (!perfUp()) { perf.setTranslationY(h); perf.setVisibility(View.VISIBLE); }
+            if (!perfUp()) { perf.setTranslationY(h); perf.setVisibility(View.VISIBLE); perf.rise(); }
             perf.setTranslationX(0);
             perf.first();
             if (carSheet != null) carSheet.show(true); else hideNav();
             monitor.run(false);
             perf.now();   // the figures wait until it is up: one picture to move, not sixty to draw
-            an.translationY(0).setDuration(420).withEndAction(() -> { if (perfOn) perf.run(!gone() && !tw.reversing); }).start();
+            an.translationY(0).setDuration(420).withLayer().withEndAction(() -> { if (perfOn) perf.run(!gone() && !tw.reversing); }).start();
         } else {
             showHomePage(homePage, false);   // a finger may have moved them
             topAt(homePage);
             perf.setTranslationX(0);
             perf.run(false);
-            an.translationY(h).setDuration(340).withEndAction(this::perfGone).start();
+            an.translationY(h).setDuration(340).withLayer().withEndAction(this::perfGone).start();
         }
     }
 
@@ -1046,6 +1124,7 @@ public class MainActivity extends Activity {
         stayPerformance();
         if (!perfUp()) return;
         perfOn = false;
+        statusLight();
         perf.animate().cancel();
         perfLit.setAlpha(0);
         for (int i = 0; i < homePages.length; i++) homePages[i].setTranslationX(pageAt(i, -homePage * homePager.getWidth()));
@@ -1068,6 +1147,7 @@ public class MainActivity extends Activity {
     private void showHomePage(int target, boolean animate) {
         ui.removeCallbacks(showNavRunnable);
         homePage = target;
+        statusLight();
         if (target != CAR) lastSide = target;
         if (carSheet != null && !gone() && (animate || target != TILES)) carSheet.show(true);
         if (target == MONITOR && !gone() && !tw.reversing) monitor.run(true);
@@ -1179,12 +1259,12 @@ public class MainActivity extends Activity {
     /** Page 2: big clock, date, weather and the car, like the MIB4 vehicle screen. */
     private View homeCar() {
         FrameLayout f = new FrameLayout(this);
-        // Night only: warm brown glow behind the car, as in the mockup (rgba(176,122,78,.18) fading to black).
+        // Night only: glow of the colour chosen behind the car, on that of the page.
         View glow = new View(this) {
             @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
                 GradientDrawable g = new GradientDrawable();
                 g.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-                g.setColors(new int[]{0x2EB07A4E, 0x14B07A4E, 0x00000000});
+                g.setColors(new int[]{Ui.glow(accent, .16f), Ui.glow(accent, .07f), accent & 0xFFFFFF});
                 g.setGradientCenter(0.72f, 0.68f);
                 g.setGradientRadius(Math.max(w, h) * 0.62f);
                 setBackground(g);
@@ -1194,7 +1274,8 @@ public class MainActivity extends Activity {
         gp.setMargins(px(-28), px(-6), px(-24), px(-10));   // over the margins of the page too: no edge
         f.setClipToPadding(false);
         f.addView(glow, gp);
-        live(glow, o -> ((View) o).setAlpha(1 - light));
+        boolean black = prefs.getBoolean("bg_black", false);
+        live(glow, o -> ((View) o).setAlpha(black ? 0 : 1 - light));
         ImageView car = new ImageView(this);
         car.setImageResource(R.drawable.cc_car);
         car.setAdjustViewBounds(true);
@@ -1218,11 +1299,11 @@ public class MainActivity extends Activity {
             carBox.addView(tt, new LinearLayout.LayoutParams(-1, px(66)));
         }
         LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(-1, -2);
-        ip.topMargin = withTitle ? px(76) : 0;
+        ip.topMargin = withTitle ? px(94) : 0;
         carBox.addView(car, ip);
-        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(px(732), -2, Gravity.END | Gravity.CENTER_VERTICAL);
-        cp.topMargin = withTitle ? px(-5) : px(110);
-        cp.rightMargin = px(28);
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(px(700), -2, Gravity.END | Gravity.CENTER_VERTICAL);
+        cp.topMargin = withTitle ? px(-3) : px(110);
+        cp.rightMargin = px(42);   // as far from the date and weather as from the edge of the screen
         f.addView(carBox, cp);
         LinearLayout c = col(this);
         c.setGravity(Gravity.CENTER_VERTICAL);
@@ -1694,7 +1775,7 @@ public class MainActivity extends Activity {
 
     private View mediaTile() {
         LinearLayout t = tileBox("media");
-        t.setPadding(px(TILE_LEFT), px(16), px(TILE_RIGHT), px(tileStyle == Ui.RAISED ? 22 : 16));   // clear of the thickness at the bottom
+        t.setPadding(px(TILE_LEFT), px(16), px(TILE_RIGHT), px(tileStyle == Ui.RAISED || mediaOwn && tileStyle == Ui.NEON ? 22 : 16));   // clear of the thickness at the bottom
         mediaTileView = t;
         tileTint = 0;
         t.setOutlineProvider(new android.view.ViewOutlineProvider() {
@@ -1882,16 +1963,28 @@ public class MainActivity extends Activity {
         paintTile(stationColor(cur.art));
     }
 
-    /** Colour of the cover or of the station behind the whole tile; no outline: the colour is enough to make it stand out. */
+    /** The colour chosen; or, with the option media_own, colour of the cover or of the station behind the whole tile; no outline: the colour is enough to make it stand out. */
     private void paintTile(int color) {
+        if (!mediaOwn) color = accent;
         if (color == tileTint) return;
         tileTint = color;
+        if (!mediaOwn) {   // the colour chosen, whatever plays
+            Ui.matched(mediaTileView);
+            mediaFill.setBackground(box(accent, dayAccent(), 3));
+            for (View v : new View[]{mediaKnob, (View) playIcon.getParent()}) {
+                GradientDrawable d = v == mediaKnob ? box(accent, dayAccent(), 0) : box(WHITE, dayAccent(), 0);
+                d.setShape(GradientDrawable.OVAL);
+                v.setBackground(d);
+            }
+            live(playIcon, o -> ((ImageView) o).setColorFilter(blend(0xFF04141B, WHITE)));
+            return;
+        }
         playIcon.setColorFilter(shade(color, .34f));
         mediaFill.setBackground(box(WHITE, deep(color), 3));
         GradientDrawable knob = box(WHITE, deep(color), 0);
         knob.setShape(GradientDrawable.OVAL);
         mediaKnob.setBackground(knob);
-        if (tileStyle == Ui.RAISED) { mediaTileView.setBackground(new Duo(Ui.raised(color, false), Ui.raised(color, true), false)); return; }
+        if (tileStyle == Ui.RAISED || tileStyle == Ui.NEON) { mediaTileView.setBackground(new Duo(Ui.raised(color, false), Ui.raised(color, true), false)); return; }
         // by day the same colour, but see-through: the pale background of the screen shows behind it
         mediaTileView.setBackground(new Duo(
                 tilePaint(new int[]{shade(color, .62f), shade(color, .30f), shade(color, .12f)}, veil(color, 0xB0)),
@@ -1921,7 +2014,7 @@ public class MainActivity extends Activity {
             v.setPadding(0, 0, 0, 0);
             v.setImageDrawable(new Duo(new android.graphics.drawable.BitmapDrawable(getResources(), logo),
                     new android.graphics.drawable.BitmapDrawable(getResources(), dayLogo(logo, deep(stationColor(cur.art), .24f))), true));
-        } else { v.setImageResource(R.drawable.ms_radio_f); tint(v, 0xFFFF8A1E); v.setPadding(px(pad), px(pad), px(pad), px(pad)); }
+        } else { v.setImageResource(R.drawable.ms_radio_f); tint(v, mediaOwn && v == radioLogo ? 0xFFFF8A1E : ACCENT); v.setPadding(px(pad), px(pad), px(pad), px(pad)); }
     }
 
     private static int veil(int c, int alpha) { return c & 0x00FFFFFF | alpha << 24; }
@@ -2040,10 +2133,9 @@ public class MainActivity extends Activity {
     private TextView topTemp;
     private View topSep;
     private View mini, miniFill, miniBar;
-    private View miniPlain, miniRadio, miniGlow;   // usual player, radio player, station colour behind the bar
+    private View miniPlain, miniRadio;   // usual player, radio player
     private ImageView miniLogo;
     private Ui.Ticker miniName, miniFreq;
-    private int miniTint;
     private ImageView miniArt, miniIcon;
     private ViewGroup miniPlay;
     private Ui.Ticker miniTitle, miniArtist;   // artist: only in the integrated style, on its own line
@@ -2125,16 +2217,18 @@ public class MainActivity extends Activity {
         m.setOnClickListener(v -> { if (!open(playingApp())) chooseFor("media"); });   // tap: open the app that is playing
         miniPlain = m;
         miniRadio = miniRadio();
+        paintMini();
         miniRadio.setVisibility(View.GONE);
         FrameLayout both = new FrameLayout(this);
         both.setClipChildren(false);
+        if (appsLeft) { coverLast(m); coverLast((LinearLayout) miniRadio); }
         for (View v : new View[]{m, miniRadio}) {
             FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-1, -1);
             if (style == 1) {
-                if (tileStyle == Ui.RAISED) tile(v);
+                if (tileStyle == Ui.RAISED || tileStyle == Ui.NEON) Ui.matched(v);
                 else v.setBackground(new Duo(box(0xFF0B151C, 16, 0xFF1C3A4A, 2), box(0xFFEEF5F9, 16, 0xFF9DBCCD, 2), false));
-                v.setPadding(px(7), 0, 0, tileStyle == Ui.RAISED ? px(8) : 0);   // clear of the thickness
-                p.setMargins(0, px(4), px(8), px(4));
+                v.setPadding(px(appsLeft ? 0 : 7), 0, px(appsLeft ? 7 : 0), tileStyle == Ui.RAISED ? px(8) : 0);   // clear of the thickness
+                p.setMargins(px(appsLeft ? 8 : 0), px(4), px(appsLeft ? 0 : 8), px(4));
             }
             both.addView(v, p);
         }
@@ -2145,6 +2239,14 @@ public class MainActivity extends Activity {
     }
 
     private int miniStyle;
+
+    /** Player on the right: its cover at the end of the bar, where its colour starts; the buttons keep their order. */
+    private static void coverLast(LinearLayout l) {
+        View cover = l.getChildAt(0), text = l.getChildAt(1);
+        l.removeViewAt(0);
+        l.addView(cover);
+        text.setPadding(text.getPaddingRight(), 0, text.getPaddingLeft(), 0);
+    }
 
     /** The name goes below the logo as soon as the title is a real one; until then the title already says « CarPlay ». */
     private void phoneLogo(ImageView v) {
@@ -2169,9 +2271,12 @@ public class MainActivity extends Activity {
     private View miniTag() {
         LinearLayout pill = row(this);
         pill.setPadding(px(14), 0, px(16), 0);
+        pill.setBackground(box(ACCENT, 14, 0, 0));
         miniIcon = icon(this, R.drawable.ms_music_note_f, WHITE, 30);
+        live(miniIcon, o -> ((ImageView) o).setColorFilter(blend(0xFF04222B, WHITE)));
         pill.addView(miniIcon);
         miniSrc = text(this, "", 21, WHITE, true);
+        live(miniSrc, o -> ((TextView) o).setTextColor(blend(0xFF04222B, WHITE)));
         miniSrc.setTypeface(montserrat(800));
         miniSrc.setPadding(px(6), 0, 0, 0);
         pill.addView(miniSrc, new LinearLayout.LayoutParams(-2, -2));
@@ -2193,7 +2298,7 @@ public class MainActivity extends Activity {
             LinearLayout pill = (LinearLayout) miniTag();   // always the radio: written once
             miniIcon.setImageResource(R.drawable.ms_radio_f);
             miniSrc.setText("Radio");
-            pill.setBackground(box(0xFFFF6A00, 14, 0, 0));
+            pill.setBackground(box(ACCENT, 14, 0, 0));
             r.addView(pill, lp(150, 60));
             miniIcon = tagIcon; miniSrc = tagText;
         } else r.addView(miniLogo, lp(70, 70));
@@ -2211,7 +2316,6 @@ public class MainActivity extends Activity {
         r.addView(miniRound(R.drawable.ms_skip_previous_f, KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Station précédente"));
         r.addView(miniRound(R.drawable.ms_skip_next_f, KeyEvent.KEYCODE_MEDIA_NEXT, "Station suivante"));
         r.setOnClickListener(v -> { if (!open(playingApp())) chooseFor("media"); });
-        miniTint = 0;
         return r;
     }
 
@@ -2231,11 +2335,7 @@ public class MainActivity extends Activity {
         boolean on = radio();
         miniPlain.setVisibility(on ? View.GONE : View.VISIBLE);
         miniRadio.setVisibility(on ? View.VISIBLE : View.GONE);
-        if (miniGlow != null) miniGlow.setVisibility(miniStyle == 0 ? View.VISIBLE : View.GONE);
-        if (!on) {
-            if (miniStyle == 0) paintMini(musicColor());
-            return;
-        }
+        if (!on) return;
         Bitmap logo = trimmed(cur.small);
         int high = px(miniStyle == 1 ? 62 : logo == null || cur.square ? 72 : 80), wide = miniStyle == 2 ? px(150) : logo == null ? high : Math.max(px(72), Math.min(px(150), high * logo.getWidth() / logo.getHeight()));
         if (miniStyle != 2) {   // the banner has no logo
@@ -2246,45 +2346,16 @@ public class MainActivity extends Activity {
         miniName.setText(cur.title == null ? "RADIO" : cur.title);
         String freq = cur.artist == null ? "" : cur.artist;
         miniFreq.setText(cur.show == null ? freq : freq.isEmpty() ? cur.show : freq + " - " + cur.show);
-        if (miniStyle == 0) paintMini(stationColor(cur.art));
     }
 
-    /** Colour of the cover or of the station behind the player of the top bar. */
-    private void paintMini(int color) {
-        if (color == miniTint || miniGlow == null) return;
-        miniTint = color;
-        int soft = 0xFF000000 | mix(color >> 16) << 16 | mix(color >> 8) << 8 | mix(color);
+    /** The player of the top bar takes the light of the bar itself: always the colour chosen. That of the source stays on the tile and on the volume. */
+    private void paintMini() {
+        if (miniStyle != 0) return;
+        int soft = 0xFF000000 | mix(accent >> 16) << 16 | mix(accent >> 8) << 8 | mix(accent);
         live(miniFreq, o -> ((Ui.Ticker) o).setColor(blend(soft, DARK)));
-        if (miniFill != null) {
-            live(miniArtist, o -> ((Ui.Ticker) o).setColor(blend(soft, DARK)));
-            miniFill.setBackground(box(WHITE, deep(color), 2));
-            ((ImageView) miniPlay.getChildAt(0)).setColorFilter(shade(color, .34f));
-        }
-        if (tileStyle == Ui.RAISED) miniGlow.setBackground(new Duo(
-                miniRaised(new int[]{Ui.scale(color, 1.08f), shade(color, .52f), veil(color, 0)}, 0x8C),
-                miniRaised(new int[]{veil(color, 0xA0), veil(color, 0x66), veil(color, 0)}, 0xC0), true));
-        else miniGlow.setBackground(new Duo(miniPaint(new int[]{shade(color, .72f), shade(color, .36f), veil(color, 0)}, veil(color, 0xC0)),
-                miniPaint(new int[]{veil(color, 0x8C), veil(color, 0x59), veil(color, 0)}, veil(color, 0x40)), true));
-        ((ViewGroup) miniGlow).getChildAt(0).setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{color, color, color & 0x00FFFFFF}));
-    }
-
-    /** Relief of the tiles, on the bar: light line at the top. No thickness at the bottom: above the coloured line of the bar, it looked like a black strip. */
-    private static android.graphics.drawable.Drawable miniRaised(int[] run, int shine) {
-        GradientDrawable.Orientation way = GradientDrawable.Orientation.LEFT_RIGHT;
-        android.graphics.drawable.LayerDrawable d = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{new GradientDrawable(way, run),
-                new GradientDrawable(way, new int[]{veil(WHITE, shine), veil(WHITE, shine), veil(WHITE, 0)})});
-        d.setLayerHeight(1, px(3));
-        d.setLayerGravity(1, Gravity.TOP | Gravity.FILL_HORIZONTAL);
-        return d;
-    }
-
-    private static android.graphics.drawable.Drawable miniPaint(int[] run, int halo) {
-        GradientDrawable glow = new GradientDrawable();   // behind the logo
-        glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-        glow.setGradientCenter(.09f, .5f);
-        glow.setGradientRadius(px(190));
-        glow.setColors(new int[]{halo, veil(halo, 0)});
-        return new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, run), glow});
+        live(miniArtist, o -> ((Ui.Ticker) o).setColor(blend(soft, DARK)));
+        miniFill.setBackground(box(accent, dayAccent(), 2));
+        ((ImageView) miniPlay.getChildAt(0)).setColorFilter(0xFF04141B);
     }
 
     /** Colour of the cover, else of the source; a black and white cover gives a blue rather than a grey. */
@@ -2327,7 +2398,6 @@ public class MainActivity extends Activity {
         String title = cur == null ? null : cur.title, artist = cur == null ? null : cur.artist;
         boolean playing = cur != null && cur.playing;
         Object[] src = source(cur == null ? mediaPackage() : cur.pkg);
-        int color = (Integer) src[1];
         boolean phone = cur != null && isPhone(cur.pkg);
         boolean noArtist = title == null || artist == null || artist.isEmpty();
         miniTitle.setText(title == null ? "Aucune lecture" : title);
@@ -2337,7 +2407,6 @@ public class MainActivity extends Activity {
         if (miniIcon != null) {
             miniIcon.setImageResource(phone ? R.drawable.carplay : (Integer) src[2]);
             miniSrc.setText((String) src[0]);
-            ((View) miniIcon.getParent()).setBackground(box(color, 14, 0, 0));
         }
         if (miniArt != null) {
             Bitmap art = cur == null ? null : cur.art;
@@ -2346,7 +2415,7 @@ public class MainActivity extends Activity {
                 miniArt.setPadding(0, 0, 0, 0);
                 if (art != null) { bare(miniArt); miniArt.setImageBitmap(art); } else phoneLogo(miniArt);
             }
-            else { bare(miniArt); miniArt.setImageResource((Integer) src[2]); miniArt.setColorFilter(color); miniArt.setPadding(px(12), px(12), px(12), px(12)); }
+            else { bare(miniArt); miniArt.setImageResource((Integer) src[2]); tint(miniArt, ACCENT); miniArt.setPadding(px(12), px(12), px(12), px(12)); }
         }
         ((ImageView) miniPlay.getChildAt(0)).setImageResource(playing ? R.drawable.ms_pause_f : R.drawable.ms_play_arrow_f);
         updateMiniProgress();
@@ -2368,9 +2437,8 @@ public class MainActivity extends Activity {
         if (volumeOpen && p > 0) freeStill();   // both pages move under it; in its own window, the car page slides over it
         topInfo.setAlpha(Math.max(0, 1 - 2 * p));
         topInfo.setVisibility(p < 0.5f ? View.VISIBLE : View.INVISIBLE);
-        mini.setAlpha(Math.max(0, 2 * p - 1));
-        miniGlow.setAlpha(mini.getAlpha());
-        mini.setVisibility(p > 0.5f ? View.VISIBLE : View.INVISIBLE);
+        mini.setAlpha(miniOn ? Math.max(0, 2 * p - 1) : 0);
+        mini.setVisibility(miniOn && p > 0.5f ? View.VISIBLE : View.INVISIBLE);
     }
 
     private void topFollowsPages() { topAt(1 - homePages[1].getTranslationX() / Math.max(1, homePager.getWidth())); }
@@ -2448,13 +2516,13 @@ public class MainActivity extends Activity {
         stillSheet = new Sheet(this, still, !Settings.canDrawOverlays(this));
         android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
         stillSheet.place(new android.graphics.Rect(0, px(88), dm.widthPixels, dm.heightPixels - px(88)));
-        stillSheet.cover(tw.reversing);
+        stillSheet.cover(camera);
         if (!paused) { stillSheet.standBy(); shootSoon(1200); }
         v.setAlpha(0);   // waits unseen: a window moved in place first shows what it had
         // Not in a PullBar: a quick slide back and forth drifts down a little, was taken for that gesture and uncovered the unit's panel.
         volumeSheet = new Sheet(this, v, true);
         volumeSheet.place(new android.graphics.Rect(0, 0, dm.widthPixels, px(88)));
-        volumeSheet.cover(tw.reversing);
+        volumeSheet.cover(camera);
         if (!paused) volumeSheet.standBy();
     }
 
@@ -2526,6 +2594,7 @@ public class MainActivity extends Activity {
         if (stillSheet == null || on && (carSheet == null || passing == null && (homePage != 0 || perfUp() || paused) || passing == null && !topResumed && SystemClock.elapsedRealtime() - resumedAt > 3000 || tw.reversing)) return false;
         if (!on && still.veil == null) return false;
         still.veil = on ? c -> drawTiles(c, homePages[0]) : null;
+        if (!on) still.pinned = false;
         still.invalidate();
         if (!on) { hold(volumeFrozen); return false; }
         ui.postDelayed(() -> { if (stillSheet != null && !paused) hold(volumeFrozen); }, 32);   // painted first: a window moved at once still shows what it had
@@ -2827,7 +2896,7 @@ public class MainActivity extends Activity {
                 .card(R.drawable.ms_skip_previous_f, "Mettre en premier", null, () -> { apps.add(0, apps.remove(i)); save(apps); })
                 .card(R.drawable.ms_skip_next_f, "Mettre à la fin", null, () -> { apps.add(apps.remove(i)); save(apps); })
                 .card(R.drawable.ms_edit_f, "Renommer", null, () -> rename(a))
-                .card(R.drawable.ms_visibility_off_f, "Masquer du menu", null, () -> { Apps.setHidden(this, a.key(), true); fillDrawer(); toast(this, "Visible à nouveau via Launcher → Applis"); })
+                .card(R.drawable.ms_visibility_off_f, "Masquer du menu", null, () -> { Apps.setHidden(this, a.key(), true); fillDrawer(); toast(this, "À retrouver dans Launcher → Applis → Masquées"); })
                 .card(R.drawable.ms_info_f, "Infos de l'appli", null, () -> safeStart(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + a.cn.getPackageName()))))
                 .card(R.drawable.ms_delete_f, "Désinstaller", null, () -> safeStart(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + a.cn.getPackageName()))))
                 .show();
@@ -3252,7 +3321,7 @@ public class MainActivity extends Activity {
         } else {   // no cover (radio, some Bluetooth phones): the source's own glyph and colour
             bare(mediaArt);
             mediaArt.setImageResource((Integer) look[2]);
-            mediaArt.setColorFilter((Integer) look[1]);
+            if (mediaOwn) mediaArt.setColorFilter((Integer) look[1]); else tint(mediaArt, ACCENT);
             mediaArt.setPadding(px(30), px(30), px(30), px(30));
         }
         boolean playing = cur != null && cur.playing;
@@ -3704,7 +3773,7 @@ public class MainActivity extends Activity {
     private long startAt;
     private String passing;        // that app, while it is behind our windows
     private String appBefore;
-    private int startTries;
+    private int startTries, startWaits;
     private boolean opening;       // it is being opened: not a choice of the driver
     private View foot;             // bottom bar
     private Sheet footSheet;       // the same, above that app
@@ -3726,12 +3795,26 @@ public class MainActivity extends Activity {
             ui.removeCallbacks(this);
             if (!startDue || paused || home != MainActivity.this || isDestroyed()) return;
             if (tw.reversing || touching || volumeOpen || pulling || menuOpen() || Ui.dialogOpen()) { ui.postDelayed(this, 2000); return; }
-            startDue = false;
             Apps.AppInfo a = Apps.slot(MainActivity.this, "start");
-            if (a == null || a.cn.getPackageName().equals(navPackage())) return;   // the map is opened anyway
+            if (a == null || a.cn.getPackageName().equals(navPackage())) { startDue = false; return; }   // the map is opened anyway
+            if (++startWaits < 12 && !mapPictured()) { ui.postDelayed(this, 700); return; }
+            startWaits = 0;
+            startDue = false;
             pass(a);
         }
     };
+
+    /**
+     * That app covers the map for 3 s: its last picture stands there instead of an empty tile. It has to be a fresh one, of the map back in its place
+     * (after CarPlay the last one is as old as the drive). Nothing to wait for on the other pages.
+     */
+    private boolean mapPictured() {
+        if (stillSheet == null || carSheet == null || homePage != 0 || perfUp() || !navWindowOn() || Apps.slot(this, "nav") == null) return true;
+        if (!nav.shown || SystemClock.elapsedRealtime() - navLaunchAt < 2500) return false;   // still on its way
+        if (still.ready() && still.age() < 1500) return true;
+        shootSoon(0);
+        return false;
+    }
 
     /** A copy of the bottom bar over whatever lies on the real one. */
     private void coverFoot() {
@@ -3746,7 +3829,7 @@ public class MainActivity extends Activity {
         footSheet = new Sheet(this, copy, !Settings.canDrawOverlays(this));
         footSheet.place(new android.graphics.Rect(p[0], p[1], p[0] + bar.getWidth(), p[1] + bar.getHeight()));
         footSheet.show(true);
-        footSheet.cover(tw.reversing);
+        footSheet.cover(camera);
     }
 
     private boolean away;          // our windows were taken off for another app
@@ -3785,6 +3868,7 @@ public class MainActivity extends Activity {
         startTries = 0;
         if (carSheet != null) coverFoot();
         passing = a.cn.getPackageName();
+        if (still != null) still.pinned = still.ready() && still.age() < 3000;
         veil(true);   // tiles page, even behind another one: the driver may go back to it meanwhile
         ui.postDelayed(() -> {   // our windows are drawn first
             if (passing == null) return;
@@ -3822,7 +3906,7 @@ public class MainActivity extends Activity {
         if (passing == null) return;
         passing = null;
         ui.removeCallbacks(unveil);
-        ui.postDelayed(unveil, 100);
+        ui.postDelayed(unveil, still != null && still.pinned ? 700 : 100);   // the picture may wait for the real map to come to rest (filmed: still sliding at 0.1 s)
         bareFoot();
         if (paused) { monitor.run(false); perf.run(false); }
         // something else is in front (settings, a call…): our windows leave it. Not when only the map paused us.

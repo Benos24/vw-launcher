@@ -15,8 +15,17 @@ final class Sheet {
     private final WindowManager wm;
     private final View view;
     private final WindowManager.LayoutParams lp;
-    private boolean added, parked, on, covered;
+    private boolean added, parked, covered;
     private final Rect at = new Rect();
+    private final boolean named;   // Android gives the service the name of the windows of the service only
+    private int asked;
+    private static final java.util.ArrayList<Sheet> UNNAMED = new java.util.ArrayList<>();
+
+    /** Is it one of our own pages that is there? Without a name, the service sees it as a window of the unit. */
+    static boolean mine(Rect r) {
+        for (Sheet s : UNNAMED) if (s.at.equals(r) && !s.parked && !s.covered && s.view.isShown()) return true;
+        return false;
+    }
 
     /**
      * overBar: above the unit's own status bar too. Android 13 forces that bar on as long as a free window (the map) is visible,
@@ -24,6 +33,7 @@ final class Sheet {
      */
     Sheet(MainActivity a, View view, boolean overBar) {
         this.view = view;
+        named = overBar;
         wm = overBar ? HomeService.windows() : a.getSystemService(WindowManager.class);
         view.setVisibility(View.GONE);
         if (view instanceof android.view.ViewGroup) ((android.view.ViewGroup) view).setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);   // fingers only: after a key, the first button stayed lit
@@ -46,11 +56,11 @@ final class Sheet {
     }
 
     private void apply() {
-        lp.x = parked ? at.right + at.width() : at.left;
+        lp.x = parked || covered ? at.right + at.width() : at.left;
         lp.y = at.top;
         lp.width = at.width();
         lp.height = at.height();
-        try { if (added) wm.updateViewLayout(view, lp); else { wm.addView(view, lp); added = true; } }
+        try { if (added) wm.updateViewLayout(view, lp); else { wm.addView(view, lp); added = true; if (!named) UNNAMED.add(this); } }
         catch (Exception ignored) { }   // "over other apps" taken back meanwhile: the next rebuild uses the plain pages
     }
 
@@ -62,19 +72,37 @@ final class Sheet {
         if (!on) view.postDelayed(view::invalidate, 40);   // Android lights the shadows from where the window was: drawn once more in its place, else they stay beside the covers
     }
 
-    private void visible(boolean on) { this.on = on; view.setVisibility(on && !covered ? View.VISIBLE : View.GONE); }
+    private void visible(boolean on) { view.setVisibility(on ? View.VISIBLE : View.GONE); }
 
-    /** The reversing camera is on screen: no window of ours over it, whatever is asked meanwhile. */
-    void cover(boolean c) { covered = c; visible(on); }
+    /** The reversing camera is on screen: no window of ours over it, whatever is asked meanwhile. Put beside the screen, still drawn: it is back at once. */
+    void cover(boolean c) {
+        if (covered == c) return;
+        covered = c;
+        if (!added) return;
+        apply();
+        if (!c) view.postDelayed(view::invalidate, 40);
+    }
 
-    void show(boolean on) { park(false); visible(on); }
+    void show(boolean on) { asked++; park(false); visible(on); }
+
+    /** From beside the screen, once what it now has to say is drawn: moved at once, it showed for one picture what it said last time. */
+    void showDrawn() {
+        int n = ++asked;
+        if (!parked || !added || android.os.Build.VERSION.SDK_INT < 29 || !view.isAttachedToWindow()) { show(true); return; }
+        Runnable here = () -> { if (n == asked) show(true); };
+        view.getViewTreeObserver().registerFrameCommitCallback(() -> Ui.UI.post(here));
+        view.invalidate();
+        view.postDelayed(here, 60);   // whatever happens
+    }
 
     /** Drawn and ready, but beside the screen: showing it later only moves a window, instead of creating and drawing one in mid-swipe. */
-    void standBy() { park(true); visible(true); }
+    void standBy() { asked++; park(true); visible(true); }
 
     void remove() {
         if (!added) return;
         added = false;
+        asked++;
+        UNNAMED.remove(this);
         try { wm.removeViewImmediate(view); } catch (Exception ignored) { }
     }
 }

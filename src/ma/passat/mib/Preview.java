@@ -11,16 +11,18 @@ import android.view.View;
 
 /** Small drawing of the home screen for the settings, with the driver's own apps. Positions are those of the real screen, 1280x720. */
 final class Preview extends View {
-    static final int HOME = 0, CAR = 1, MAP = 2, PLAYER = 3, PAIR = 4;   // PAIR: the weather and compass tiles alone
+    static final int HOME = 0, CAR = 1, MAP = 2, CAR_BARS = 3, DRIVING = 4, GAUGES = 5;   // CAR_BARS: bars of the car page, nothing between; the last two are drawn by their own views over it
 
     /** Places of the bar icons (centre) and of the tiles (left, top, right, bottom), also used by the zones to touch. */
-    static final Object[][] BAR = {{"top0", 728, 44}, {"top1", 804, 44}, {"top2", 880, 44}, {"top3", 956, 44}, {"top4", 1032, 44},
-            {"bot0", 62, 676}, {"bot1", 154, 676}, {"bot2", 246, 676}, {"bot3", 338, 676}};
+    static Object[][] bar(boolean left) {
+        int x = left ? 341 : 711;
+        return new Object[][]{{"top0", x, 44}, {"top1", x + 76, 44}, {"top2", x + 152, 44}, {"top3", x + 228, 44}, {"bot0", 62, 676}, {"bot1", 154, 676}, {"bot2", 246, 676}, {"bot3", 338, 676}};
+    }
     static final Object[][] TILES = {{"nav", 28, 96, 788, 624}, {"weather", 804, 96, 1023, 320}, {"speed", 1037, 96, 1256, 320}, {"media", 804, 334, 1256, 624}};
 
     private final int what;
-    boolean day, h24 = true, vw = true;
-    int accent, ground, player, tiles;   // accent: already in the shade of the mode
+    boolean day, h24 = true, vw = true, left, bare, black, own;   // left: the buttons of the top bar on the left; bare: no player; black: plain night background
+    int accent, player, tiles;   // accent: already in the shade of the mode
     String title = "";
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
     private Canvas c;
@@ -31,41 +33,33 @@ final class Preview extends View {
     /** Without a given height: the shape of the screen. */
     @Override protected void onMeasure(int w, int h) {
         int wide = MeasureSpec.getSize(w);
-        setMeasuredDimension(wide, MeasureSpec.getMode(h) == MeasureSpec.EXACTLY ? MeasureSpec.getSize(h) : Math.round(what == PAIR ? wide * 270f / 620 : wide * 720f / 1280));
+        setMeasuredDimension(wide, MeasureSpec.getMode(h) == MeasureSpec.EXACTLY ? MeasureSpec.getSize(h) : Math.round(wide * 720f / 1280));
     }
 
     @Override protected void onDraw(Canvas canvas) {
         c = canvas;
-        float k = getWidth() / (what == PLAYER ? 740f : what == PAIR ? 620f : 1280f);
+        float k = getWidth() / 1280f;
         c.scale(k, k);
-        if (what == PLAYER) {
-            paper(740, 120);
-            c.translate(14, (getHeight() / k - 88) / 2);
-            player();
-            return;
-        }
-        if (what == PAIR) {
-            paper(620, 270);
-            c.translate(-720, -73);
-            pair(day ? Ui.DARK : Ui.WHITE);
-            return;
-        }
         paper(1280, 720);
         if (what == MAP) { map(0, 0, 1280, 720, 0); return; }
         int ink = day ? Ui.DARK : Ui.WHITE;
-        if (what == CAR) car(ink); else tiles(ink);
-        for (Object[] b : BAR) slot((String) b[0], (int) b[1], (int) b[2]);
-        for (int i = 0; i < 8; i++) box(1188 + i % 4 * 14.6f, 31 + i / 4 * 14, 12, 12, 1.5f, accent);
+        if (what == CAR) car(ink); else if (what == HOME) tiles(ink);
+        if (what != HOME && !bare) player();
+        for (Object[] b : bar(left)) slot((String) b[0], (int) b[1], (int) b[2]);
+        for (int i = 0; i < 8; i++) box((left ? 36 : 1188) + i % 4 * 14.6f, 31 + i / 4 * 14, 12, 12, 1.5f, accent);
     }
 
     private void paper(float w, float h) {
-        if (day) shade(0, 0, w, h, 0xFFB9CDDA, 0xFFD0DCE3, 0xFFBCCDD8); else box(0, 0, w, h, 0, ground);
-        if (what == PLAYER || what == MAP || what == PAIR) return;
+        Drawable under = day ? new Ui.Sky(w, h, 0, accent) : black ? new android.graphics.drawable.ColorDrawable(0xFF000000) : new Ui.Ground(w, h, 0, accent);
+        under.setBounds(0, 0, (int) w, (int) h);
+        under.draw(c);
+        if (what == MAP) return;
         for (int y = 0; y <= 632; y += 632)
-            if (day) box(0, y, w, 88, 0, 0xFFC3D4DF); else shade(0, y, 0, 88, y == 0 ? 0xFF000000 : 0xFF071C24, 0xFF000000, y == 0 ? 0xFF071C24 : 0xFF000000);
-        box(0, 86, w, 2, 0, day ? 0xFF8FA9B8 : 0xFF0F3547);
-        box(0, 632, w, 2, 0, day ? 0xFF8FA9B8 : 0xFF0F3547);
-        glyph(R.drawable.ms_view_carousel_f, 1123, 44, 56, accent);
+        { Drawable d = Ui.bar(accent, y > 0, day); d.setBounds(0, y, (int) w, y + 88); d.draw(c); }
+        if (day) { box(0, 86, w, 2, 0, 0xFF8FA9B8); box(0, 632, w, 2, 0, 0xFF8FA9B8); }
+        glyph(R.drawable.ms_view_carousel_f, left ? 157 : 1123, 44, 56, accent);
+        glyph(R.drawable.mib_car, left ? 248 : 1032, 44, 44, day ? Ui.DARK : Ui.WHITE);
+        for (int x : new int[]{112, 203, 294, 613}) box(left ? x - 1 : 1280 - x - 1, 31, 2.5f, 26, 0, day ? 0xFF1F3542 : 0xFFAEB6BC);
         glyph(R.drawable.mo_perf, 899, 676, 54, accent);
         glyph(R.drawable.ms_volume_up_f, 991, 676, 58, accent);
         glyph(day ? R.drawable.ms_dark_mode_f : R.drawable.ms_sunny_f, 1083, 676, 52, accent);
@@ -80,22 +74,24 @@ final class Preview extends View {
     }
 
     private void tiles(int ink) {
-        text(h24 ? "13:50" : "1:50 PM", h24 ? 80 : 104, 56, 36, 800, ink);
-        text("14°C", 260, 54, 26, 700, ink);
-        text("Mardi 22 Décembre", 495, 54, 26, 700, ink);
+        text(h24 ? "13:50" : "1:50 PM", left ? h24 ? 1200 : 1176 : h24 ? 80 : 104, 56, 36, 800, ink);
+        text("14°C", left ? 1020 : 260, 54, 26, 700, ink);
+        text("Mardi 22 Décembre", left ? 794 : 486, 54, 26, 700, ink);
         map(28, 96, 760, 528, 14);
         pair(ink);
-        if (tiles == Ui.RAISED) { Drawable d = Ui.raised(0xFFA8202F, day); d.setBounds(804, 334, 1256, 624); d.draw(c); }
+        int lit = own ? 0xFFFF3048 : accent;   // own: the player has the colour of its source, here the music
+        if (!own || tiles == Ui.RAISED || tiles == Ui.NEON) { Drawable d = own ? Ui.raised(0xFFA8202F, day) : Ui.playerLook(tiles, day, accent); d.setBounds(804, 334, 1256, 624); d.draw(c); }
         else if (day) shade(804, 334, 452, 290, 0xFFD39AA5, 0xFFD9A9B2, 0xFFDFB9C1); else shade(804, 334, 452, 290, 0xFF8D1828, 0xFF55101B, 0xFF22060B);
         box(824, 352, 136, 136, 18, day ? 0xFFEAF1F5 : 0xFF1A1C20);
-        glyph(R.drawable.ms_music_note_f, 892, 420, 80, 0xFFFF3048);
+        glyph(R.drawable.ms_music_note_f, 892, 420, 80, lit);
         text("Titre", 1106, 416, 34, 800, ink);
         text("Artiste", 1106, 450, 24, 600, ink);
         text("1:05", 853, 522, 21, 700, ink);
         text("3:05", 1214, 522, 21, 700, ink);
         box(894, 510, 282, 8, 4, day ? 0x400C1A23 : 0x38FFFFFF);
-        box(894, 510, 100, 8, 4, day ? 0xFF6B1420 : Ui.WHITE);
+        box(894, 510, 100, 8, 4, own ? day ? 0xFF6B1420 : Ui.WHITE : accent);
         keys(1034, 572, 72, 102, ink);
+        if (day && !own) { disc(1034, 572, 36, accent); glyph(R.drawable.ms_play_arrow_f, 1034, 572, 47, Ui.WHITE); }
     }
 
     /** Weather and compass, in the look chosen for the tiles. */
@@ -131,51 +127,51 @@ final class Preview extends View {
     }
 
     private void car(int ink) {
+        if (!day && !black) {   // glow behind the car
+            p.setShader(new android.graphics.RadialGradient(922, 460, 790, new int[]{Ui.glow(accent, .16f), Ui.glow(accent, .07f), accent & 0xFFFFFF}, null, Shader.TileMode.CLAMP));
+            c.drawRect(0, 88, 1280, 632, p);
+            p.setShader(null);
+        }
         Drawable d = getContext().getDrawable(R.drawable.cc_car);
         int w = 700, h = w * d.getIntrinsicHeight() / Math.max(1, d.getIntrinsicWidth());
-        d.setBounds(525, 600 - h, 525 + w, 600);
+        d.setBounds(516, 585 - h, 516 + w, 585);
         d.draw(c);
-        if (!title.isEmpty()) text(title, 875, 180, 40, 500, ink);
+        if (!title.isEmpty()) text(title, 886, 178, 40, 500, ink);
         text(h24 ? "13:50" : "1:50", 236, 330, 130, 700, ink);
         text("Mardi 22 décembre", 236, 396, 32, 700, ink);
         box(48, 412, 380, 3, 0, accent);
         glyph(R.drawable.ms_partly_cloudy_day_f, 82, 466, 60, 0xFFFFB52E);
         text("14°", 160, 484, 50, 800, ink);
-        player();
     }
 
-    /** The three styles of the player of the car page, 700x88 from the corner. */
+    /** The three styles of the player of the car page, in the light of the bar. */
     private void player() {
-        int ink = day ? Ui.DARK : Ui.WHITE, red = 0xFFFF3048;
-        if (player == 1) { box(8, 4, 684, 80, 16, day ? 0xFF9DBCCD : 0xFF1C3A4A); box(10, 6, 680, 76, 14, day ? 0xFFEEF5F9 : 0xFF0B151C); }
-        else if (player == 0) {
-            boolean up = tiles == Ui.RAISED;
-            int a = day ? up ? 0xFFC98B95 : 0xFFD39AA5 : up ? 0xFFB52333 : 0xFF8D1828;
-            p.setShader(new LinearGradient(0, 0, 700, 0, a, a & 0xFFFFFF, Shader.TileMode.CLAMP));
-            c.drawRect(0, 0, 700, 88, p);
-            p.setShader(null);
-        }
+        int ink = day ? Ui.DARK : Ui.WHITE, on = day ? Ui.WHITE : 0xFF04222B;
+        float mid = left ? 783 : 257, play = left ? 1077 : 540;
+        if (player == 1) { float x = left ? 621 : 10; box(x, 4, 649, 80, 16, day ? 0xFF9DBCCD : 0xFF1C3A4A); box(x + 2, 6, 645, 76, 14, day ? 0xFFEEF5F9 : 0xFF0B151C); }
         if (player == 2) {
-            box(16, 14, 146, 60, 14, red);
-            glyph(R.drawable.ms_music_note_f, 38, 44, 30, Ui.WHITE);
-            text("Musique", 104, 51, 21, 800, Ui.WHITE);
+            float x = left ? 1124 : 10;
+            box(x, 14, 146, 60, 14, accent);
+            glyph(R.drawable.ms_music_note_f, x + 24, 44, 30, on);
+            text("Musique", x + 90, 51, 21, 800, on);
         } else {
-            box(16, 8, 72, 72, 13, day ? 0xFFEAF1F5 : 0xFF1A1C20);
-            glyph(R.drawable.ms_music_note_f, 52, 44, 50, red);
+            float side = player == 1 ? 62 : 72, x = left ? 1270 - side - (player == 1 ? 7 : 0) : player == 1 ? 17 : 10;
+            box(x, 44 - side / 2, side, side, 13, day ? 0xFFEAF1F5 : 0xFF1A1C20);
+            glyph(R.drawable.ms_music_note_f, x + side / 2, 44, 50, accent);
         }
-        text("Titre du morceau", 320, 38, 30, 800, ink);
-        text("Artiste", 320, 62, 20, 600, ink);
+        text("Titre du morceau", mid, 38, 30, 800, ink);
+        text("Artiste", mid, 62, 20, 600, ink);
         if (player == 0) {
-            box(140, 72, 360, 4, 2, day ? 0x400C1A23 : 0x38FFFFFF);
-            box(140, 72, 150, 4, 2, Ui.WHITE);
+            box(mid - 160, 72, 320, 4, 2, day ? 0x400C1A23 : 0x38FFFFFF);
+            box(mid - 160, 72, 130, 4, 2, accent);
         }
-        keys(600, 44, 64, 70, ink);
-        if (player == 1) { disc(600, 44, 32, accent); glyph(R.drawable.ms_play_arrow_f, 600, 44, 42, day ? Ui.WHITE : 0xFF04222B); }
+        keys(play, 44, 64, 80, ink);
+        if (player == 1) { disc(play, 44, 32, accent); glyph(R.drawable.ms_play_arrow_f, play, 44, 42, on); }
     }
 
     private void keys(float x, float y, float size, float apart, int ink) {
         for (int s = -1; s < 2; s += 2) {
-            disc(x + s * apart, y, size * .4f, day ? 0x8CFFFFFF : 0x33FFFFFF);
+            disc(x + s * apart, y, size * .4f, day ? tiles == Ui.NEON ? 0x1F0C1A23 : 0x8CFFFFFF : 0x33FFFFFF);
             glyph(s < 0 ? R.drawable.ms_skip_previous_f : R.drawable.ms_skip_next_f, x + s * apart, y, size * .5f, ink);
         }
         disc(x, y, size / 2, Ui.WHITE);

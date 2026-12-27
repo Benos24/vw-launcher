@@ -24,7 +24,7 @@ import java.util.Map;
  */
 abstract class Board extends View {
     static final int PLAIN = 0, COLOURS = 1;                 // preference mon_style
-    static final int GLASS = 0, RELIEF = 1, BEVEL = 2;       // preference mon_tile
+    static final int GLASS = 0, RELIEF = 1, BEVEL = 2, NEON = 3;       // preference mon_tile
     static final int[] FLOORS = {R.drawable.mo_floor_d, R.drawable.mo_floor_e, R.drawable.mo_floor_p};
 
     final Drive drive;
@@ -68,7 +68,31 @@ abstract class Board extends View {
     void dye(int col) { p.setColor(veil >= 1 ? col : col & 0xFFFFFF | Math.round((col >>> 24) * veil) << 24); }
 
     static int mix(int[] c) { return Ui.blend(c[0], c[1]); }
-    int[] colour(int[] own) { return style == COLOURS ? own : BLUE; }
+    int[] colour(int[] own) { return style == COLOURS ? own : blue; }
+
+    // the blues above in the colour chosen, worked out again when it changes
+    private static int tonedFor;
+    static int[] blue = BLUE, pip = PIP;
+    private static int[][] tinted;
+    private static final int[][][] FACES = new int[3][][];
+    private static android.graphics.ColorFilter floorTint;
+
+    private static void tones() {
+        int a = Ui.chosen();
+        if (a == tonedFor) return;
+        tonedFor = a;
+        blue = toned(BLUE, a);
+        pip = toned(PIP, a);
+        tinted = new int[TINTED.length][];
+        for (int i = 0; i < tinted.length; i++) tinted[i] = toned(TINTED[i], a);
+        for (int t = 0; t < 3; t++) {
+            FACES[t] = new int[TILES[t][0].length][];
+            for (int i = 0; i < FACES[t].length; i++) FACES[t][i] = toned(TILES[t][0][i], a);
+        }
+        floorTint = new android.graphics.PorterDuffColorFilter(Ui.tone(0xFF103548, a), android.graphics.PorterDuff.Mode.SRC_IN);
+    }
+
+    private static int[] toned(int[] c, int a) { return new int[]{Ui.tone(c[0], a), Ui.tone(c[1], a)}; }
 
     @Override protected void onDraw(Canvas canvas) {
         if (drive == null) Ui.inMode(byDay, accent, () -> begin(canvas)); else begin(canvas);   // the settings may have changed the mode, not yet the home screen
@@ -78,6 +102,7 @@ abstract class Board extends View {
         c = canvas;
         float k = scale();
         if (k <= 0) return;
+        tones();
         c.save();
         c.scale(k, k);
         c.translate(left(), top());
@@ -88,7 +113,11 @@ abstract class Board extends View {
     abstract void paint(float k);
 
     void floor(int i, float k, float alpha) {
-        if (Ui.light < 1 && alpha > 0) picture(FLOORS[i], near ? 0 : -left(), near ? 85 : -top(), near ? 1280 : getWidth() / k, near ? 551 : getHeight() / k, (1 - Ui.light) * alpha);
+        if (Ui.light >= 1 || alpha <= 0) return;
+        tones();
+        p.setColorFilter(floorTint);
+        picture(FLOORS[i], near ? 0 : -left(), near ? 85 : -top(), near ? 1280 : getWidth() / k, near ? 551 : getHeight() / k, (1 - Ui.light) * alpha);
+        p.setColorFilter(null);
     }
 
     static int mixed(int a, int b, float q) {
@@ -176,7 +205,18 @@ abstract class Board extends View {
     /** A tile (or a dial, when round) in the chosen look. Yellow when there is something to see to. */
     void raised(float x, float y, float w, float h, float radius, float deep, boolean bad, int[] own) {
         boolean col = style == COLOURS && !bad, round = radius > 20;
-        int[][] t = TILES[tile][bad ? 1 : 0], face = col && tile == GLASS ? TINTED : t;
+        if (tile == NEON) {
+            int line = bad ? mix(YELLOW) : col && own != null ? mix(own) : Ui.col(Ui.ACCENT);
+            r.set(x, y, x + w, y + h);
+            dye(Ui.WHITE);
+            p.setShader(new LinearGradient(x, y, x + w * .25f, y + h, Ui.blend(Ui.neonFace(line, false, false), Ui.neonFace(line, true, false)),
+                    Ui.blend(Ui.neonFace(line, false, true), Ui.neonFace(line, true, true)), Shader.TileMode.CLAMP));
+            c.drawRoundRect(r, radius, radius, p);
+            p.setShader(null);
+            Ui.glowing(c, p, r, radius, line, veil, 1);
+            return;
+        }
+        int[][] t = bad ? TILES[tile][1] : FACES[tile], face = col && tile == GLASS ? tinted : t;
         if (tile != BEVEL) box(x, y + deep, w, h, radius, mix(face[2]));
         double a = Math.toRadians(tile == GLASS ? 180 : tile == RELIEF ? 150 : 165);   // the way the light falls, as in the mockups
         float sin = (float) Math.sin(a), cos = (float) Math.cos(a), half = (Math.abs(w * sin) + Math.abs(h * cos)) / 2, cx = x + w / 2, cy = y + h / 2;
