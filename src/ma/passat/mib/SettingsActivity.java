@@ -295,7 +295,7 @@ public class SettingsActivity extends Activity {
         p.h24 = yes("h24", true);
         p.info = num("top_info", 0) & 3;
         p.mediaTop = yes("media_top", false);
-        p.vw = yes("vw_icons", true);
+        p.metal = yes("foot_metal", true);
         p.left = yes("apps_left", false);
         p.bare = !yes("mini_on", true);
         p.player = Math.min(2, num("mini_style", 0));
@@ -353,7 +353,7 @@ public class SettingsActivity extends Activity {
     private void flip(String key) { set(prefs.edit().putBoolean(key, !prefs.getBoolean(key, true))); }
 
     private View app(Apps.AppInfo a, float size) {
-        if (a != null) return appIcon(this, a, size, prefs.getBoolean("vw_icons", true));
+        if (a != null) return appIcon(this, a, size);
         FrameLayout f = new FrameLayout(this);
         f.addView(icon(this, R.drawable.ms_add, soft, size * .6f), new FrameLayout.LayoutParams(px(size * .6f), px(size * .6f), Gravity.CENTER));
         return f;
@@ -477,14 +477,14 @@ public class SettingsActivity extends Activity {
     }
 
     /** The look the launcher was designed with. The day / night choice and the windows are left as they are. */
-    private static final Object[][] ORIGINAL = {{"accent", CYAN}, {"bg_black", false}, {"mini_style", 0}, {"mini_on", true}, {"apps_left", false}, {"top_info", 0}, {"tile_look", Ui.NEON}, {"media_own", false}, {"media_top", false}, {"bye", Goodbye.TILES}, {"vw_icons", true},
+    private static final Object[][] ORIGINAL = {{"accent", CYAN}, {"bg_black", false}, {"mini_style", 0}, {"mini_on", true}, {"apps_left", false}, {"foot_metal", true}, {"top_info", 0}, {"tile_look", Ui.NEON}, {"media_own", false}, {"media_top", false}, {"bye", Goodbye.TILES},
             {"mon_style", Monitor.PLAIN}, {"mon_tile", Monitor.NEON}, {"mon_dial", Dials.METAL}};
 
     private static final String[] VIEWS = {"Tuiles", "Voiture", "Conduite", "Performance"}, WINDOWS = {"Climatisation", "Radar", "Portes", "Volume"};
     private static final int[] SHOWN = {Preview.HOME, Preview.CAR, Preview.DRIVING, Preview.GAUGES}, WHAT = {Popup.CLIMATE, Popup.SENSORS, Popup.DOORS, Popup.VOLUME};
 
     private void display() {
-        head(PAGES[0], tabs(look, i -> { look = i; shown = new int[]{Preview.HOME, Preview.CAR, Preview.HOME, Preview.DRIVING, shown}[i]; }, "Couleur", "Barre du haut", "Tuiles", "Moniteur", "Fenêtres"));
+        head(PAGES[0], tabs(look, i -> { look = i; shown = new int[]{Preview.HOME, Preview.CAR, Preview.HOME, Preview.DRIVING, shown}[i]; }, "Couleur", "Barres", "Tuiles", "Moniteur", "Fenêtres"));
         LinearLayout top = row(this);
         FrameLayout screen = new FrameLayout(this);
         screen.setBackground(frame(false));
@@ -529,14 +529,18 @@ public class SettingsActivity extends Activity {
                 final int n = i;
                 add(l, looks[i], i == 3 ? !on : on && style == i, () -> { put("mini_on", n < 3, true); if (n < 3) put("mini_style", n, 0); shown = Preview.CAR; refresh(); });
             }
-            choice(o, "Applis", "apps_left", false, new Object[]{false, true}, "À droite", "À gauche");
+            l = option(o, "Applis du haut");   // two choices on one line: the page must fit the screen
+            fill(l, "apps_left", false, new Object[]{false, true}, "À droite", "À gauche");
+            LinearLayout.LayoutParams gap = lp(158, -2);
+            gap.leftMargin = px(28);
+            l.addView(say("Applis du bas", 20, 700, ink), gap);
+            fill(l, "foot_metal", true, new Object[]{true, false}, "En gris", "En couleur");
             choice(o, "Heure", "h24", true, new Object[]{true, false}, "24 heures", "12 heures");
             choice(o, "Infos en haut", "top_info", 0, new Object[]{0, 1, 2, 3}, "Rien", "Date", "Température", "Les deux");
         } else if (look == 2) {
             choice(o, "Style", "tile_look", Ui.NEON, new Object[]{Ui.NEON, Ui.RAISED, LIKE_BAR, TWO_LINES, OUTLINE, BEVEL}, "Néon", "Relief", "Barres", "Deux lignes", "Contour fin", "Biseau");
             choice(o, "Lecteur", "media_own", false, new Object[]{false, true}, "Couleur choisie", "Selon la source");
             choice(o, "Tuile audio", "media_top", false, new Object[]{false, true}, "En bas", "En haut");
-            choice(o, "Icônes", "vw_icons", true, new Object[]{true, false}, "Style VW", "D'origine");
         } else if (look == 3) {
             choice(o, "Tuiles", "mon_tile", Monitor.NEON, new Object[]{Monitor.NEON, Monitor.GLASS, Monitor.RELIEF, Monitor.BEVEL}, "Néon", "Verre", "Relief", "Biseau");
             choice(o, "Couleurs", "mon_style", Monitor.PLAIN, new Object[]{Monitor.PLAIN, Monitor.COLOURS}, "Assorties", "Variées");
@@ -570,9 +574,10 @@ public class SettingsActivity extends Activity {
 
     private void add(LinearLayout l, String name, boolean on, Runnable r) { l.addView(chip(name, 19, on, r), share(54, l.getChildCount() == 1 ? 0 : 10)); }
 
-    private void choice(LinearLayout to, String label, String key, Object def, Object[] values, String... names) {
+    private void choice(LinearLayout to, String label, String key, Object def, Object[] values, String... names) { fill(option(to, label), key, def, values, names); }
+
+    private void fill(LinearLayout l, String key, Object def, Object[] values, String... names) {
         Object now = def instanceof Boolean ? (Object) yes(key, (Boolean) def) : (Object) num(key, (Integer) def);
-        LinearLayout l = option(to, label);
         for (int i = 0; i < values.length; i++) {
             final Object v = values[i];
             add(l, names[i], v.equals(now), () -> { put(key, v, def); lookAt(key); refresh(); });
@@ -1078,13 +1083,13 @@ public class SettingsActivity extends Activity {
         page.addView(line(R.drawable.ms_car_gear_f, "Fenêtres d'origine du TS10", unitAdvice(), more(), this::unitCar), at(-1, 100, 0, 16));
         two(line(R.drawable.ms_speed_f, "Infos voiture", "Page d'essai, en direct", more(), () -> { carPage = true; refresh(); arrive(); }),
                 line(R.drawable.ms_car_repair_f, "Diagnostic", "À prendre en photo", more(), this::report));
-        two(line(R.drawable.ms_power_settings_new, "Logo et animation", "Au démarrage du TS10, provisoire", more(), () -> { bootPage = true; refresh(); arrive(); }),   // BootFiles
+        two(line(R.drawable.ms_power_settings_new, "Logo et animation", "Au démarrage du TS10", more(), () -> { bootPage = true; refresh(); arrive(); }),   // BootFiles
                 line(R.drawable.ms_restart_alt, "Tout remettre à zéro", "Efface tous vos choix", more(), () -> new Dlg(this, "Tout remettre à zéro ?")
                 .message("Raccourcis, applis choisies, adresses, couleurs et noms seront effacés.")
                 .key("Annuler", null).redKey("Remettre à zéro", this::reset).show()));
     }
 
-    /** BootFiles, provisional: the start-up logo and animation, laid where the unit's own apps take them. */
+    /** BootFiles: the start-up logo and animation, laid where the unit's own apps take them. */
     private void bootFiles() {
         View out = button(R.drawable.ms_arrow_back, "Système", false);
         out.setOnClickListener(v -> { bootPage = false; refresh(); });
@@ -1105,8 +1110,8 @@ public class SettingsActivity extends Activity {
 
     private void animation() {
         if (!BootFiles.allowed()) { open(BootFiles.allow(this)); return; }
-        new Dlg(this, "Installer l'animation").message("1. Baissez le volet du haut, touchez « Menu », puis OK.\n2. Mot de passe : Topway (T majuscule), puis OK.\n3. Touchez « vw-cercle », puis OK.\n4. Attendez 2 minutes, puis redémarrez.\n« Android », dans la même liste, remet celle d'origine.")
-                .key("Annuler", null).mainKey("Ouvrir", () -> lay(BootFiles.ANIMATION, BootFiles.ANIMATION_APP, "Volet du haut, Menu, OK, mot de passe : Topway")).show();
+        new Dlg(this, "Installer l'animation").message("1. Glissez le doigt du haut de l'écran vers le bas, touchez « Menu », puis OK.\n2. Mot de passe : Topway (T majuscule), puis OK.\n3. Touchez « vw-cercle », puis OK.\n4. Attendez 2 minutes, puis redémarrez.\n« Android », dans la même liste, remet celle d'origine.")
+                .key("Annuler", null).mainKey("Ouvrir", () -> lay(BootFiles.ANIMATION, BootFiles.ANIMATION_APP, "Glissez du haut vers le bas, Menu, OK, mot de passe : Topway")).show();
     }
 
     private boolean laying;

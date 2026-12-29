@@ -12,6 +12,8 @@ import java.util.Locale;
  * No Android in this class: checked by DriveCheck in tools/StyleCheck.java. Times in ms, any clock that never goes back.
  */
 final class Drive {
+    private static final int RESERVE = 8;             // litres, out of 70
+    private static final long SAME_TRIP = 7_200_000;  // the car's own computer: stopped for less than 2 hours, the trip goes on
     static final float MAX_HP = 140, MAX_NM = 320, MAX_RPM = 5000;
     private static final long SILENT = 5000;          // nothing for that long: the figures are not shown any more
     private static final float G = 9.81f, MASS = 1650, DRAG = .5f * .64f, ROLL = .011f;   // 1550 kg empty, driver and some fuel; frontal area x drag
@@ -29,6 +31,25 @@ final class Drive {
     private boolean beltOff, washerEmpty, brakeOff, fuelLow, batteryLow;
     private final int[] heard = new int[4];           // frames of each kind, for the diagnostic
     private final ArrayDeque<Integer> gaps = new ArrayDeque<>();   // ms between two engine frames
+
+    // The unit only tells that the key is off once its screen is dark: the engine tells it before.
+    private boolean ran;                              // the engine has turned since the last stop
+    private long stillAt;                             // first frame of an engine that does not turn any more, 0 = it turns
+    private static final int TURNS = 400, MUTE = 3000, MUTE_STILL = 1800;   // rpm; silence of the box in ms (1.7 s at most was seen while driving)
+
+    boolean ran() { return ran; }
+
+    /**
+     * The driver has just stopped the engine to leave; said once. Two ways, as nothing tells what this box does then: it goes on with an engine at 0, or it goes quiet, standing.
+     * This car has no Start-Stop (said by the owner): at 0 for a moment is enough.
+     */
+    boolean stopped(long now) {
+        if (!ran || speed >= 1) return false;
+        boolean quiet = now - engineAt > (rpm < TURNS ? MUTE_STILL : MUTE);
+        if (!quiet && (stillAt == 0 || now - stillAt < 900)) return false;
+        ran = false;
+        return true;
+    }
 
     /** Goes up with every engine frame: the screen knows there is something new. */
     int news;
@@ -79,8 +100,8 @@ final class Drive {
     int brake(long now) { return said(now, brakeOff); }
     private int said(long now, boolean fine) { return stateAt < 0 || !live(now) && now - stateAt > SILENT ? -1 : fine ? 1 : 0; }
 
-    /** Things to look at, on the driver's terms: less than 10 litres, a weak battery, the belt only while driving. */
-    boolean fuelAlert(long now) { return litres(now) >= 0 && litres < 10 || alertAt >= 0 && live(now) && fuelLow; }
+    /** Things to look at, on the driver's terms: the reserve as in the owner's manual (8 litres), a weak battery, the belt only while driving. */
+    boolean fuelAlert(long now) { return litres(now) >= 0 && litres <= RESERVE || alertAt >= 0 && live(now) && fuelLow; }
     boolean batteryAlert(long now) { float v = volts(now); return v < 11.8f || alertAt >= 0 && live(now) && batteryLow; }
     boolean beltAlert(long now) { return belt(now) == 0 && speed(now) > 5; }
 
@@ -105,6 +126,7 @@ final class Drive {
         float dt = live(now) ? (now - engineAt) / 1000f : 0;
         if (dt == 0 && now - engineAt > SILENT) { speeds.clear(); accel = 0; shownFlow = 0; }
         if (speeds.isEmpty()) base = now;
+        if (r >= 500) { ran = true; stillAt = 0; } else if (r < TURNS && stillAt == 0) stillAt = now;
         rpm = r; volts = bat; km = dist; service.odometer(dist);
         if (r > maxRpm) maxRpm = r;
         for (int x = Math.round(v * 100); x != 0; ) { int rest = grain % x; grain = x; x = rest; }
@@ -414,14 +436,25 @@ final class Drive {
 
     // ---------------------------------------------------------------- key, memory, diagnostic
 
-    /** Key turned: a new trip. What the car said before the unit slept may have changed since: to be asked again. */
-    void start() { stateAt = alertAt = -SILENT - 1; score = 100; maxHp = maxNm = maxRpm = 0; tripMetres = tripTime = 0; up = down = 0; calm = from = highest = Float.NaN; }
+    private long tripAt;            // time of day of the last thing known of this trip, 0 = none
 
-    void stop() { engineAt = stateAt = alertAt = -SILENT - 1; gear = 0; heights.clear(); slope = 0; shownSlope = Float.NaN; heightAt = 0; next = -1; }
+    private boolean same(long clock, long then) { return then != 0 && Math.abs(clock - then) < SAME_TRIP; }
+
+    /** Key turned; clock: the time of day in ms. What the car said before the unit slept may have changed since: to be asked again. */
+    void start(long clock) {
+        stateAt = alertAt = -SILENT - 1;
+        calm = from = Float.NaN;    // the GPS finds its height again: what it wanders meanwhile is not climbed
+        if (!same(clock, tripAt)) fresh();
+    }
+
+    private void fresh() { score = 100; maxHp = maxNm = maxRpm = 0; tripMetres = tripTime = 0; up = down = 0; highest = Float.NaN; }
+
+    void stop() { ran = false; engineAt = stateAt = alertAt = -SILENT - 1; gear = 0; heights.clear(); slope = 0; shownSlope = Float.NaN; heightAt = 0; next = -1; }
 
     /** clock: the time of day in ms, to know how old this trip is when it is read again. */
     String save(long clock) {
         changed = false;
+        tripAt = clock;
         StringBuilder s = new StringBuilder("3;").append(hundred.last).append(';').append(low).append(';').append(refilled ? 1 : 0).append(';').append(burnt).append(';').append(used).append(';');
         for (int i = 0; i < 6; i++) s.append(i == 0 ? "" : ",").append(learnt[i]);
         s.append(';');
@@ -430,7 +463,7 @@ final class Drive {
         return s.toString();
     }
 
-    /** The trip goes on when the launcher has only been restarted; after ten minutes it is another one. */
+    /** The trip goes on after a stop of less than two hours; later it is another one. */
     void load(String s, long clock) {
         if (s == null || !s.startsWith("2;") && !s.startsWith("3;")) return;
         try {
@@ -447,9 +480,10 @@ final class Drive {
             System.arraycopy(l, 0, learnt, 0, 6);
             edges.clear();
             edges.addAll(read);
-            if (p.length < 15 || Math.abs(clock - Long.parseLong(p[8])) > 600_000) return;
+            if (p.length < 15 || !same(clock, Long.parseLong(p[8]))) return;
             double m = Double.parseDouble(p[9]), sec = Double.parseDouble(p[10]);
             float n = Float.parseFloat(p[11]), w = Float.parseFloat(p[12]), c = Float.parseFloat(p[13]), e = Float.parseFloat(p[14]);
+            tripAt = Long.parseLong(p[8]);
             tripMetres = m; tripTime = sec; score = n; maxHp = w; maxNm = c; maxRpm = e;
             if (p.length < 18) return;
             double climbed = Double.parseDouble(p[15]), gone = Double.parseDouble(p[16]);

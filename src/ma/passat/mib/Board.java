@@ -135,6 +135,8 @@ abstract class Board extends View {
     void tabs(String[] names, int[] icons, float[] sizes, float at) {
         int still = Ui.blend(0xFFDCEBF5, Ui.DARK), lit = Ui.col(Ui.ACCENT);
         at = Math.max(0, Math.min(1, at));
+        c.save();
+        c.scale(.88f, .88f, 640, 46);   // half way between the top bar and the gauge in the middle
         box(394, 145.5f, 492, 4, 0, Ui.blend(0xFF3A4A55, 0xFF8FA9B8));
         box(394 + 246 * at, 145.5f, 246, 4, 0, lit);
         for (int i = 0; i < 2; i++) {
@@ -146,6 +148,7 @@ abstract class Board extends View {
             pen(23, on > .5f ? 700 : 600);
             write(names[i], x + g + 13, 129, mix(INK));
         }
+        c.restore();
     }
 
     /** Which title is under the finger, -1 = none. */

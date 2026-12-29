@@ -4,7 +4,7 @@ import android.content.*;
 import android.os.*;
 
 /**
- * For the diagnostic: how long the unit goes on after the key, the last three times. It only listens.
+ * For the diagnostic: how long the unit goes on after the engine and the key, the last three times. It only listens.
  * Written as it goes, since the unit may stop the app without a word. Kept in a file of its own: it is written twice a second.
  * It is what Android knows: the light of the panel may be cut earlier by the unit itself.
  */
@@ -18,7 +18,8 @@ final class KeyOff {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private boolean on;                     // measuring
     private long at, slept;                 // uptime at the key, and time spent asleep before it: uptime does not move during the sleep
-    private long dark, sleep;               // 0 = not seen
+    private long dark, sleep, key, bye;     // 0 = not seen
+    private String engine;                  // how its end was known, null = it was not
     private String clock, before;
 
     /** One for the whole app: Android sometimes makes two copies of the home screen, each would write its own. */
@@ -46,12 +47,29 @@ final class KeyOff {
     private long since() { return Math.max(1, SystemClock.uptimeMillis() - at); }
     private static long asleep() { return SystemClock.elapsedRealtime() - SystemClock.uptimeMillis(); }
 
-    void off() {
+    /** The engine has stopped. rpm: what the car goes on saying, NaN = it went quiet. */
+    void engine(float rpm) {
         if (on) return;
+        begin();
+        engine = Float.isNaN(rpm) || rpm >= 400 ? "voiture muette" : "0 tr/min";
+        beat.run();
+    }
+
+    /** Our goodbye is on the screen. */
+    void shown() { if (on && bye == 0) { bye = since(); write(since(), ""); } }
+
+    /** The unit says that the key is off. */
+    void off() {
+        if (!on) { begin(); key = 1; beat.run(); }
+        else if (key == 0) { key = since(); write(since(), ""); }
+    }
+
+    private void begin() {
         on = true;
         at = SystemClock.uptimeMillis();
         slept = asleep();
-        dark = sleep = 0;
+        dark = sleep = key = bye = 0;
+        engine = null;
         clock = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.FRANCE).format(new java.util.Date());
         String[] old = store.getString("log", "").split("\n");
         StringBuilder b = new StringBuilder();
@@ -60,7 +78,6 @@ final class KeyOff {
         IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         f.addAction(SLEEP);
         if (Build.VERSION.SDK_INT >= 33) c.registerReceiver(signs, f, Context.RECEIVER_EXPORTED); else c.registerReceiver(signs, f);
-        beat.run();
     }
 
     /** The key is back. */
@@ -81,7 +98,7 @@ final class KeyOff {
     }
 
     private void write(long ms, String end) {
-        store.edit().putString("log", clock + " : écran " + (dark == 0 ? "allumé" : "éteint à " + s(dark)) + (sleep == 0 ? "" : ", veille à " + s(sleep))
+        store.edit().putString("log", clock + " : " + (engine == null ? "" : "moteur arrêté (" + engine + "), contact " + (key == 0 ? "pas coupé" : "coupé à " + s(key)) + ", ") + "au revoir " + (bye == 0 ? "non" : "à " + s(bye)) + ", écran " + (dark == 0 ? "allumé" : "éteint à " + s(dark)) + (sleep == 0 ? "" : ", veille à " + s(sleep))
                 + ", actif " + (ms >= MOST ? "plus de " : "") + s(ms) + end + before).apply();
     }
 

@@ -28,7 +28,7 @@ import java.util.concurrent.Executors;
  *    asked for current values (code, 255), and once told to give the sound back to the radio (keepPlaying).
  */
 final class Tw implements ServiceConnection {
-    interface Listener { void onCar(); void onMedia(); void onReverse(boolean on); void onIgnition(boolean on); void onVolume(int level, boolean muted, int max); void onCabin(int about); }
+    interface Listener { void onCar(); void onMedia(); void onReverse(boolean on); void onIgnition(boolean on); void onEngine(boolean on); void onVolume(int level, boolean muted, int max); void onCabin(int about); }
 
     /** What is playing, whatever the source. */
     static final class Now {
@@ -448,9 +448,10 @@ final class Tw implements ServiceConnection {
                 off = true;   // the temperature stays until the key is back: it is on the screen that says goodbye
                 drive.stop(); keepDrive(); l.onCar(); l.onIgnition(false); break;
             case ACC_ON:   // the unit closes apps while it sleeps: ask everything again
-                drive.start();
+                drive.start(System.currentTimeMillis());
                 cabin.forget();
                 brakeWas = -1;
+                stopped = false;
                 if (off) outside = Float.NaN;
                 off = false;
                 tries = 0;
@@ -617,6 +618,7 @@ final class Tw implements ServiceConnection {
         else if (what == U_BOX && a1 == BOX_CAR && o instanceof byte[]) {   // several times a second
             long now = SystemClock.elapsedRealtime();
             drive.frame((byte[]) o, Math.min(now, sentAt));   // the time it came, not the time the screen was free to read it: the timers and the acceleration depend on it
+            engine(Math.min(now, sentAt));
             if (test != null && ((byte[]) o).length > 12 && ((byte[]) o)[0] == 2) test.frame((((byte[]) o)[1] & 255) << 8 | ((byte[]) o)[2] & 255, Math.min(now, sentAt));
             if (((byte[]) o).length > 1 && ((byte[]) o)[0] == 1) { tries = 0; if (stateSaid == 0) stateSaid = now; }
             else if (drive.on(now) && drive.brake(now) < 0 && tries < 25 && now - stateAsked > (tries < 5 ? 3000 : 30_000)) { tries++; askState(); }   // the box starts slowly, and only says it by itself on a change, minutes later
@@ -629,6 +631,32 @@ final class Tw implements ServiceConnection {
             outsideAt = SystemClock.elapsedRealtime();
             if (changed) l.onCar();
         }
+    }
+
+    private boolean stopped;     // engine stopped by the driver, key perhaps still there
+
+    /** Looked at again and again as long as the engine turns: a silence sends no message. */
+    private final Runnable watch = this::watch;
+    private long watchAt;
+
+    /** Late: the screen was busy, and what the car said meanwhile is still waiting to be read. That is no silence. */
+    private void watch() {
+        long now = SystemClock.elapsedRealtime();
+        if (now - watchAt > 400) again(); else engine(now);
+    }
+
+    private void again() { watchAt = SystemClock.elapsedRealtime() + 300; ui.postDelayed(watch, 300); }
+
+    private void engine(long now) {
+        ui.removeCallbacks(watch);
+        if (closed) return;
+        if (stopped && drive.ran()) { stopped = false; l.onEngine(true); }
+        int b = drive.brake(now);
+        if (drive.stopped(now)) {
+            if (b >= 0) brakeWas = b;   // the car may not say it any more
+            stopped = true;
+            l.onEngine(false);
+        } else if (drive.ran()) again();
     }
 
     /** Temperature outside in °C, NaN when the car has said nothing for 10 minutes. */

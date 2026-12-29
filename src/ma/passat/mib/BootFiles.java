@@ -11,7 +11,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 
 /**
- * PROVISIONAL, to be removed once the start-up logo and animation are on the unit: this class, assets/boot_* (flat: aapt2 on Windows spoils sub-folders), MANAGE_EXTERNAL_STORAGE and what is marked « BootFiles » in SettingsActivity.
+ * Start-up logo and animation of the unit, seen right in the car on 27 December 2026 and kept to lay them again without an update. Files: assets/boot_* (flat: aapt2 on Windows spoils sub-folders); right: MANAGE_EXTERNAL_STORAGE.
  * It lays the files where the unit's own two apps look for them (no USB key needed); those apps install them. The way of the TS10S manual, chapter 16, for the animation: its app open, « Menu » in the panel pulled from the top, OK, password « Topway », the file, OK.
  * The animation is an MP4 made like the unit's own (/system_tw/media/boot.mp4). The 5.4.1 to 5.4.3 sent the copy orders of that app themselves: nothing changed in the car. No order leaves from here any more.
  */

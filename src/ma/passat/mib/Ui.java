@@ -222,30 +222,32 @@ final class Ui {
     private static final java.util.Map<String, android.graphics.Bitmap> METAL = new java.util.HashMap<>();
 
     /** Sign in raised metal, the same whatever the colour chosen. size: of the sign, in real pixels; the picture is 1.4 times as wide, for the edge and the shadow. */
-    static android.graphics.Bitmap metal(Context x, int res, int size, boolean day) {
-        String key = res + "/" + size + "/" + day;
+    static android.graphics.Bitmap metal(Context x, int res, int size, boolean day) { return metal(x, res, null, size, day); }
+
+    /** app: its own picture instead of a sign of ours. */
+    private static android.graphics.Bitmap metal(Context x, int res, Apps.AppInfo app, int size, boolean day) {
+        String key = (app == null ? "" + res : app.key() + "@" + System.identityHashCode(app.icon)) + "/" + size + "/" + day;
         android.graphics.Bitmap out = METAL.get(key);
         if (out != null) return out;
-        int d = Math.round(size * .2f), all = size + 2 * d;
+        // four times too large, then halved twice: each edge is averaged ONCE. Laid at its real size, the copies below add up their soft edges into steps
+        int whole = size + 2 * Math.round(size * .2f), d = 4 * Math.round(size * .2f), all = 4 * whole;
+        size *= 4;
+        if (res == R.drawable.mo_colours) res = R.drawable.mo_colours_m;   // in one colour the gaps have to show
         float k = size / 52f, w = 2.4f * k;
         android.graphics.Paint q = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.FILTER_BITMAP_FLAG);
         android.graphics.Bitmap sign = android.graphics.Bitmap.createBitmap(all, all, android.graphics.Bitmap.Config.ARGB_8888);
-        Drawable g = tinted(x, res, WHITE);
-        g.setBounds(d, d, d + size, d + size);
-        g.draw(new android.graphics.Canvas(sign));
+        if (app == null) {
+            Drawable g = tinted(x, res, WHITE);
+            g.setBounds(d, d, d + size, d + size);
+            g.draw(new android.graphics.Canvas(sign));
+        } else AppShape.draw(app.fresh(), new android.graphics.Canvas(sign), d + size * .06f, size * .88f);
         android.graphics.Bitmap flat = sign.extractAlpha(), wide = android.graphics.Bitmap.createBitmap(all, all, android.graphics.Bitmap.Config.ARGB_8888);
         android.graphics.Canvas c = new android.graphics.Canvas(wide);
         q.setColor(0xFF1D2328);
         c.drawBitmap(flat, 0, 0, q);
-        if (!day) for (int i = 0; i < 16; i++) c.drawBitmap(flat, (float) Math.cos(i * Math.PI / 8) * w, (float) Math.sin(i * Math.PI / 8) * w, q);
+        if (!day) for (int i = 0; i < 8; i++) c.drawBitmap(flat, (float) Math.cos(i * Math.PI / 4) * w, (float) Math.sin(i * Math.PI / 4) * w, q);
         out = android.graphics.Bitmap.createBitmap(all, all, android.graphics.Bitmap.Config.ARGB_8888);
         c = new android.graphics.Canvas(out);
-        q.setMaskFilter(new android.graphics.BlurMaskFilter((day ? 2f : 3.5f) * k, android.graphics.BlurMaskFilter.Blur.NORMAL));
-        int[] off = new int[2];
-        android.graphics.Bitmap soft = wide.extractAlpha(q, off);
-        q.setMaskFilter(null);
-        q.setColor(day ? 0x30001428 : 0xD0000000);
-        c.drawBitmap(soft, off[0], off[1] + (day ? 1.5f : 2.5f) * k, q);
         if (!day) {   // by day, mat graphite: neither edge nor highlight, too showy on a light bar
             q.setColor(0xFF000000);
             c.drawBitmap(wide, 0, 0, q);
@@ -261,13 +263,43 @@ final class Ui {
                 day ? new int[]{0xFF5C6973, 0xFF3C4851} : new int[]{WHITE, 0xFFF1F4F6, 0xFFA4AEB6, 0xFFDFE4E8}, null, android.graphics.Shader.TileMode.CLAMP));
         c.drawRect(0, 0, all, all, q);
         new android.graphics.Canvas(out).drawBitmap(sign, 0, 0, null);
+        android.graphics.Bitmap fine = quarter(out, whole);
+        out = android.graphics.Bitmap.createBitmap(whole, whole, android.graphics.Bitmap.Config.ARGB_8888);
+        c = new android.graphics.Canvas(out);
+        q = new android.graphics.Paint();
+        q.setMaskFilter(new android.graphics.BlurMaskFilter((day ? 2f : 3.5f) * k / 4, android.graphics.BlurMaskFilter.Blur.NORMAL));   // the shadow is soft: its real size will do
+        int[] off = new int[2];
+        android.graphics.Bitmap soft = quarter(wide, whole).extractAlpha(q, off);
+        q.setMaskFilter(null);
+        q.setColor(day ? 0x30001428 : 0xD0000000);
+        c.drawBitmap(soft, off[0], off[1] + (day ? 1.5f : 2.5f) * k / 4, q);
+        c.drawBitmap(fine, 0, 0, null);
+        out.setHasMipMap(true);   // drawn smaller in the preview of the settings
         METAL.put(key, out);
         return out;
     }
 
+    private static android.graphics.Bitmap quarter(android.graphics.Bitmap b, int side) { return android.graphics.Bitmap.createScaledBitmap(android.graphics.Bitmap.createScaledBitmap(b, 2 * side, 2 * side, true), side, side, true); }
+
     /** The same for a button: passes from one mode to the other with the rest. */
     static Drawable metal(Context x, int res, float size) {
         return new Duo(new android.graphics.drawable.BitmapDrawable(x.getResources(), metal(x, res, px(size), false)), new android.graphics.drawable.BitmapDrawable(x.getResources(), metal(x, res, px(size), true)), true);
+    }
+
+    /** Sign of an app in raised metal, like the launcher's own buttons: our sign if we have one for it, else the shape of its own picture. */
+    static android.graphics.Bitmap metal(Context x, Apps.AppInfo a, int size, boolean day) {
+        Apps.Style s = Apps.styleFor(a.name);
+        return s != null ? metal(x, s.icon, null, size, day) : metal(x, 0, a, size, day);
+    }
+
+    static Drawable metal(Context x, Apps.AppInfo a, float size) {
+        return new Duo(new android.graphics.drawable.BitmapDrawable(x.getResources(), metal(x, a, px(size), false)), new android.graphics.drawable.BitmapDrawable(x.getResources(), metal(x, a, px(size), true)), true);
+    }
+
+    /** The colours a sign brings itself, a little deeper by day. */
+    static android.graphics.ColorFilter own(float day) {
+        int v = Math.round(255 - 45 * day);
+        return new android.graphics.LightingColorFilter(0xFF000000 | v << 16 | v << 8 | v, 0);
     }
 
     /** Two pictures of the same place, one for each mode. seeThrough: the day one is not opaque, so the night one has to leave. */
@@ -835,16 +867,16 @@ final class Ui {
     }
 
     /** VW-style app icon: black rounded square with a coloured glyph, or the app's own icon inside it. */
-    static FrameLayout appIcon(Context c, Apps.AppInfo a, float size, boolean vwStyle) {
+    static FrameLayout appIcon(Context c, Apps.AppInfo a, float size) {
         FrameLayout f = new FrameLayout(c);
         f.setBackground(box(0xFF08090A, size * 0.11f, 0xFF1E2024, 1));
         live(f, o -> ((View) o).setElevation(px(4) * (1 - light)));   // on the pale menu a shadow is cut by the edge of its cell
         ImageView i = new ImageView(c);
-        Apps.Style s = vwStyle ? Apps.styleFor(a.name) : null;
+        Apps.Style s = Apps.styleFor(a.name);
         float inner;
         if (s != null) {
             i.setImageResource(s.icon);
-            i.setColorFilter(s.color);
+            if (s.color != 0) i.setColorFilter(s.color);
             inner = size * 0.52f;
         } else {
             i.setImageDrawable(a.fresh());
@@ -855,16 +887,17 @@ final class Ui {
     }
 
     /** Glyph for a bar slot: VW glyph if the app is known, otherwise its own icon. */
-    static ImageView slotGlyph(Context c, Apps.AppInfo a, float size, boolean vwStyle) {
+    static ImageView slotGlyph(Context c, Apps.AppInfo a, float size) {
         ImageView i = new ImageView(c);
-        Apps.Style s = (a != null && vwStyle) ? Apps.styleFor(a.name) : null;
+        Apps.Style s = a != null ? Apps.styleFor(a.name) : null;
         if (a == null) {
             i.setImageResource(R.drawable.ms_add); // empty slot: "+" so it is not mistaken for the app menu
             tint(i, DIM);
         } else if (s != null) {
             i.setImageResource(s.icon);
             int night = s.color, byDay = onBar(night);
-            live(i, o -> ((ImageView) o).setColorFilter(blend(night, byDay)));
+            if (night == 0) live(i, o -> ((ImageView) o).setColorFilter(own(light)));
+            else live(i, o -> ((ImageView) o).setColorFilter(blend(night, byDay)));
         } else {
             i.setImageDrawable(a.fresh());
         }
@@ -879,7 +912,6 @@ final class Ui {
         Dlg d = new Dlg(c, title);
         LinearLayout g = col(c), r = null;
         List<Apps.AppInfo> all = Apps.choices(c, place);
-        boolean vw = Apps.prefs(c).getBoolean("vw_icons", true);
         for (int i = 0; i < (all.size() + 5) / 6 * 6; i++) {
             if (i % 6 == 0) { g.addView(r = row(c), lp(-1, 160)); r.setGravity(Gravity.TOP); }
             LinearLayout cell = col(c);
@@ -887,7 +919,7 @@ final class Ui {
             r.addView(cell, new LinearLayout.LayoutParams(0, -1, 1));
             if (i >= all.size()) continue;
             Apps.AppInfo a = all.get(i);
-            cell.addView(appIcon(c, a, 92, vw), lp(92, 92));
+            cell.addView(appIcon(c, a, 92), lp(92, 92));
             TextView t = d.say(a.label, 19, 700, d.ink);
             t.setGravity(Gravity.CENTER);
             LinearLayout.LayoutParams tp = lp(-1, -2);

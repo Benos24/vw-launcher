@@ -91,6 +91,9 @@ final class Monitor extends Board {
         if (on) { fresh(); if (slide.still()) open[tab] = 0; postOnAnimation(tick); if (tab == STATE && onState != null) onState.run(); }
     }
 
+    /** About to come down: true figures, nothing drawn yet around them; the rest starts once it is there (run). */
+    void rise() { fresh(); if (slide.still()) open[tab] = 0; }
+
     private void fresh() { readAt = 0; long now = SystemClock.elapsedRealtime(); aim(now); System.arraycopy(aim, 0, at, 0, at.length); read(now); invalidate(); }
 
     private long shownAt, newsAt;

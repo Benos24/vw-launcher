@@ -17,14 +17,14 @@ public class TWUtil {
     private int retard = 40, vol, rouler, litres, etat, rythme = 200;
     private long depart;
     private double km = 142380;
-    /** rouler 1 : 0 a 130, puis freinage, en boucle de 40 s ; 2 : a l arret, coups d accelerateur ; autre valeur : vitesse fixe en km/h. etat : octet de la trame 1 (32 = tout va bien, 192 = ceinture, lave-glace, frein). */
+    /** rouler 1 : 0 a 130, puis freinage, en boucle de 40 s ; 2 : a l arret, coups d accelerateur ; -1 : moteur coupe, le boitier dit 0 tr/min ; autre valeur : vitesse fixe en km/h. etat : octet de la trame 1 (32 = tout va bien, 192 = ceinture, lave-glace, frein). */
     private final Runnable route = new Runnable() { @Override public void run() { dire(); h.postDelayed(this, rythme); } };
     private int reponse = 1; private byte[] dernier;
     private void dire() {
             double s = (android.os.SystemClock.elapsedRealtime() - depart) / 1000. % 40;
-            double v = rouler == 2 ? 0 : rouler > 1 ? rouler : s < 4 ? 0 : s < 20 ? Math.min(130, (s - 4) * 9.4) : s < 30 ? 90 + 40 * Math.exp(20 - s) : Math.max(0, 90 - (s - 30) * 12);
+            double v = rouler == 2 || rouler == -1 ? 0 : rouler > 1 ? rouler : s < 4 ? 0 : s < 20 ? Math.min(130, (s - 4) * 9.4) : s < 30 ? 90 + 40 * Math.exp(20 - s) : Math.max(0, 90 - (s - 30) * 12);
             double[] r = {121.2, 71.7, 45.5, 31.5, 23.6, 19.6};
-            int g = v < 25 ? 0 : v < 45 ? 1 : v < 65 ? 2 : v < 85 ? 3 : v < 105 ? 4 : 5, t = rouler == 2 ? (int) (1200 + 400 * Math.sin(s * 2)) : v < 7 ? 830 : (int) (v * r[g]), x = gros ? (int) Math.round(v) * 100 : (int) (v * 100), b = v < 1 ? 1390 : 1410;
+            int g = v < 25 ? 0 : v < 45 ? 1 : v < 65 ? 2 : v < 85 ? 3 : v < 105 ? 4 : 5, t = rouler == -1 ? 0 : rouler == 2 ? (int) (1200 + 400 * Math.sin(s * 2)) : v < 7 ? 830 : (int) (v * r[g]), x = gros ? (int) Math.round(v) * 100 : (int) (v * 100), b = v < 1 ? 1390 : 1410;
             km += v / 3600 * rythme / 1000;
             int k = (int) km;
             h.obtainMessage(1281, 65, 13, dernier = new byte[]{2, (byte) (t >> 8), (byte) t, (byte) (x >> 8), (byte) x, (byte) (b >> 8), (byte) b, 0, (byte) 170, (byte) (k >> 16), (byte) (k >> 8), (byte) k, (byte) litres}).sendToTarget();

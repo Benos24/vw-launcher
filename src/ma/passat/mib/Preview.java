@@ -24,7 +24,7 @@ final class Preview extends View {
     static int shift(String tile, boolean mediaTop) { return !mediaTop || tile.equals("nav") ? 0 : tile.equals("media") ? -238 : 304; }
 
     private final int what;
-    boolean day, h24 = true, vw = true, left, bare, black, own;   // left: the buttons of the top bar on the left; bare: no player; black: plain night background
+    boolean day, h24 = true, metal = true, left, bare, black, own;   // left: the buttons of the top bar on the left; metal: the apps of the bottom bar like the fixed buttons; bare: no player; black: plain night background
     boolean mediaTop;   // the player above weather and compass
     int info;   // beside the clock: 1 date, 2 temperature, 3 both
     int accent, player, tiles;   // accent: already in the shade of the mode
@@ -239,8 +239,10 @@ final class Preview extends View {
 
     private void slot(String id, float x, float y) {
         Apps.AppInfo a = Apps.slot(getContext(), id);
-        Apps.Style s = a != null && vw ? Apps.styleFor(a.name) : null;
+        Apps.Style s = a != null ? Apps.styleFor(a.name) : null;
         if (a == null) glyph(R.drawable.ms_add, x, y, 40, day ? 0xFF4D6675 : 0xFF5A5D63);
+        else if (metal && id.startsWith("bot")) metal(Ui.metal(getContext(), a, 52, day), x, y);
+        else if (s != null && s.color == 0) { Drawable d = getContext().getDrawable(s.icon).mutate(); d.setColorFilter(Ui.own(day ? 1 : 0)); draw(d, x, y, 48); }
         else if (s != null) glyph(s.icon, x, y, 48, day ? Ui.onBar(s.color) : s.color);
         else draw(a.fresh(), x, y, 48);
     }
@@ -252,7 +254,9 @@ final class Preview extends View {
         d.draw(c);
     }
 
-    private void metal(int res, float x, float y, int size) { android.graphics.Bitmap b = Ui.metal(getContext(), res, size, day); p.setColor(0xFF000000); c.drawBitmap(b, x - b.getWidth() / 2f, y - b.getHeight() / 2f, p); }
+    private void metal(int res, float x, float y, int size) { metal(Ui.metal(getContext(), res, size, day), x, y); }
+
+    private void metal(android.graphics.Bitmap b, float x, float y) { p.setColor(0xFF000000); c.drawBitmap(b, x - b.getWidth() / 2f, y - b.getHeight() / 2f, p); }
 
     private void disc(float x, float y, float r, int colour) { p.setColor(colour); c.drawCircle(x, y, r, p); }
 

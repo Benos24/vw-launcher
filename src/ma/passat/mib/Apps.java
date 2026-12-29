@@ -35,7 +35,7 @@ final class Apps {
     }
 
     static final class Style {
-        final int icon, color;
+        final int icon, color;   // color 0: a sign that brings its own colours
         Style(int i, int c) { icon = i; color = c; }
     }
 
@@ -55,19 +55,28 @@ final class Apps {
             {"video|vid[ée]o|movie|film", R.drawable.ms_movie_f, 0xFF5BC8E8},
             {"offline map", R.drawable.ms_map_f, 0xFF5BC8E8},
             {"maps|waze|navi|gps|igo|sygic", R.drawable.ms_navigation_f, 0xFF5BC8E8},
-            {"zlink|carplay|carlink|tlink|android auto|autolink", R.drawable.ms_devices_f, 0xFF4C8DF6},
+            {"^cp$|hicar|carlife|dlna|mirror|stream media|zlink|carplay|carlink|tlink|android auto|autolink", R.drawable.ms_devices_f, 0xFF4C8DF6},
             {"dsp|equali|[ée]galiseur|\\beq\\b", R.drawable.ms_equalizer, 0xFFFF8A1E},
             {"ambient|ambiance|led", R.drawable.ms_lightbulb_f, 0xFFB07CFF},
-            {"color|couleur", R.drawable.ms_invert_colors_f, 0xFFB07CFF},
+            {"clock|horloge|alarm|r[ée]veil", R.drawable.mo_clock, 0xFFE8E8EA},
+            {"calendar|calendrier|agenda", R.drawable.mo_calendar, 0xFF4C8DF6},
+            {"calculat", R.drawable.mo_calculator, 0xFFFF8A1E},
+            {"mail|outlook", R.drawable.mo_mail, 0xFFFF3048},
+            {"whatsapp|telegram|message|\\bsms\\b|messenger|signal", R.drawable.mo_chat, 0xFF3DDC84},
+            {"\\bdvr\\b|dash ?cam|recorder", R.drawable.mo_camcorder, 0xFF8C96FF},
+            {"^tv$|\\btv\\b|t[ée]l[ée]vision|netflix|iptv", R.drawable.mo_tv, 0xFF5BC8E8},
+            {"\\bdisc\\b|\\bdvd\\b", R.drawable.ms_album_f, 0xFF5BC8E8},
+            {"keyboard|clavier", R.drawable.mo_keyboard, 0xFFB8BBC0},
+            {"color|couleur", R.drawable.mo_colours, 0},
             {"weather|m[ée]t[ée]o", R.drawable.ms_partly_cloudy_day_f, 0xFFFFC23D},
             {"voice|voix|assistant", R.drawable.ms_mic_f, 0xFF2ED0EE},
-            {"steering|volant", R.drawable.ms_steering_wheel_heat, 0xFFE8E8EA},
+            {"steering|volant", R.drawable.mo_steer, 0xFFE8E8EA},
             {"\\bfan\\b|ventil", R.drawable.ms_mode_fan, 0xFF5BC8E8},
             {"file|fichier", R.drawable.ms_folder_f, 0xFFFFC23D},
             {"chrome|browser|navigateur", R.drawable.ms_language, 0xFF4C8DF6},
             {"play store", R.drawable.ms_shop_f, 0xFF3DDC84},
             {"quickpic|gallery|galerie|photo", R.drawable.ms_photo_library_f, 0xFFB07CFF},
-            {"\\baux\\b", R.drawable.ms_cable, 0xFFE8E8EA},
+            {"\\baux\\b|hdmi", R.drawable.ms_cable, 0xFFE8E8EA},
             {"theme|th[èe]me", R.drawable.ms_palette_f, 0xFFFF3048},
             {"boot", R.drawable.ms_power_settings_new, 0xFFB07CFF},
             {"apk", R.drawable.ms_install_desktop_f, 0xFF3DDC84},
@@ -130,10 +139,19 @@ final class Apps {
             ComponentName cn = new ComponentName(r.activityInfo.packageName, r.activityInfo.name);
             if (cn.getPackageName().equals(c.getPackageName())) continue;
             String name = String.valueOf(r.loadLabel(pm));
-            out.add(new AppInfo(p.getString("rename_" + cn.flattenToShortString(), name), name, cn, r.loadIcon(pm)));
+            out.add(new AppInfo(p.getString("rename_" + cn.flattenToShortString(), name), name, cn, sharp(r, pm)));
         }
         cache = out;
         return out;
+    }
+
+    /** The unit says 160 dots per inch: Android would hand out pictures of 48 pixels, blurred once enlarged. */
+    private static Drawable sharp(ResolveInfo r, PackageManager pm) {
+        try {
+            Drawable d = pm.getResourcesForApplication(r.activityInfo.applicationInfo).getDrawableForDensity(r.getIconResource(), 480, null);
+            if (d != null) return d;
+        } catch (Exception | OutOfMemoryError e) { /* the usual one */ }
+        return r.loadIcon(pm);
     }
 
     /** The launcher's own settings, as a shortcut for the places of the two bars. */

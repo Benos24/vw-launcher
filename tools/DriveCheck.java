@@ -28,6 +28,7 @@ class DriveCheck {
         }
     }
     static void fresh() { d = new Drive(); t = 1_000_000; v = 0; km = 142380; tank = 42.5; step = 200; tyre = 1; coarse = false; }
+    static final long NEXT = 9_000_000_000L;   // long after
     static void near(String what, double got, double want, double off) {
         if (!(Math.abs(got - want) <= off)) throw new AssertionError(what + " : " + got + " au lieu de " + want + " +- " + off);
     }
@@ -65,7 +66,7 @@ class DriveCheck {
         go(3, 1, 6, 5);
         near("couple = puissance", d.nm(t), d.hp(t) * 7024 / d.rpm(t), 1); near("g", d.g(t), .102, .004);
         go(4, -1.5, 6, 0); near("pied leve", d.instant(t), 0, .2); near("puissance nulle", d.hp(t), 0, 0);
-        yes("maximum garde", d.maxHp() > 40 && d.maxRpm() > 1500); d.start(); near("maximum remis a zero", d.maxHp() + d.maxRpm(), 0, 0);
+        yes("maximum garde", d.maxHp() > 40 && d.maxRpm() > 1500); d.start(NEXT); near("maximum remis a zero", d.maxHp() + d.maxRpm(), 0, 0);
 
         for (int every : new int[]{50, 100, 200}) {                               // foot down, foot off: the dials have to follow at once
             fresh(); step = every; v = 60; go(4, 0, 4, 5); float calm = d.hp(t);
@@ -92,16 +93,16 @@ class DriveCheck {
         go(1, -3, 2, 0); yes("abandon", !d.hundred.running(t)); near("ancien temps revenu", d.hundred.value(t), kept, 0);
         fresh(); go(60, 0, 0, 0); yes("moyenne avant le depart", Float.isNaN(d.mean(t)));     // 60 s standing do not count, stops on the way do
         v = 60; go(60, 0, 4, 6); near("vitesse moyenne", d.mean(t), 60, 1); v = 0; go(60, 0, 0, 0); near("avec un arret", d.mean(t), 30, 1);
-        yes("silence, moyenne", Float.isNaN(d.mean(t + 6000))); d.start(); yes("nouveau trajet", Float.isNaN(d.mean(t)));
+        yes("silence, moyenne", Float.isNaN(d.mean(t + 6000))); d.start(NEXT); yes("nouveau trajet", Float.isNaN(d.mean(t)));
         String s = null;
         fresh(); step = 500; v = 100; go(1500, 0, 6, 6);                           // 41 km
         yes("trop tot", Float.isNaN(d.average()) && d.range(t) < 0);
         go(5400, 0, 6, 6);
         near("moyenne", d.average(), 6, .35); near("autonomie", d.range(t), d.litres(t) / 6. * 100, 40); near("conso recalee", d.instant(t), 6, .6);
-        s = d.save(0);
+        s = d.save(1000);
         Drive old = d;
-        d = new Drive(); d.load(s, 0); near("moyenne relue", d.average(), old.average(), .05);
-        yes("meme memoire", d.save(0).equals(s));
+        d = new Drive(); d.load(s, 1000); near("moyenne relue", d.average(), old.average(), .05);
+        yes("meme memoire", d.save(1000).equals(s));
         tank = 65.5; go(1800, 0, 6, 6); near("apres le plein", d.average(), 6, .5); go(5400, 0, 6, 6); near("plus loin", d.average(), 6, .35);
         float before = d.average();
         for (int i = 0; i < 40; i++) { double full = tank; tank += i % 2 == 0 ? 2 : -2; go(8, 0, 6, 6); tank = full; }   // bends: the level swings
@@ -112,7 +113,7 @@ class DriveCheck {
         go(12, 1.5, 3, 6); near("depart un peu vif", d.score(t), 92, 6);
         go(3, -7, 3, 0); yes("gros freinage " + d.score(t), d.score(t) < 85 && d.score(t) > 60);
         int low = d.score(t); v = 50; go(120, 0, 4, 6); yes("remonte en deux minutes " + low + " " + d.score(t), d.score(t) > low + (100 - low) / 2 && d.score(t) < 100);
-        d.stop(); yes("contact coupe", Float.isNaN(d.speed(t)) && d.score(t) < 0); d.start();
+        d.stop(); yes("contact coupe", Float.isNaN(d.speed(t)) && d.score(t) < 0); d.start(NEXT);
         yes(d.report(t), d.report(t).contains("Rythme"));
         // like the real car: a frame every 600 ms, speed to the km/h
         fresh(); step = 600; coarse = true; v = 50; go(6, 0, 4, 6);
@@ -157,9 +158,24 @@ class DriveCheck {
         String trip = d.save(1000); Drive again = new Drive(); again.load(trip, 2000); again.frame(frame(1500, 40, 14.1, 142381, 42), t);
         near("montée reprise", again.climbed(t), climbed, .01); near("sommet repris", again.highest(t), d.highest(t), .01);
         again = new Drive(); again.load(trip.substring(0, trip.lastIndexOf(';', trip.lastIndexOf(';', trip.lastIndexOf(';') - 1) - 1)), 2000); yes("ancienne mémoire", Float.isNaN(again.highest(t)));
-        yes("GPS perdu", Float.isNaN(d.slope(t + 11_000))); d.start(); yes("nouveau trajet, montée", Float.isNaN(d.climbed(t)));
+        yes("GPS perdu", Float.isNaN(d.slope(t + 11_000))); d.start(NEXT); yes("nouveau trajet, montée", Float.isNaN(d.climbed(t)));
         near("mer", Drive.sea("$GNGGA,123519,3334.03,N,00735.00,W,1,08,0.9,54.4,M,46.9,M,,*47"), 54.4, .01);
         for (String no : new String[]{null, "", "$GPRMC,1,2", "$GNGGA,1,,,,,0,,,,,,,,*47", "$GNGGA,1,2", "$GNGGA,1,2,N,3,W,1,8,1,x,M,4,M,,"}) yes("pas la mer " + no, Float.isNaN(Drive.sea(no)));
+        // the engine stops: at 0 for a moment, or a box that goes quiet; once, never while driving. No Start-Stop on this car
+        fresh(); step = 600; v = 0; go(3, 0, 0, 1); yes("moteur en marche", d.ran() && !d.stopped(t + 1700));
+        yes("muette", d.stopped(t + 3100) && !d.stopped(t + 3200));
+        go(3, 0, 0, 1); yes("reparti", d.ran()); t += 600; d.frame(frame(0, 0, 12.4, 142381, 42), t); yes("trop tôt", !d.stopped(t + 600));
+        t += 1000; d.frame(frame(0, 0, 12.4, 142381, 42), t); yes("0 tr/min", d.stopped(t) && !d.stopped(t + 5000));
+        go(3, 0, 0, 1); t += 600; d.frame(frame(0, 0, 12.4, 142381, 42), t); t += 600; d.frame(frame(830, 0, 14.1, 142381, 42), t); yes("calé puis relancé", !d.stopped(t + 1000));
+        fresh(); step = 600; v = 50; go(3, 0, 4, 5); yes("muette en roulant", !d.stopped(t + 20_000));
+        fresh(); d.frame(frame(0, 0, 12.4, 142381, 42), t); yes("contact sans démarrer", !d.stopped(t + 20_000));
+        // the trip goes on after a stop of less than two hours, launcher asleep or restarted, as in the car's own computer
+        fresh(); v = 60; go(200, 0, 4, 6); d.altitude(100, t); go(60, 0, 4, 6); float m1 = d.mean(t); String cut = d.save(50_000_000); d.stop();
+        d.start(50_000_000 + 7_100_000); t += 7_100_000; v = 60; go(1, 0, 4, 6); near("arret d'une heure 58, moyenne", d.mean(t), m1, 1);
+        d.save(60_000_000); d.stop(); d.start(60_000_000 + 7_300_000); t += 7_300_000; go(1, 0, 4, 6); yes("arret de deux heures", Float.isNaN(d.mean(t)) && d.score(t) == 100);
+        Drive e = new Drive(); e.load(cut, 50_000_000 + 3_600_000); e.start(50_000_000 + 3_605_000); e.frame(frame(1500, 60, 14.1, 142381, 42), t); near("ecran redemarre, une heure", e.mean(t), m1, 1);
+        e = new Drive(); e.load(cut, 50_000_000 + 7_300_000); e.start(50_000_000 + 7_305_000); e.frame(frame(1500, 60, 14.1, 142381, 42), t); yes("ecran redemarre, deux heures", Float.isNaN(e.mean(t)));
+        for (int l : new int[]{9, 8}) { e = new Drive(); e.frame(frame(830, 0, 14.1, 142381, l), t); yes("reserve " + l, e.fuelAlert(t) == (l == 8)); }
         System.out.println("conduite OK");
     }
 }

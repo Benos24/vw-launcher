@@ -69,7 +69,6 @@ public class MainActivity extends Activity {
     private int accent;           // as chosen; ACCENT is the one that follows the mode
     private Runnable sign;        // sun or moon on the button
     private android.animation.ValueAnimator toDay;
-    private boolean vw;
 
     private TextView clock, date, temp, mediaTime, weatherTemp, weatherDesc, weatherCity, mediaTitle, mediaArtist, mediaEnd;
     private ImageView tempIcon, weatherIcon, mediaArt, playIcon, netIcon;
@@ -153,6 +152,7 @@ public class MainActivity extends Activity {
             @Override public void onMedia() { if (tw.source != pickedSource || tw.phone != pickedPhone || tw.goneAt != pickedGone) refreshController(); showMedia(); }
             @Override public void onReverse(boolean on) { MainActivity.this.onReverse(on); }
             @Override public void onIgnition(boolean on) { MainActivity.this.onIgnition(on); }
+            @Override public void onEngine(boolean on) { MainActivity.this.onEngine(on); }
             @Override public void onVolume(int level, boolean muted, int max) { if (away()) popups.volume(level, muted, max); else MainActivity.this.onVolume(level, muted, max); }
             @Override public void onCabin(int about) { popups.car(about); }
         });
@@ -163,6 +163,10 @@ public class MainActivity extends Activity {
         IntentFilter f = new IntentFilter(Intent.ACTION_TIME_TICK);
         f.addAction(Intent.ACTION_TIME_CHANGED);
         registerReceiver(tick, f);
+        IntentFilter dark = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+        dark.addAction(Intent.ACTION_SCREEN_ON);
+        dark.addAction("com.unisound.intent.action.DO_WAKEUP");
+        if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(asleep, dark, Context.RECEIVER_EXPORTED); else registerReceiver(asleep, dark);
         IntentFilter pf = new IntentFilter(Intent.ACTION_PACKAGE_ADDED);
         pf.addAction(Intent.ACTION_PACKAGE_REMOVED);
         pf.addAction(Intent.ACTION_PACKAGE_CHANGED);
@@ -261,7 +265,7 @@ public class MainActivity extends Activity {
         ui.removeCallbacks(hideSheets);
         if (barSheet != null) barSheet.show(true);
         if (volumeSheet != null) { hold(volumeFrozen); if (volumeOpen) volumeSheet.show(true); shootSoon(1000); }
-        if (carSheet != null && homePage != TILES) { for (int i = 0; i < homePages.length; i++) homePages[i].setTranslationX(pageAt(i, -homePage * homePager.getWidth())); carSheet.show(true); }
+        if (carSheet != null && homePage != TILES) { place(homePage); carSheet.show(true); }
         monitor.run(homePage == MONITOR && !perfUp());
         if (perfOn) { perf.run(true); if (carSheet != null) carSheet.show(true); }
         // Our windows show at once, this screen only 0.45 s later (filmed over CarPlay): what lies on it, bar and tiles, is copied over the app that leaves.
@@ -383,6 +387,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         unregisterReceiver(tick);
+        unregisterReceiver(asleep);
         unregisterReceiver(packages);
         passed();
         goodbyeOver();
@@ -479,7 +484,7 @@ public class MainActivity extends Activity {
 
     private void reserve() {
         if (paused) return;
-        if (carSheet != null && homePage == 0 && !perfUp() && !touching && homePages[1].getTranslationX() >= homePager.getWidth()) carSheet.standBy();
+        if (carSheet != null && homePage == 0 && !covered() && !touching && homePages[1].getTranslationX() >= homePager.getWidth()) carSheet.standBy();
         if (volumeSheet != null && !volumeOpen) volumeSheet.standBy();
     }
     /** Units that pause the home screen as soon as the map is in its tile: no second pause when an app opens. */
@@ -515,7 +520,7 @@ public class MainActivity extends Activity {
     private void onReverse(boolean on) {
         ui.removeCallbacks(cameraSeen);
         if (!on) { if (camera) camera(false); else { hold(volumeFrozen); popups.refresh(); } return; }   // out before the picture: nothing had moved
-        if (!gone() && homePage == 0 && !perfUp() && still != null && still.ready() && still.age() < 4000) hold(true);   // the unit draws its little car over the map half a second before the picture: the last one of the map hides it until then
+        if (!gone() && homePage == 0 && !covered() && still != null && still.ready() && still.age() < 4000) hold(true);   // the unit draws its little car over the map half a second before the picture: the last one of the map hides it until then
         int more = 0;
         try { more = Math.max(0, Math.min(3000, Settings.System.getInt(getContentResolver(), "REVERSE_DELAY", 0))); } catch (Exception ignored) { }   // the unit's own delay
         ui.postDelayed(cameraSeen, SystemClock.elapsedRealtime() - born < 10_000 ? 0 : CAMERA_MS + more);   // just started: it may have been there for long
@@ -546,14 +551,27 @@ public class MainActivity extends Activity {
     private Goodbye bye;
     private boolean gone;                                     // key off
     private KeyOff keyOff;
-    private static final int BYE_MS = 20_000;                 // the unit has gone dark long before, unless it is set to stay on
+    private static final int BYE_MS = 45_000;                 // the unit goes dark before (about 20 s, 3 to 5 once the key is out, by eye): only for those who stay in the car
+    private boolean byeSaid;                                  // goodbye already said for this stop
+
+    /** The screen goes dark or comes back: whatever is left of the goodbye would be the first thing seen at the next start (film of 27 December 2026). */
+    private final BroadcastReceiver asleep = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) { goodbyeOver(); }
+    };
+
+    /** The unit only says that the key is off when its screen is already dark: the goodbye comes with the end of the engine. */
+    private void onEngine(boolean on) {
+        if (on) { byeSaid = false; keyOff.back(); goodbyeOver(); return; }
+        if (gone) return;
+        keyOff.engine(tw.drive.on(SystemClock.elapsedRealtime()) ? tw.drive.rpm(SystemClock.elapsedRealtime()) : Float.NaN);
+        goodbye();
+    }
 
     boolean leaving() { return bye != null; }
 
     private void goodbye() {
-        if (gone) return;   // said twice when the unit goes from standby to sleep
-        gone = true;
-        keyOff.off();
+        if (byeSaid) return;
+        byeSaid = true;
         int look = Goodbye.look(this);
         boolean service = HomeService.running, high = away();
         if (look == Goodbye.OFF || camera || tw.reversing || isDestroyed() || !service && !Settings.canDrawOverlays(this)) return;
@@ -580,6 +598,7 @@ public class MainActivity extends Activity {
         byeSheet.show(true);
         popups.refresh();   // the door one opens to leave says nothing new: no window over it
         ui.postDelayed(goodbyeOver, BYE_MS);
+        keyOff.shown();
     }
 
     private final Runnable goodbyeOver = this::goodbyeOver;
@@ -594,8 +613,13 @@ public class MainActivity extends Activity {
 
     /** Key off: what is not saved is lost, the unit may close every app in its sleep. Key on: the map may be gone, everything is checked. */
     private void onIgnition(boolean on) {
-        if (!on) { savePlace(); goodbye(); saveReport(); return; }
-        gone = false;
+        if (!on) {
+            savePlace();
+            if (!gone) { gone = true; keyOff.off(); goodbye(); }   // said twice when the unit goes from standby to sleep
+            saveReport();
+            return;
+        }
+        gone = byeSaid = false;
         keyOff.back();
         goodbyeOver();
         popups.started();
@@ -668,10 +692,10 @@ public class MainActivity extends Activity {
         if (toDay != null) toDay.cancel();
         toDay = android.animation.ValueAnimator.ofFloat(light, on ? 1 : 0);
         // the map follows by itself about 0.55 s later (filmed in the car, Waze): slide until then, so that everything changes together
-        boolean map = matchNight() && nav.shown && homePage == 0 && !perfUp();
+        boolean map = matchNight() && nav.shown && homePage == 0 && !covered();
         toDay.setDuration(map ? 540 : 200);
         if (map) toDay.setInterpolator(new android.view.animation.AccelerateInterpolator(1.5f));
-        View aside = carSheet != null && homePage == 0 && !perfUp() ? carPager : null;   // ready beside the screen: coloured once, at the end
+        View aside = carSheet != null && homePage == 0 && !covered() ? carPager : null;   // ready beside the screen: coloured once, at the end
         toDay.addUpdateListener(a -> {
             float at = (float) a.getAnimatedValue();
             recolour(at, at == (on ? 1 : 0) ? null : aside);
@@ -742,7 +766,6 @@ public class MainActivity extends Activity {
         appsLeft = prefs.getBoolean("apps_left", false);
         miniOn = prefs.getBoolean("mini_on", true);
         StockRadio.name(this);
-        vw = prefs.getBoolean("vw_icons", true);
         Ui.look(prefs.getInt("tile_look", Ui.NEON));
         mediaOwn = prefs.getBoolean("media_own", false);
         FrameLayout root = new FrameLayout(this);
@@ -787,6 +810,7 @@ public class MainActivity extends Activity {
             FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-1, -1);
             cp.bottomMargin = px(LIP);
             carPager.addView(homePages[CAR], cp);
+            carPager.addView(dim, new FrameLayout.LayoutParams(cp));
             carPager.addView(monitor, new FrameLayout.LayoutParams(cp));
             carPager.addView(perf, new FrameLayout.LayoutParams(cp));
             FrameLayout lip = new FrameLayout(this), edge = new FrameLayout(this);   // top of the bottom bar, once more: the shadow of the map window falls on the real one
@@ -836,8 +860,12 @@ public class MainActivity extends Activity {
         Apps.AppInfo a = Apps.slot(this, id);
         FrameLayout f = new FrameLayout(this);
         f.setLayoutParams(new LinearLayout.LayoutParams(px(w), -1));   // full bar height: the whole strip is the button
-        ImageView g = slotGlyph(this, a, glyph, vw);
-        f.addView(g, new FrameLayout.LayoutParams(px(glyph), px(glyph), Gravity.CENTER));
+        if (a != null && id.startsWith("bot") && prefs.getBoolean("foot_metal", true)) {   // same metal as the launcher's own buttons on the right
+            ImageView g = new ImageView(this);
+            g.setImageDrawable(Ui.metal(this, a, 52));
+            g.setScaleType(ImageView.ScaleType.CENTER);
+            f.addView(g, new FrameLayout.LayoutParams(px(52 * 1.4f), px(52 * 1.4f), Gravity.CENTER));
+        } else f.addView(slotGlyph(this, a, glyph), new FrameLayout.LayoutParams(px(glyph), px(glyph), Gravity.CENTER));
         f.setContentDescription(a == null ? "Emplacement vide" : a.label);
         f.setOnClickListener(v -> { if (!open(Apps.slot(this, id))) chooseFor(id); });
         f.setOnLongClickListener(v -> { chooseFor(id); return true; });
@@ -931,7 +959,7 @@ public class MainActivity extends Activity {
         all.addView(gridButton());
         if (appsLeft) { mirror(all); mirror(r); }
         bar.addView(all, new FrameLayout.LayoutParams(-1, -1));
-        topAt(homePage);   // set before the first frame: no flash when the screen is rebuilt
+        topAt(perfOn ? 1 : homePage);   // set before the first frame: no flash when the screen is rebuilt
         return bar;
     }
 
@@ -970,8 +998,11 @@ public class MainActivity extends Activity {
     private void carStatus() {
         closeDrawer();
         stayPerformance();
-        if (homePage != MONITOR) beforeStatus = homePage; else if (!perfOn) { showHomePage(beforeStatus, true); return; }
-        if (perfOn) { homePage = MONITOR; performance(false); } else showHomePage(MONITOR, true);
+        if (homePage == MONITOR) { showHomePage(beforeStatus, true); return; }
+        beforeStatus = homePage;
+        perfOn = false;   // it takes its place: never one on the other
+        if (perfLit != null) perfLit.setAlpha(0);
+        showHomePage(MONITOR, true);
     }
 
     private View gridButton() {
@@ -1085,7 +1116,7 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------------- home tiles
 
-    /** Three home pages side by side: map and tiles, then the clock / weather / car page, then the monitor. */
+    /** Two home pages side by side: map and tiles, then the clock / weather / car page. Over them, « Conduite / État » (from the top) and the performance page (from the bottom). */
     private View home(boolean sheets) {
         HomePager pager = new HomePager(this);
         if (monitor != null) monitor.run(false);
@@ -1111,9 +1142,13 @@ public class MainActivity extends Activity {
             @Override public void gauges(String order) { prefs.edit().putString("perf_gauges", order).apply(); }
         };
         if (Float.isNaN(heading) && prefs.contains("heading")) Performance.heading(prefs.getFloat("heading", 0));   // the last one, as on the compass tile
+        monitor.setVisibility(homePage == MONITOR ? View.VISIBLE : View.INVISIBLE);
         perf.setVisibility(perfOn ? View.VISIBLE : View.INVISIBLE);   // laid out from the start: its gauges are painted ahead
         pager.addView(homePages[0], new FrameLayout.LayoutParams(-1, -1));
-        if (!sheets) for (int i = CAR; i <= MONITOR; i++) pager.addView(homePages[i], new FrameLayout.LayoutParams(-1, -1));
+        dim = new View(this);
+        dim.setBackgroundColor(0xFF000000);
+        dim.setVisibility(View.INVISIBLE);
+        if (!sheets) for (View v : new View[]{homePages[CAR], dim, monitor}) pager.addView(v, new FrameLayout.LayoutParams(-1, -1));
         if (!sheets) { perf.setBackground(ground(px(88))); pager.addView(perf, new FrameLayout.LayoutParams(-1, -1)); }
         homePager = pager;
         pager.post(() -> { showHomePage(homePage, false); if (perfOn && !paused) { if (carSheet != null) carSheet.show(true); perf.run(!tw.reversing); } });
@@ -1123,52 +1158,23 @@ public class MainActivity extends Activity {
     /** On screen, even if only for a part. */
     private boolean perfUp() { return perf != null && perf.getVisibility() == View.VISIBLE; }
 
-    /** Button of the bottom bar: the page comes up from it over the home page, which stays as it was. */
+    /** Button of the bottom bar: the page comes up from it over the home page, which stays as it was, or takes the place of « Conduite / État ». Closed, it always gives back the home page. */
     private void performance(boolean on) {
         if (on == perfOn || perf == null || on && (gone() || homePager.getHeight() == 0)) return;
         closeDrawer();
         stayPerformance();
         perfOn = on;
-        statusLight();
-        float h = homePager.getHeight() + px(8);
-        android.view.ViewPropertyAnimator an = perf.animate();
-        an.cancel();
-        an.withEndAction(null).setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f));
         perfLit.setAlpha(on ? 1 : 0);   // at once: a fade would have a second window drawn sixty times a second
-        if (on) {
-            for (View v : homePages) v.animate().cancel();
-            showHomePage(homePage, false);
-            if (!perfUp()) { perf.setTranslationY(h); perf.setVisibility(View.VISIBLE); perf.rise(); }
-            perf.setTranslationX(0);
-            perf.first();
-            if (carSheet != null) carSheet.show(true); else hideNav();
-            monitor.run(false);
-            perf.now();   // the figures wait until it is up: one picture to move, not sixty to draw
-            an.translationY(0).setDuration(420).withLayer().withEndAction(() -> { if (perfOn) perf.run(!gone() && !tw.reversing); }).start();
-        } else {
-            showHomePage(homePage, false);   // a finger may have moved them
-            topAt(homePage);
-            perf.setTranslationX(0);
-            perf.run(false);
-            an.translationY(h).setDuration(340).withLayer().withEndAction(this::perfGone).start();
-        }
-    }
-
-    private void perfGone() {
-        if (perfOn) return;
-        perf.run(false);
-        perf.setVisibility(View.INVISIBLE);
-        perf.setTranslationX(0);
-        afterPerf.run();
+        showHomePage(under(homePage), true);
     }
 
     /** A page may already be on its way, or under a finger: it settles by itself at its end, not halfway. */
     private final Runnable afterPerf = new Runnable() {
         @Override public void run() {
             ui.removeCallbacks(this);
-            if (perfOn) return;
             if (touching) ui.postDelayed(this, 200);
-            else if (homePages[CAR].getTranslationX() == pageAt(CAR, -homePage * homePager.getWidth())) pagesSettled.run();
+            else if (homePages[CAR].getTranslationX() == pageAt(CAR, -under(homePage) * homePager.getWidth()) && (homePage == MONITOR ? monitor.getTranslationY() == 0 : !statusUp())
+                    && (perfOn ? perf.getTranslationY() == 0 && perf.getTranslationX() == 0 : !perfUp())) pagesSettled.run();
         }
     };
 
@@ -1202,7 +1208,7 @@ public class MainActivity extends Activity {
         statusLight();
         perf.animate().cancel();
         perfLit.setAlpha(0);
-        for (int i = 0; i < homePages.length; i++) homePages[i].setTranslationX(pageAt(i, -homePage * homePager.getWidth()));
+        place(homePage);
         perf.run(false);
         perf.setVisibility(View.INVISIBLE);
         perf.setTranslationX(0);
@@ -1213,43 +1219,117 @@ public class MainActivity extends Activity {
     private void homeAt(float q) {
         if (!perfOn) return;
         float w = homePager.getWidth();
-        if (q > 0) for (int i = 0; i < homePages.length; i++) { homePages[i].animate().cancel(); homePages[i].setTranslationX(i == CAR ? (q - 1) * w : i == TILES ? pageAt(i, -w) : w); }
+        if (q > 0) {
+            for (View v : homePages) v.animate().cancel();
+            homePages[TILES].setTranslationX(pageAt(TILES, -w));
+            homePages[CAR].setTranslationX((q - 1) * w);
+            monitor.setVisibility(View.INVISIBLE);
+            dim.setVisibility(View.INVISIBLE);
+        }
         perf.setTranslationX(q * w);
         perfLit.setAlpha(1 - q);
-        topAt(homePage == TILES ? q : 1);
+        topAt(1);
     }
 
+    /** Page seen, or lying under « Conduite / État ». */
+    private int under(int page) { return page == MONITOR ? beforeStatus : page; }
+
+    /** « Conduite / État » on screen, even if only for a part. */
+    private boolean statusUp() { return monitor != null && monitor.getVisibility() == View.VISIBLE; }
+
+    /** Something lies over the home page: performance or « Conduite / État ». */
+    private boolean covered() { return perfUp() || statusUp(); }
+
+    /** Everything where it belongs, without a movement. */
+    private void place(int page) {
+        for (int i = TILES; i <= CAR; i++) homePages[i].setTranslationX(pageAt(i, -under(page) * homePager.getWidth()));
+        monitor.setTranslationY(0);
+        monitor.setVisibility(page == MONITOR ? View.VISIBLE : View.INVISIBLE);
+        dim.setVisibility(View.INVISIBLE);
+    }
+
+    private View dim;   // the home page fades to dark as something comes over it
+
+    /**
+     * Tiles and car lie side by side. Over them, one at a time, « Conduite / État » comes down from the top bar and the performance page up from the bottom one.
+     * From one to the other they move as one piece, edge against edge; what leaves always goes back where it came from.
+     */
     private void showHomePage(int target, boolean animate) {
         ui.removeCallbacks(showNavRunnable);
+        boolean status = target == MONITOR, sUp = statusUp(), pUp = perfUp();
+        boolean sRests = sUp && monitor.getTranslationY() == 0, pRests = pUp && perf.getTranslationY() == 0;
+        boolean sRides = animate && (status ? !sRests : sUp), pRides = animate && (perfOn ? !pRests : pUp), swap = sRides && pRides;
         homePage = target;
         statusLight();
+        monitor.setEnabled(status);   // on its way up, it lets the finger through
         if (carSheet != null && !gone() && (animate || target != TILES)) carSheet.show(true);
-        if (target == MONITOR && !gone() && !tw.reversing) monitor.run(true);
-        for (int i = 0; i < homePages.length; i++) {
-            float x = pageAt(i, -target * homePager.getWidth());
-            android.view.ViewPropertyAnimator an = homePages[i].animate();
-            an.cancel();
-            an.setUpdateListener(null).withEndAction(null);
-            if (animate) an.translationX(x).setDuration(220).setInterpolator(new android.view.animation.DecelerateInterpolator());
-            else homePages[i].setTranslationX(x);
-        }
+        else if (carSheet == null && animate && (status || perfOn)) hideNav();
+        for (View v : homePages) { v.animate().cancel(); v.animate().setUpdateListener(null).withEndAction(null); }
         ui.removeCallbacks(pagesSettled);
+        if (sRides) monitor.run(false);   // the figures wait until it is there: one picture to move
+        else if (status && !gone() && !tw.reversing) monitor.run(true);
+        if (!animate) { place(target); ui.post(pagesSettled); return; }
+        float h = monitor.getHeight(), far = swap ? h : h + px(8);
+        if (sRests || pRests) for (int i = TILES; i <= CAR; i++) homePages[i].setTranslationX(pageAt(i, -under(target) * homePager.getWidth()));   // hidden: already the right page
+        for (int i = TILES; i <= CAR; i++) homePages[i].animate().translationX(pageAt(i, -under(target) * homePager.getWidth())).setDuration(220).setInterpolator(new android.view.animation.DecelerateInterpolator());
         // the top bar moves on the same frames as the page
-        if (animate) homePages[1].animate().setUpdateListener(v -> topFollowsPages()).withEndAction(pagesSettled);
-        else ui.post(pagesSettled);
+        if (!sRides && !pRides) { homePages[CAR].animate().setUpdateListener(v -> topFollowsPages()).withEndAction(pagesSettled); return; }
+        if (sRides && !sUp) { monitor.setTranslationY(-far); monitor.setVisibility(View.VISIBLE); monitor.rise(); }
+        if (sRides) ride(monitor, status, -far, swap, this::statusMoved);
+        if (!pRides) return;
+        perf.animate().cancel();
+        perf.run(false);
+        perf.setTranslationX(0);
+        if (!pUp) { perf.setTranslationY(far); perf.setVisibility(View.VISIBLE); perf.rise(); perf.first(); }
+        if (perfOn) perf.now();
+        ride(perf, perfOn, far, swap, this::perfMoved);
+    }
+
+    /** Comes quickly and lands softly; leaves, or changes place with the other one, softly at both ends. */
+    private void ride(View v, boolean in, float away, boolean swap, Runnable end) {
+        v.animate().translationY(in ? 0 : away).setDuration(swap ? 480 : in ? 420 : 400)
+                .setInterpolator(in && !swap ? new android.view.animation.DecelerateInterpolator(1.5f) : new android.view.animation.PathInterpolator(.4f, 0, .2f, 1))
+                .withLayer().setUpdateListener(a -> { topFollowsPages(); dimFollows(); }).withEndAction(end).start();
+    }
+
+    /** How much of the home page lies under one of them, or both: 0 to 1. */
+    private float coveredBy() {
+        float h = Math.max(1, monitor.getHeight());
+        return Math.min(1, (statusUp() ? Math.max(0, 1 + monitor.getTranslationY() / h) : 0) + (perfUp() ? Math.max(0, 1 - perf.getTranslationY() / h) : 0));
+    }
+
+    private void dimFollows() {
+        float p = coveredBy();
+        dim.setAlpha(p * (.6f - .25f * light));
+        dim.setVisibility(p > 0 ? View.VISIBLE : View.INVISIBLE);
+    }
+
+    private void statusMoved() {
+        if (homePage == MONITOR) monitor.run(!gone() && !perfUp() && !tw.reversing);
+        else monitor.setVisibility(View.INVISIBLE);
+        dimFollows();
+        afterPerf.run();
+    }
+
+    private void perfMoved() {
+        if (perfOn) perf.run(!gone() && !tw.reversing);
+        else perf.setVisibility(View.INVISIBLE);
+        if (homePage == MONITOR && monitor.getTranslationY() == 0) monitor.run(!gone() && !perfUp() && !tw.reversing);   // whichever of the two ends last
+        dimFollows();
+        afterPerf.run();
     }
 
     /** Place of a page when the pair is shifted by "at". With sheets, the map page stays put and the car page slides over it. */
     private float pageAt(int i, float at) { return i == 0 && carSheet != null ? 0 : at + i * homePager.getWidth(); }
 
     private final Runnable pagesSettled = () -> {
-        topAt(homePage);
+        topAt(perfOn ? 1 : homePage);
         monitor.run(homePage == MONITOR && !gone() && !perfUp() && !tw.reversing);
         if (volumeFrozen) hold(true); else shootSoon(350);
         if (carSheet != null) {
-            if (homePage == 0 && !paused && !perfUp()) carSheet.standBy();
+            if (homePage == 0 && !paused && !covered()) carSheet.standBy();
             if (!nav.shown) showNav(false);
-        } else if (homePage != 0 || perfUp()) hideNav();
+        } else if (homePage != 0 || covered()) hideNav();
         else showNav(false);
     };
 
@@ -1269,7 +1349,7 @@ public class MainActivity extends Activity {
             float dx = e.getX() - downX, dy = e.getY() - downY;
             if (Math.abs(dx) <= slop || Math.abs(dx) <= 1.5f * Math.abs(dy)) return;
             swiped = true;
-            tabs = homePage == MONITOR && Math.abs(homePages[MONITOR].getTranslationX() - pageAt(MONITOR, -MONITOR * homePager.getWidth())) < 2 && monitor.take(dx);
+            tabs = homePage == MONITOR && monitor.getTranslationY() == 0 && monitor.take(dx);
             if (tabs) {
                 tabX = Math.abs(dx) < px(40) ? e.getX() : downX;   // without a jump; a quick one has already gone far
                 stopTap(e);
@@ -1278,10 +1358,9 @@ public class MainActivity extends Activity {
             locked = homePage == MONITOR;
             if (locked) { stopTap(e); return; }
             ui.removeCallbacks(pagesSettled);
-            for (View v : homePages) v.animate().cancel();   // a new swipe takes over the one still sliding, from where it is
+            homePages[TILES].animate().cancel(); homePages[CAR].animate().cancel();   // a new swipe takes over the one still sliding, from where it is; « Conduite / État » goes on leaving
             base = homePages[1].getTranslationX() - homePager.getWidth();
             if (carSheet != null) carSheet.show(true);
-            if (homePage != TILES) monitor.run(true);
             stopTap(e);
         }
         private void stopTap(MotionEvent e) {
@@ -1314,9 +1393,8 @@ public class MainActivity extends Activity {
                     if (!swiped) claim(e);
                     if (tabs) monitor.drag((e.getX() - tabX) / getWidth());
                     else if (swiped && !locked) {
-                        float at = base + dx;   // page follows the finger, never past the tiles nor the car (unless taken on its way back from « Conduite »)
-                        at = Math.max(Math.min(base, -CAR * getWidth()), Math.min(0, at));
-                        for (int i = 0; i < homePages.length; i++) homePages[i].setTranslationX(pageAt(i, at));
+                        float at = Math.max(-CAR * getWidth(), Math.min(0, base + dx));   // page follows the finger, never past the tiles nor the car
+                        for (int i = TILES; i <= CAR; i++) homePages[i].setTranslationX(pageAt(i, at));
                         topFollowsPages();
                     }
                     break;
@@ -2569,7 +2647,10 @@ public class MainActivity extends Activity {
         mini.setVisibility(miniOn && p > 0.5f ? View.VISIBLE : View.INVISIBLE);
     }
 
-    private void topFollowsPages() { topAt(1 - homePages[1].getTranslationX() / Math.max(1, homePager.getWidth())); }
+    private void topFollowsPages() {
+        float p = 1 - homePages[CAR].getTranslationX() / Math.max(1, homePager.getWidth());
+        topAt(Math.max(p, coveredBy()));
+    }
 
     /**
      * Our bar lies over the unit's one (close all, back, home). First finger going down: ours steps aside for a few seconds.
@@ -2701,7 +2782,7 @@ public class MainActivity extends Activity {
 
     /** The tiles page, at rest, with nothing of ours over it. */
     private boolean shootable() {
-        return !paused && !popups.open() && still.veil == null && homePage == 0 && !perfUp() && !touching && !volumeFrozen && !tw.reversing && !pulling && !Ui.dialogOpen() && (toDay == null || !toDay.isRunning())
+        return !paused && !popups.open() && still.veil == null && homePage == 0 && !covered() && !touching && !volumeFrozen && !tw.reversing && !pulling && !Ui.dialogOpen() && (toDay == null || !toDay.isRunning())
                 && drawer != null && drawer.getVisibility() != View.VISIBLE && homePages[1].getTranslationX() >= homePager.getWidth();
     }
 
@@ -2715,7 +2796,7 @@ public class MainActivity extends Activity {
         if (stillSheet == null) return;
         still.animate().cancel();
         still.setAlpha(1);
-        boolean show = on && still.ready() && (carSheet != null || homePage == 0 && !perfUp() && !menuOpen() && !Ui.dialogOpen());
+        boolean show = on && still.ready() && (carSheet != null || homePage == 0 && !covered() && !menuOpen() && !Ui.dialogOpen());
         if (still.held != show) { still.held = show; if (still.veil != null) still.invalidate(); }
         if (show || still.veil != null) stillSheet.show(true); else if (!paused) stillSheet.standBy();
     }
@@ -2730,7 +2811,7 @@ public class MainActivity extends Activity {
         if (!on && passing != null) return false;   // it hides that app until we are back
         if (!on) bareFoot();
         ui.removeCallbacks(unveil);
-        if (stillSheet == null || on && (carSheet == null || passing == null && (homePage != 0 || perfUp() || paused) || passing == null && !topResumed && SystemClock.elapsedRealtime() - resumedAt > 3000 || tw.reversing)) return false;
+        if (stillSheet == null || on && (carSheet == null || passing == null && (homePage != 0 || covered() || paused) || passing == null && !topResumed && SystemClock.elapsedRealtime() - resumedAt > 3000 || tw.reversing)) return false;
         if (!on && still.veil == null) return false;
         still.veil = on ? c -> drawTiles(c, homePages[0]) : null;
         if (!on) still.pinned = false;
@@ -2989,7 +3070,7 @@ public class MainActivity extends Activity {
             final int index = i;
             LinearLayout cell = col(this);
             cell.setGravity(Gravity.CENTER);
-            cell.addView(appIcon(this, a, 112, vw), lp(112, 112));
+            cell.addView(appIcon(this, a, 112), lp(112, 112));
             TextView l = text(this, a.label, 22, INK, false);
             l.setGravity(Gravity.CENTER);
             l.setPadding(px(4), px(12), px(4), 0);
@@ -3230,12 +3311,14 @@ public class MainActivity extends Activity {
         showOutside();
     }
 
-    /** Bottom bar: what the car measures, never the weather instead. 4 °C or less: a snowflake, the road may be icy. */
+    private boolean ice;
+
+    /** Bottom bar: what the car measures, never the weather instead. 4 °C or less: a snowflake, the road may be icy. Like the car's own, it stays until 6 °C is passed. */
     private void showOutside() {
         if (temp == null) return;
         float t = tw.outside();
         int r = Math.round(t);
-        boolean ice = !Float.isNaN(t) && r <= 4;
+        ice = !Float.isNaN(t) && r <= (ice ? 6 : 4);
         temp.setText(Float.isNaN(t) ? "--°" : r + "°");
         tempIcon.setImageResource(ice ? R.drawable.ms_ac_unit : R.drawable.ms_thermometer);
         tint(tempIcon, ice ? ICE : ORANGE);
@@ -4008,7 +4091,7 @@ public class MainActivity extends Activity {
      * (after CarPlay the last one is as old as the drive). Nothing to wait for on the other pages.
      */
     private boolean mapPictured() {
-        if (stillSheet == null || carSheet == null || homePage != 0 || perfUp() || !navWindowOn() || Apps.slot(this, "nav") == null) return true;
+        if (stillSheet == null || carSheet == null || homePage != 0 || covered() || !navWindowOn() || Apps.slot(this, "nav") == null) return true;
         if (!nav.shown || SystemClock.elapsedRealtime() - navLaunchAt < 2500) return false;   // still on its way
         if (still.ready() && still.age() < 1500) return true;
         shootSoon(0);
@@ -4122,7 +4205,7 @@ public class MainActivity extends Activity {
     /** Screen rectangle of the part of the map tile the nav app goes over, or null when it cannot be shown now. */
     private android.graphics.Rect navRect() {
         if (navArea == null || !navArea.isAttachedToWindow() || navArea.getWidth() == 0
-                || carSheet == null && (homePage != 0 || perfUp() || drawer != null && drawer.getVisibility() == View.VISIBLE)) return null;
+                || carSheet == null && (homePage != 0 || covered() || drawer != null && drawer.getVisibility() == View.VISIBLE)) return null;
         int[] p = new int[2];
         navArea.getLocationOnScreen(p);
         return new android.graphics.Rect(p[0], p[1], p[0] + navArea.getWidth(), p[1] + navArea.getHeight());

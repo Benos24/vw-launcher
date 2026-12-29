@@ -1,5 +1,5 @@
 {
-  "version": "5.4.4",
-  "apk": "releases/VW-Launcher-5.4.4.apk",
-  "notes": "• Animation de démarrage : vidéo « Volkswagen CC », à installer avec l'application du TS10, étapes affichées à l'écran\n• Le launcher n'envoie plus aucune commande au système pour l'animation"
+  "version": "5.4.5",
+  "apk": "releases/VW-Launcher-5.4.5.apk",
+  "notes": "• Au revoir : s'affiche dès l'arrêt du moteur, plus au réveil de l'écran\n• Conduite / État descend du haut, Performance monte du bas, une seule fenêtre à la fois\n• Applis du bas en gris métal, au choix dans Affichage → Barres\n• Icônes plus nettes, nouvelle icône Color et nouveaux dessins\n• Trajet gardé si l'arrêt dure moins de 2 h\n• Flocon gardé jusqu'à 6 °C, alerte carburant à 8 litres"
 }
