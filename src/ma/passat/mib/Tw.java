@@ -28,7 +28,7 @@ import java.util.concurrent.Executors;
  *    asked for current values (code, 255), and once told to give the sound back to the radio (keepPlaying).
  */
 final class Tw implements ServiceConnection {
-    interface Listener { void onCar(); void onMedia(); void onReverse(boolean on); void onIgnition(boolean on); void onEngine(boolean on); void onVolume(int level, boolean muted, int max); void onCabin(int about); }
+    interface Listener { void onCar(); void onMedia(); void onReverse(boolean on); void onIgnition(boolean on); void onEngine(boolean on); void onVolume(int level, boolean muted, int max); void onCabin(int about); void onWord(int kind, byte[] said); }
 
     /** What is playing, whatever the source. */
     static final class Now {
@@ -607,6 +607,7 @@ final class Tw implements ServiceConnection {
     }
 
     void onUtil(int what, int a1, int a2, Object o) {
+        if (o instanceof byte[]) { if (what == U_BOX) l.onWord(a1, (byte[]) o); else if (what == Cabin.U_DOORS || what == Cabin.U_SENSORS || what == Cabin.U_AIR) l.onWord(what, (byte[]) o); }
         if (what == U_BOX && o instanceof byte[]) { int about = cabin.frame(a1, (byte[]) o); if (about != Cabin.NOTHING) l.onCabin(about); }
         if ((what == Cabin.U_DOORS || what == Cabin.U_SENSORS || what == Cabin.U_AIR || (what & 0xFFFF) == Cabin.U_SENSORS_OLD) && o instanceof byte[]) { int about = cabin.unit(what & 0xFFFF, (byte[]) o); if (about != Cabin.NOTHING) l.onCabin(about); }
         if (what == U_MUTE) { if (test != null) test.key(SystemClock.elapsedRealtime()); muted = a1 < 0; level = a1 & Integer.MAX_VALUE; if ((a2 & Integer.MAX_VALUE) != 0) levels = a2 & Integer.MAX_VALUE; volumePanel(a1, a2); l.onCar(); l.onMedia(); }   // top bit = mute
@@ -617,8 +618,6 @@ final class Tw implements ServiceConnection {
         else if (what == U_RDS && o instanceof String) { onRds((String) o, a2); l.onMedia(); }
         else if (what == U_BOX && a1 == BOX_CAR && o instanceof byte[]) {   // several times a second
             long now = SystemClock.elapsedRealtime();
-            if (now - carAt > 2000) { talkAt = now; talks = 0; }
-            talks++;
             carAt = now;
             drive.frame((byte[]) o, Math.min(now, sentAt));   // the time it came, not the time the screen was free to read it: the timers and the acceleration depend on it
             engine(Math.min(now, sentAt));
@@ -639,10 +638,6 @@ final class Tw implements ServiceConnection {
     private long carAt;          // last word of the car, whatever it says
     /** ms since the car said anything. The clock goes on while the unit sleeps. */
     long quiet() { return SystemClock.elapsedRealtime() - carAt; }
-    private long talkAt;         // start of what it is saying now, after a silence
-    private int talks;
-    /** It speaks steadily again: the key is back. A word or two is what it says when the key is taken out. */
-    boolean talking() { return quiet() < 1500 && talks >= 3 && carAt - talkAt >= 900; }
     /** The driver has stopped the engine and the car says nothing any more. */
     boolean ended() { return stopped && quiet() > 2500 && quiet() < 45_000; }   // later it is the next start
 

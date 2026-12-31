@@ -159,6 +159,7 @@ public class MainActivity extends Activity {
             @Override public void onEngine(boolean on) { MainActivity.this.onEngine(on); }
             @Override public void onVolume(int level, boolean muted, int max) { if (away()) popups.volume(level, muted, max); else MainActivity.this.onVolume(level, muted, max); }
             @Override public void onCabin(int about) { popups.car(about); }
+            @Override public void onWord(int kind, byte[] said) { if (bye != null) back.heard(kind, SystemClock.elapsedRealtime()); keyOff.heard(kind, said); }
         });
         popups = new Popups(this, tw);
         tw.open();
@@ -566,7 +567,7 @@ public class MainActivity extends Activity {
 
     /** The unit only says that the key is off when its screen is already dark: the goodbye comes with the end of the engine. */
     private void onEngine(boolean on) {
-        if (on) { byeSaid = byeAgain = false; keyOff.back(); goodbyeOver(); return; }
+        if (on) { byeSaid = false; goodbyeOver("moteur relancé"); keyOff.back(); return; }
         if (gone) return;
         keyOff.engine(tw.drive.on(SystemClock.elapsedRealtime()) ? tw.drive.rpm(SystemClock.elapsedRealtime()) : Float.NaN);
         goodbye();
@@ -574,18 +575,10 @@ public class MainActivity extends Activity {
 
     boolean leaving() { return bye != null; }
 
-    private boolean byeAgain;                                 // shown a second time, key out
-    /** The key is taken out for good: said again to who had closed it with a finger, once. */
-    void keyOut() {
-        if (bye != null || byeAgain || gone) return;
-        byeAgain = true;
-        byeSaid = false;
-        goodbye();
-    }
-
     private void goodbye() {
         if (byeSaid) return;
         byeSaid = true;
+        Turn.stop();
         int look = Goodbye.look(this);
         boolean service = HomeService.running, high = away();
         if (look == Goodbye.OFF || camera || tw.reversing || isDestroyed() || !service && !Settings.canDrawOverlays(this)) return;
@@ -614,38 +607,37 @@ public class MainActivity extends Activity {
         byeSheet.show(true);
         popups.refresh();   // the door one opens to leave says nothing new: no window over it
         byeSlept = slept();
-        byeQuiet = false;
+        back.shown(SystemClock.elapsedRealtime());
         ui.postDelayed(byeWatch, 300);
         keyOff.shown();
     }
 
-    private static final int BYE_DARK = 60_000;               // the car silent for that long: the panel is dark (15 to 25 s, by eye). Put away then, so that it is not the first thing seen at the next start
     private long byeSlept;
-    private boolean byeQuiet;                                 // the car has gone quiet since
+    private final KeyBack back = new KeyBack();
     private static long slept() { return SystemClock.elapsedRealtime() - SystemClock.uptimeMillis(); }
 
     /**
-     * It stays as long as the unit is on (asked on 31 December 2026: a silence of 8 s used to close it, with the screen still lit).
-     * The unit may not say that the key is back (film of 30 December 2026: goodbye for 11 s at the start). The car does: it speaks steadily again after a silence.
+     * It stays as long as the panel is lit (asked on 31 December 2026: a silence of 8 s used to close it before), and is put away in the dark: see KeyBack.
      */
     private final Runnable byeWatch = this::byeWatch;
     private void byeWatch() {
         ui.removeCallbacks(byeWatch);
         if (bye == null) return;
-        if (byeQuiet && tw.talking() || slept() - byeSlept > 1000) { goodbyeOver(); return; }   // or the unit has slept meanwhile
-        if (tw.quiet() > BYE_DARK) { goodbyeOver(); return; }
-        if (tw.quiet() > 2500) byeQuiet = true;
+        String why = slept() - byeSlept > 1000 ? "le poste a dormi" : back.over(SystemClock.elapsedRealtime());
+        if (why != null) { goodbyeOver(why); return; }
         ui.postDelayed(byeWatch, 300);
     }
 
     private final Runnable goodbyeOver = this::goodbyeOver;
-    private void goodbyeOver() {
+    private void goodbyeOver() { goodbyeOver("doigt, contact ou écran"); }
+    private void goodbyeOver(String why) {
         ui.removeCallbacks(goodbyeOver);
         ui.removeCallbacks(byeWatch);
         if (bye == null) return;
         byeSheet.remove();
         byeSheet = null;
         bye = null;
+        keyOff.closed(why);
         if (stillSheet != null) shootSoon(500);   // no picture of the map with the goodbye on it (seen in a film of the simulator, 31 December 2026)
         popups.refresh();
     }
@@ -660,9 +652,9 @@ public class MainActivity extends Activity {
             saveReport();
             return;
         }
-        gone = byeSaid = byeAgain = false;
+        gone = byeSaid = false;
+        goodbyeOver("contact dit par le poste");
         keyOff.back();
-        goodbyeOver();
         popups.started();
         HomeService.wake();
         startSoon();
@@ -745,8 +737,9 @@ public class MainActivity extends Activity {
         boolean on = !day;
         boolean calm = !camera && !tw.reversing && !volumeFrozen && !volumeOpen && !touching && still != null && still.veil == null && !again && (toDay == null || !toDay.isRunning());
         if (!calm) { setDay(on); return; }
-        askNight(on);            // the map needs half a second: asked at the tap
-        Turn.run(() -> {
+        boolean asked = askNight(on);   // the map needs a second: asked at the tap
+        android.graphics.Rect map = nav.shown && homePage == 0 && !covered() ? navRect() : null;
+        Turn.run(on, asked ? map : null, () -> shootable() && nav.shown && day == on, () -> {
             prefs.edit().putBoolean("day", on).apply();
             day = on;
             if (toDay != null) toDay.cancel();
@@ -766,6 +759,7 @@ public class MainActivity extends Activity {
         // the map follows by itself about 0.55 s later (filmed in the car, Waze): nobody waits for it, the button answers at once
         boolean map = matchNight() && nav.shown && homePage == 0 && !covered();
         toDay.setDuration(200);
+        Turn.unseen();
         View aside = carSheet != null && homePage == 0 && !covered() ? carPager : null;   // ready beside the screen: coloured once, at the end
         toDay.addUpdateListener(a -> {
             float at = (float) a.getAnimatedValue();
@@ -1548,6 +1542,7 @@ public class MainActivity extends Activity {
                 case MotionEvent.ACTION_DOWN:
                     downX = e.getX(); downY = e.getY(); swiped = tabs = locked = false; finger = e.getPointerId(0);
                     touching = true;
+                    Turn.stop();   // the pages may move: no picture may stay over them
                     barBack();   // the pages get the finger: no panel is in front
                     if (tw.reversing) { tw.reversing = false; onReverse(false); }   // nor the camera: its end was missed
                     if (vt != null) vt.recycle();
@@ -3014,6 +3009,7 @@ public class MainActivity extends Activity {
 
     private void onVolume(int level, boolean muted, int max) {
         if (volumeSheet == null || gone()) return;
+        Turn.stop();
         panelUntil = SystemClock.elapsedRealtime() + 2650;
         freeze();
         showVolume(level, muted, max, 2650);

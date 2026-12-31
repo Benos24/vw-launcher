@@ -58,7 +58,6 @@ final class Popups {
             doorsUntil = tw.cabin.ajar ? Long.MAX_VALUE : what == Popup.DOORS ? now + SHUT_MS : 0;   // « Tout est fermé » only to who was looking
         } else if (about == Cabin.CLIMATE && tw.ended()) {   // the air says a last word when the key is taken out (film of 31 December 2026): no page for that
             climates++;
-            a.keyOut();
         } else if (about == Cabin.CLIMATE) {
             climates++;
             if (kept[Popup.CLIMATE] != null) kept[Popup.CLIMATE].invalidate();   // beside the screen, but never late
@@ -113,6 +112,7 @@ final class Popups {
             shown = null;
             what = to;
             if (to >= 0) {
+                Turn.stop();   // a warning never waits under a picture
                 shown = take(to, size(to));
                 shown.tap = this::touched;
                 boolean softly = shown.style == Popup.BAND && old == null;   // nothing of the unit to hide under it: the tiles melt into it

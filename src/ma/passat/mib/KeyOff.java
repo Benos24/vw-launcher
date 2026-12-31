@@ -21,6 +21,9 @@ final class KeyOff {
     private long dark, sleep, key, bye;     // 0 = not seen
     private String engine;                  // how its end was known, null = it was not
     private String clock, before;
+    private final java.util.TreeMap<Integer, Long> last = new java.util.TreeMap<>();   // when each kind of message was heard last
+    private final StringBuilder words = new StringBuilder();
+    private int many;
 
     /** One for the whole app: Android sometimes makes two copies of the home screen, each would write its own. */
     private static KeyOff it;
@@ -58,6 +61,23 @@ final class KeyOff {
     /** Our goodbye is on the screen. */
     void shown() { if (on && bye == 0) { bye = since(); write(since(), ""); } }
 
+    /** What the car says once the engine is off: the first word of each kind after 2.5 s without any. The only way to know what tells that the key comes and goes. */
+    void heard(int kind, byte[] b) {
+        if (!on) return;
+        long now = since();
+        Long was = last.put(kind, now);
+        if (was != null && now - was < 2500 || ++many > 14) return;
+        words.append(words.length() == 0 ? "" : " | ").append(kind).append(" à ").append(s(now));
+        for (int i = 0; i < b.length && i < 6; i++) words.append(i == 0 ? " (" : " ").append(String.format("%02X", b[i]));
+        words.append(')');
+        say();
+    }
+
+    /** Our goodbye is gone, and why. */
+    void closed(String why) { if (on) { words.append(words.length() == 0 ? "" : " | ").append("au revoir retiré à ").append(s(since())).append(" : ").append(why); say(); } }
+
+    private void say() { store.edit().putString("said", clock + " : " + words).apply(); }
+
     /** The unit says that the key is off. */
     void off() {
         if (!on) { begin(); key = 1; beat.run(); }
@@ -70,6 +90,9 @@ final class KeyOff {
         slept = asleep();
         dark = sleep = key = bye = 0;
         engine = null;
+        last.clear();
+        words.setLength(0);
+        many = 0;
         clock = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.FRANCE).format(new java.util.Date());
         String[] old = store.getString("log", "").split("\n");
         StringBuilder b = new StringBuilder();
@@ -106,6 +129,6 @@ final class KeyOff {
 
     String report() {
         String log = store.getString("log", "").trim();
-        return "\nEXTINCTION" + (log.isEmpty() ? " : pas encore vue" : "\n" + log);
+        return "\nEXTINCTION" + (log.isEmpty() ? " : pas encore vue" : "\n" + log) + (store.contains("said") ? "\nDit par la voiture après l'arrêt, " + store.getString("said", "") : "");
     }
 }
