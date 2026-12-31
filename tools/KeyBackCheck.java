@@ -32,6 +32,10 @@ public class KeyBackCheck {
         in("porte ouverte en partant", run(w(19.4, 1289, 20.5, 1285, 24, 1285)), 22.8, 26);
         in("ceinture entre cle et noir", run(w(19.4, 1289, 21, 65, 21.5, 65)), 22.8, 26);
         in("0 tr/min dit sans fin a un cran", run(every(65, 0, 100, .5)), 999, 999);
+        in("porte qui reveille la voiture (24), dite 0,6 s apres", run(all(every(65, 0, 1, .5), every(24, 12, 30, .3), every(1285, 12.6, 13, .4))), 59, 95);
+        in("porte qui reveille la trame 65", run(all(every(65, 0, 1, .5), every(65, 12, 30, .5), w(11.9, 1285))), 59, 95);
+        in("porte dite 1,3 s apres le reveil", run(all(every(65, 0, 1, .5), every(24, 12, 30, .3), w(13.3, 1285))), 59, 95);
+        in("porte, puis cle remise 20 s apres", run(all(every(65, 0, 1, .5), w(8, 1285), every(65, 28, 40, .5))), 28, 30.5);
         in("radar bavard sans silence", run(all(every(65, 0, 1, .5), every(1287, 0, 50, .3))), 59, 62);
         System.out.println(bad == 0 ? "TOUT EST BON" : bad + " ERREUR(S)");
     }

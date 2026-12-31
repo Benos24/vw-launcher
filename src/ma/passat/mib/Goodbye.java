@@ -38,7 +38,9 @@ final class Goodbye extends Board {
     @Override void paint(float k) {
         boolean tiles = look == TILES;
         int b = brake(), l = tw == null ? 0 : tw.lights;
-        String todo = tiles ? null : b == 1 ? l == 1 ? "Frein à main desserré, feux allumés" : "Frein à main desserré" : l == 1 ? "Feux allumés" : null;
+        boolean open = tw != null && tw.cabin.ajar;
+        String doors = tw == null ? "Tout est fermé" : tw.cabin.doorsTold ? tw.cabin.sentence() : "--";   // the only place that says it once the engine is off
+        String todo = tiles ? null : open ? doors : b == 1 ? l == 1 ? "Frein à main desserré, feux allumés" : "Frein à main desserré" : l == 1 ? "Feux allumés" : null;
         float mid = tiles ? 330 : 640, s = tiles ? .5f : .56f, y = tiles ? 130 : todo != null ? 112 : 134;   // car and words together in the middle of the page
         c.save();
         c.translate(mid - Stage.CAR / 2f * s, y);
@@ -57,12 +59,11 @@ final class Goodbye extends Board {
         says(TITLE, mid, 454, 62, 600, mix(INK));
         says("Rien oublié\u00A0?   Tél. mobile\u00A0?", mid, 537, 31, 500, soft);
         says("Tout le monde descendu\u00A0?", mid, 579, 31, 500, soft);
-        float t = tw == null ? 14 : tw.outside();
         phone |= tw == null || tw.phoneAboard() || linked != null && linked.getAsBoolean();
         tile(0, R.drawable.mo_brake, "Frein à main", b < 0 ? "--" : b == 1 ? "Desserré" : "Serré", b == 1);
         tile(1, R.drawable.mo_lights, "Feux", l < 0 ? "--" : l == 1 ? "Allumés" : "Éteints", l == 1);
         tile(2, R.drawable.mo_phone, "Téléphone", phone ? "Ne l'oubliez pas" : "Non détecté", phone);
-        tile(3, R.drawable.ms_thermometer, "Température extérieure", Float.isNaN(t) ? "--" : n(Math.round(t), 0) + "\u00A0°C", false);
+        tile(3, R.drawable.ms_directions_car_f, "Portes et coffre", doors, open);
     }
 
     /** 1 = released, 0 = on, -1 = not said. What the car says now, else what it said last before the key was turned. */
@@ -107,6 +108,8 @@ final class Goodbye extends Board {
         pen(20, 600);
         write(name, x + 106, cy - 9, mix(INK));
         pen(28, 700);
+        float wide = p.measureText(says);
+        if (wide > 396) pen(28 * 396 / wide, 700);   // « Portes avant et coffre ouverts »
         write(says, x + 106, cy + 26, ink);
     }
 

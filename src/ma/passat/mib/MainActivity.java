@@ -158,7 +158,7 @@ public class MainActivity extends Activity {
             @Override public void onIgnition(boolean on) { MainActivity.this.onIgnition(on); }
             @Override public void onEngine(boolean on) { MainActivity.this.onEngine(on); }
             @Override public void onVolume(int level, boolean muted, int max) { if (away()) popups.volume(level, muted, max); else MainActivity.this.onVolume(level, muted, max); }
-            @Override public void onCabin(int about) { popups.car(about); }
+            @Override public void onCabin(int about) { if (bye != null) bye.invalidate(); popups.car(about); }
             @Override public void onWord(int kind, byte[] said) { if (bye != null) back.heard(kind, SystemClock.elapsedRealtime()); keyOff.heard(kind, said); }
         });
         popups = new Popups(this, tw);
@@ -567,13 +567,21 @@ public class MainActivity extends Activity {
 
     /** The unit only says that the key is off when its screen is already dark: the goodbye comes with the end of the engine. */
     private void onEngine(boolean on) {
-        if (on) { byeSaid = false; goodbyeOver("moteur relancé"); keyOff.back(); return; }
+        if (on) { byeSaid = byeShown = false; goodbyeOver("moteur relancé"); popups.refresh(); keyOff.back(); return; }
         if (gone) return;
         keyOff.engine(tw.drive.on(SystemClock.elapsedRealtime()) ? tw.drive.rpm(SystemClock.elapsedRealtime()) : Float.NaN);
         goodbye();
     }
 
     boolean leaving() { return bye != null; }
+
+    /** The engine is off and the goodbye has been said: the doors are told on its page, never in a window of their own (asked on 31 December 2026). */
+    boolean stopped() {
+        long now = SystemClock.elapsedRealtime();
+        return byeShown && !(tw.drive.on(now) && tw.drive.rpm(now) >= 400);   // it turns: every warning is back, even if its start was missed
+    }
+    private boolean byeShown;
+    private static final int BYE_VOLUME = 5;
 
     private void goodbye() {
         if (byeSaid) return;
@@ -605,6 +613,8 @@ public class MainActivity extends Activity {
         byeSheet = new Sheet(this, bye, service);
         byeSheet.place(r);
         byeSheet.show(true);
+        byeShown = true;
+        if (getSystemService(android.media.AudioManager.class).getMode() == android.media.AudioManager.MODE_NORMAL) tw.quieter(BYE_VOLUME);   // not in the middle of a call
         popups.refresh();   // the door one opens to leave says nothing new: no window over it
         byeSlept = slept();
         back.shown(SystemClock.elapsedRealtime());
@@ -652,7 +662,7 @@ public class MainActivity extends Activity {
             saveReport();
             return;
         }
-        gone = byeSaid = false;
+        gone = byeSaid = byeShown = false;
         goodbyeOver("contact dit par le poste");
         keyOff.back();
         popups.started();
@@ -731,15 +741,19 @@ public class MainActivity extends Activity {
     }
 
     /** The button: under a picture of the screen (see Turn); the old way when there can be none. */
+    private View dayKey;
+
     private void switchDay() {
-        boolean again = Turn.on();
-        Turn.stop();             // its colours are there at once, day says so
+        if (Turn.on()) return;   // on its way already: someone in a hurry
         boolean on = !day;
-        boolean calm = !camera && !tw.reversing && !volumeFrozen && !volumeOpen && !touching && still != null && still.veil == null && !again && (toDay == null || !toDay.isRunning());
+        boolean calm = !camera && !tw.reversing && !volumeFrozen && !volumeOpen && !touching && still != null && still.veil == null && (toDay == null || !toDay.isRunning());
         if (!calm) { setDay(on); return; }
         boolean asked = askNight(on);   // the map needs a second: asked at the tap
         android.graphics.Rect map = nav.shown && homePage == 0 && !covered() ? navRect() : null;
-        Turn.run(on, asked ? map : null, () -> shootable() && nav.shown && day == on, () -> {
+        int[] at = new int[2];
+        android.graphics.Rect button = null;
+        if (dayKey != null && dayKey.isShown()) { dayKey.getLocationOnScreen(at); button = new android.graphics.Rect(at[0], at[1], at[0] + dayKey.getWidth(), at[1] + dayKey.getHeight()); }
+        Turn.run(on, asked ? map : null, button, light > .5f ? dayAccent() : accent, () -> {
             prefs.edit().putBoolean("day", on).apply();
             day = on;
             if (toDay != null) toDay.cancel();
@@ -1131,6 +1145,7 @@ public class MainActivity extends Activity {
         r.addView(barIcon(R.drawable.ms_volume_up_f, 56, "Volume", v -> volumeKey()));
         ViewGroup mode = (ViewGroup) barIcon(R.drawable.ms_sunny_f, 50, "", v -> switchDay());
         android.graphics.drawable.Drawable sun = Ui.metal(this, R.drawable.ms_sunny_f, 50), moon = Ui.metal(this, R.drawable.ms_dark_mode_f, 50);
+        dayKey = mode;
         sign = () -> {
             ((ImageView) mode.getChildAt(0)).setImageDrawable(day ? moon : sun);
             mode.setContentDescription(day ? "Passer en mode nuit" : "Passer en mode jour");

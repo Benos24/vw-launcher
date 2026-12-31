@@ -12,25 +12,27 @@ final class KeyBack {
 
     private static final class Talk { long last, from; int words; boolean back; }
     private final java.util.TreeMap<Integer, Talk> talks = new java.util.TreeMap<>();
+    private static final int DOOR = 5000;           // a door that opens wakes the car up: what speaks again around it is not the key (seen on 31 December 2026)
     private long shown, out;                        // goodbye on the screen; key taken out, 0 = not yet
+    private long door;                              // last time one moved, 0 = none
     private String why;
 
-    void shown(long now) { talks.clear(); shown = now; out = 0; why = null; }
+    void shown(long now) { talks.clear(); shown = now; out = door = 0; why = null; }
 
     /** kind: number of the raw frame, or of the unit's own message. */
     void heard(int kind, long now) {
-        if (kind == Cabin.U_DOORS) return;          // one opens a door to leave
+        if (kind == Cabin.U_DOORS) { door = now; for (Talk t : talks.values()) t.back = false; return; }   // one opens a door to leave
         Talk t = talks.get(kind);
         if (t == null) { talks.put(kind, t = new Talk()); t.last = shown; t.from = shown; }
         long quiet = now - t.last;
-        if (quiet > (kind == Cabin.CAR ? 2500 : 5000)) t.back = true;                  // whoever speaks steadily again after a silence: the key is back
+        if (quiet > (kind == Cabin.CAR ? 2500 : 5000)) t.back = door == 0 || now - door > DOOR;                  // whoever speaks steadily again after a silence: the key is back
         if (quiet > 2000 || t.words == 0) { t.from = now; t.words = 0; }
         t.words++;
         boolean air = kind == Cabin.U_AIR || kind == Cabin.AIR;
         if (out > 0 && now - out > SURELY) why = "mot de la voiture après le noir";
         else if (air && silence(now) > 2000) out = now;
         t.last = now;
-        if (t.back && t.words >= 3 && now - t.from >= 900) why = "la voiture reparle (" + kind + ")";
+        if (t.back && t.words >= 3 && now - t.from >= 1450) why = "la voiture reparle (" + kind + ")";
     }
 
     /** ms since the engine side of the car said anything. */

@@ -98,10 +98,11 @@ final class Popups {
         if (now >= sensorsUntil) tw.cabin.noSensors();
         if (tw.reversing && !a.camera) return;   // not in the picture yet: everything stays as it is until then
         int to = -1;
-        if (tw.reversing) to = -1;
+        boolean off = a.stopped();   // engine off, goodbye said: nothing over that page, and no doors nor air after it (asked on 31 December 2026)
+        if (tw.reversing || off && a.leaving()) to = -1;
         else if (now < nearUntil && !sensorsShut && !(parked && unitOff(a, Popup.SENSORS)) && wanted(Popup.SENSORS)) to = Popup.SENSORS;
-        else if (now < doorsUntil && !a.leaving() && !doorsShut && wanted(Popup.DOORS)) to = Popup.DOORS;
-        else if (now < climateUntil && !a.leaving() && wanted(Popup.CLIMATE)) to = Popup.CLIMATE;
+        else if (now < doorsUntil && !off && !doorsShut && wanted(Popup.DOORS)) to = Popup.DOORS;
+        else if (now < climateUntil && !off && wanted(Popup.CLIMATE)) to = Popup.CLIMATE;
         if (to < 0 && shown != null && !tw.reversing && !a.whole() && !unitOff(a, what) && HomeService.unitOver(place(shown)) != null) {   // the unit's own window still lies under ours: it would show for a moment
             if (underAt == 0) underAt = now;
             if (now - underAt < SENSORS_MS + 500) { Ui.UI.postDelayed(refresh, 60); return; }   // the unit's radar counts its 3 s from the last message, ours from the last obstacle

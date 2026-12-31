@@ -501,7 +501,7 @@ final class Drive {
         s.append("\nRapports appris (tr/min pour 1 km/h) :");
         for (int i = 0; i < 6; i++) s.append("  ").append(i + 1).append(" = ").append(learnt[i] == 0 ? "--" : String.format(Locale.ROOT, "%.1f", learnt[i]));
         s.append(String.format(Locale.ROOT, "\nEn ce moment : %.0f tr/min, %.1f km/h, %d L, pente %.1f %%, affichée %s, montée %.0f m, descente %.0f m", rpm, speed, litres, slope * 100, Double.isNaN(shownSlope) ? "--" : String.format(Locale.ROOT, "%.1f %%", shownSlope * 100), up, down));
-        s.append(String.format(Locale.ROOT, "\nRéservoir : %d litres suivis, moyenne %s, correction %.2f", Math.max(0, edges.size() - 1), Double.isNaN(average()) ? "--" : String.format(Locale.ROOT, "%.1f", average()), trust()));
+        s.append(String.format(Locale.ROOT, "\nRéservoir : %d litres suivis (%.0f l en %.0f km), moyenne %s, correction %.2f", Math.max(0, edges.size() - 1), edges.isEmpty() ? 0f : edges.get(edges.size() - 1)[1] - edges.get(0)[1], edges.isEmpty() ? 0f : edges.get(edges.size() - 1)[0] - edges.get(0)[0], Double.isNaN(average()) ? "--" : String.format(Locale.ROOT, "%.1f", average()), trust()));
         return s.toString();
     }
 }

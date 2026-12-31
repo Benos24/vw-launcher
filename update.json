@@ -1,5 +1,5 @@
 {
-  "version": "5.4.8",
-  "apk": "releases/VW-Launcher-5.4.8.apk",
-  "notes": "• Au revoir : ne revient plus quand on remet le contact\n• Jour / nuit : la carte GPS change de couleur en même temps que l'accueil\n• Un balayage pendant le changement jour / nuit reste net\n• Diagnostic : note ce que dit la voiture après l'arrêt du moteur"
+  "version": "5.4.9",
+  "apk": "releases/VW-Launcher-5.4.9.apk",
+  "notes": "• Clair / sombre : tout l'écran change en une seule fois, avec la vraie carte\n• Au revoir : une tuile dit quelles portes sont ouvertes, plus d'écran de portes moteur coupé\n• Au revoir : volume ramené à 5 s'il était plus haut\n• Diagnostic : litres et kilomètres suivis pour la moyenne"
 }

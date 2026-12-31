@@ -548,6 +548,17 @@ final class Tw implements ServiceConnection {
     void setVolume(int v) { write(U_MUTE, 1, v); }
     void mute(boolean on) { write(U_MUTE, 0, on ? 1 : 0); }
 
+    /** For the next start: never louder than that. A lower level stays, a muted unit stays muted. True when it was louder. */
+    boolean quieter(int most) {
+        int l = level >= 0 ? level : volume;
+        if (l <= most) return false;
+        boolean silent = muted;
+        volumeAsked = SystemClock.elapsedRealtime();   // our own order: no volume page for it
+        setVolume(most);
+        if (silent) mute(true);
+        return true;
+    }
+
     private long stateAsked = -60_000, stateSaid;
     private int asks, tries;
 

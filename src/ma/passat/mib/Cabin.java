@@ -15,11 +15,12 @@ final class Cabin {
     /** Front left, front right, rear left, rear right, boot. */
     final boolean[] open = new boolean[5];
     boolean ajar;                  // one of them at least
+    boolean doorsTold;             // the car has said something about them since the key
     /** SYSTEM_DOOR, a setting of the unit for the boxes that mix the doors up: 1 front pair, 2 rear pair, 4 left pair, 8 right pair. */
     int swap;
 
     /** Key turned: a door may have been shut while the unit slept. The car is asked again. */
-    void forget() { java.util.Arrays.fill(open, false); ajar = false; }
+    void forget() { java.util.Arrays.fill(open, false); ajar = doorsTold = false; }
 
     private boolean doors(int b) {
         boolean[] d = new boolean[5];
@@ -28,6 +29,7 @@ final class Cabin {
     }
 
     private boolean doors(boolean[] d) {
+        doorsTold = true;
         int[][] pairs = {{0, 1}, {2, 3}, {0, 2}, {1, 3}};
         for (int i = 0; i < 4; i++) if ((swap >> i & 1) == 1) { boolean k = d[pairs[i][0]]; d[pairs[i][0]] = d[pairs[i][1]]; d[pairs[i][1]] = k; }
         if (java.util.Arrays.equals(d, open)) return false;
