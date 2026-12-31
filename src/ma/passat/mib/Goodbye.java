@@ -18,6 +18,8 @@ final class Goodbye extends Board {
     private final int look;
     private final boolean high;                              // over an app: the whole screen, else between the two bars
     private final Drawable car;
+    private boolean phone;                                   // seen on CarPlay since this page is there: it does not go back to « non détecté » while the link closes
+    java.util.function.BooleanSupplier linked;               // what the home screen knows of CarPlay: ZLINK may have said nothing since the launcher started (film of 31 December 2026)
 
     Goodbye(Context x, Tw tw, int look, boolean high) {
         super(x, tw == null ? null : tw.drive);
@@ -56,9 +58,10 @@ final class Goodbye extends Board {
         says("Rien oublié\u00A0?   Tél. mobile\u00A0?", mid, 537, 31, 500, soft);
         says("Tout le monde descendu\u00A0?", mid, 579, 31, 500, soft);
         float t = tw == null ? 14 : tw.outside();
+        phone |= tw == null || tw.phoneAboard() || linked != null && linked.getAsBoolean();
         tile(0, R.drawable.mo_brake, "Frein à main", b < 0 ? "--" : b == 1 ? "Desserré" : "Serré", b == 1);
         tile(1, R.drawable.mo_lights, "Feux", l < 0 ? "--" : l == 1 ? "Allumés" : "Éteints", l == 1);
-        tile(2, R.drawable.mo_phone, "Téléphone", tw == null || tw.phoneAboard() ? "Ne l'oubliez pas" : "Non détecté", tw == null || tw.phoneAboard());
+        tile(2, R.drawable.mo_phone, "Téléphone", phone ? "Ne l'oubliez pas" : "Non détecté", phone);
         tile(3, R.drawable.ms_thermometer, "Température extérieure", Float.isNaN(t) ? "--" : n(Math.round(t), 0) + "\u00A0°C", false);
     }
 

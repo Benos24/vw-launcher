@@ -56,6 +56,9 @@ final class Popups {
             doors++;
             doorsShut = false;
             doorsUntil = tw.cabin.ajar ? Long.MAX_VALUE : what == Popup.DOORS ? now + SHUT_MS : 0;   // « Tout est fermé » only to who was looking
+        } else if (about == Cabin.CLIMATE && tw.ended()) {   // the air says a last word when the key is taken out (film of 31 December 2026): no page for that
+            climates++;
+            a.keyOut();
         } else if (about == Cabin.CLIMATE) {
             climates++;
             if (kept[Popup.CLIMATE] != null) kept[Popup.CLIMATE].invalidate();   // beside the screen, but never late
@@ -99,7 +102,7 @@ final class Popups {
         if (tw.reversing) to = -1;
         else if (now < nearUntil && !sensorsShut && !(parked && unitOff(a, Popup.SENSORS)) && wanted(Popup.SENSORS)) to = Popup.SENSORS;
         else if (now < doorsUntil && !a.leaving() && !doorsShut && wanted(Popup.DOORS)) to = Popup.DOORS;
-        else if (now < climateUntil && wanted(Popup.CLIMATE)) to = Popup.CLIMATE;
+        else if (now < climateUntil && !a.leaving() && wanted(Popup.CLIMATE)) to = Popup.CLIMATE;
         if (to < 0 && shown != null && !tw.reversing && !a.whole() && !unitOff(a, what) && HomeService.unitOver(place(shown)) != null) {   // the unit's own window still lies under ours: it would show for a moment
             if (underAt == 0) underAt = now;
             if (now - underAt < SENSORS_MS + 500) { Ui.UI.postDelayed(refresh, 60); return; }   // the unit's radar counts its 3 s from the last message, ours from the last obstacle

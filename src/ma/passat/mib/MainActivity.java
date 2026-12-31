@@ -268,6 +268,7 @@ public class MainActivity extends Activity {
         wasStopped = false;
         ui.removeCallbacks(hideSheets);
         if (barSheet != null) barSheet.show(true);
+        if (!back || homePage != TILES || perfOn || passing != null) wakeStill();
         if (volumeSheet != null) { hold(volumeFrozen); if (volumeOpen) volumeSheet.show(true); shootSoon(1000); }
         if (carSheet != null && homePage != TILES) { place(homePage); carSheet.show(true); }
         monitor.run(homePage == MONITOR && !perfUp());
@@ -556,7 +557,6 @@ public class MainActivity extends Activity {
     private Goodbye bye;
     private boolean gone;                                     // key off
     private KeyOff keyOff;
-    private static final int BYE_MS = 45_000;                 // the unit goes dark before (about 20 s, 3 to 5 once the key is out, by eye): only for those who stay in the car
     private boolean byeSaid;                                  // goodbye already said for this stop
 
     /** The screen goes dark or comes back: whatever is left of the goodbye would be the first thing seen at the next start (film of 27 December 2026). */
@@ -566,13 +566,22 @@ public class MainActivity extends Activity {
 
     /** The unit only says that the key is off when its screen is already dark: the goodbye comes with the end of the engine. */
     private void onEngine(boolean on) {
-        if (on) { byeSaid = false; keyOff.back(); goodbyeOver(); return; }
+        if (on) { byeSaid = byeAgain = false; keyOff.back(); goodbyeOver(); return; }
         if (gone) return;
         keyOff.engine(tw.drive.on(SystemClock.elapsedRealtime()) ? tw.drive.rpm(SystemClock.elapsedRealtime()) : Float.NaN);
         goodbye();
     }
 
     boolean leaving() { return bye != null; }
+
+    private boolean byeAgain;                                 // shown a second time, key out
+    /** The key is taken out for good: said again to who had closed it with a finger, once. */
+    void keyOut() {
+        if (bye != null || byeAgain || gone) return;
+        byeAgain = true;
+        byeSaid = false;
+        goodbye();
+    }
 
     private void goodbye() {
         if (byeSaid) return;
@@ -598,32 +607,34 @@ public class MainActivity extends Activity {
         bye.tile = prefs.getInt("mon_tile", Monitor.NEON);
         bye.setBackground(ground(high ? 0 : px(88)));
         bye.setContentDescription("Au revoir");
+        bye.linked = () -> phoneLinked() || cur != null && isPhone(cur.pkg);
         bye.setOnTouchListener((v, e) -> { if (e.getActionMasked() == MotionEvent.ACTION_DOWN || e.getActionMasked() == MotionEvent.ACTION_OUTSIDE) ui.post(goodbyeOver); return true; });
         byeSheet = new Sheet(this, bye, service);
         byeSheet.place(r);
         byeSheet.show(true);
         popups.refresh();   // the door one opens to leave says nothing new: no window over it
-        ui.postDelayed(goodbyeOver, BYE_MS);
-        byeAt = SystemClock.elapsedRealtime();
+        byeSlept = slept();
         byeQuiet = false;
         ui.postDelayed(byeWatch, 300);
         keyOff.shown();
     }
 
-    private long byeAt;
-    private boolean byeQuiet;                                 // the car has gone quiet since: the key is out
+    private static final int BYE_DARK = 60_000;               // the car silent for that long: the panel is dark (15 to 25 s, by eye). Put away then, so that it is not the first thing seen at the next start
+    private long byeSlept;
+    private boolean byeQuiet;                                 // the car has gone quiet since
+    private static long slept() { return SystemClock.elapsedRealtime() - SystemClock.uptimeMillis(); }
 
     /**
-     * The unit cuts the light of its panel without a word to Android, and may not say either that the key is back (film of 30 December 2026: goodbye for 11 s at the start).
-     * The car says it: quiet for long = the screen is dark, put it away now; speaks again after a silence = the key is back.
+     * It stays as long as the unit is on (asked on 31 December 2026: a silence of 8 s used to close it, with the screen still lit).
+     * The unit may not say that the key is back (film of 30 December 2026: goodbye for 11 s at the start). The car does: it speaks steadily again after a silence.
      */
     private final Runnable byeWatch = this::byeWatch;
     private void byeWatch() {
         ui.removeCallbacks(byeWatch);
         if (bye == null) return;
-        long quiet = tw.quiet(), seen = SystemClock.elapsedRealtime() - byeAt;
-        if (quiet > 8000 && seen > 6000 || byeQuiet && quiet < 1500) { goodbyeOver(); return; }
-        if (quiet > 2500) byeQuiet = true;
+        if (byeQuiet && tw.talking() || slept() - byeSlept > 1000) { goodbyeOver(); return; }   // or the unit has slept meanwhile
+        if (tw.quiet() > BYE_DARK) { goodbyeOver(); return; }
+        if (tw.quiet() > 2500) byeQuiet = true;
         ui.postDelayed(byeWatch, 300);
     }
 
@@ -635,6 +646,7 @@ public class MainActivity extends Activity {
         byeSheet.remove();
         byeSheet = null;
         bye = null;
+        if (stillSheet != null) shootSoon(500);   // no picture of the map with the goodbye on it (seen in a film of the simulator, 31 December 2026)
         popups.refresh();
     }
 
@@ -643,11 +655,12 @@ public class MainActivity extends Activity {
         if (!on) {
             savePlace();
             if (!gone) { gone = true; keyOff.off(); }   // said twice when the unit goes from standby to sleep
-            goodbyeOver();   // the screen is already dark: left there, it was the first thing seen at the next start (films of 27 and 30 December 2026)
+            // the screen is dark, or about to be: left there, it was the first thing seen at the next start (films of 27 and 30 December 2026)
+            ui.postDelayed(goodbyeOver, getSystemService(android.os.PowerManager.class).isInteractive() ? 900 : 0);
             saveReport();
             return;
         }
-        gone = byeSaid = false;
+        gone = byeSaid = byeAgain = false;
         keyOff.back();
         goodbyeOver();
         popups.started();
@@ -676,15 +689,22 @@ public class MainActivity extends Activity {
         }
         handed = false;
         away = true;
-        bareFoot();
+        entered = false;
         ui.removeCallbacks(reserve);
         veil(false);
         dropOld();
         volumeGone();
         Turn.stop();
-        if (volumeSheet != null) { volumeSheet.show(false); stillSheet.show(false); }
-        if (barSheet != null) barSheet.show(false);
-        if (carSheet != null) { carSheet.show(false); drawerSheet.show(false); }
+        // Kept drawn beside the screen: coming back, they are only moved, all in the same picture. Made again one by one, the app still showed between them (film of 31 December 2026).
+        prepareFoot();
+        bareFoot();
+        if (volumeSheet != null) {
+            volumeSheet.show(false);
+            if (carSheet != null && homePage == TILES && !perfOn) { still.veil = c -> drawTiles(c, homePages[0]); still.asleep = true; still.setAlpha(1); still.invalidate(); stillSheet.standBy(); }
+            else stillSheet.show(false);
+        }
+        if (barSheet != null) barSheet.standBy();
+        if (carSheet != null) { carSheet.standBy(); drawerSheet.show(false); }
         dropPerformance();   // the map is not our business any more: nothing else is settled
     }
 
@@ -701,7 +721,7 @@ public class MainActivity extends Activity {
     /** keep: the bar and the car page stay a moment, else the tiles show up while the screen is rebuilt. */
     private void removeSheets(boolean keep) {
         ui.removeCallbacks(hideSheets);
-        if (passing == null) bareFoot();
+        if (passing == null) removeFoot();
         dropOld();
         volumeGone();
         Turn.stop();
@@ -725,16 +745,16 @@ public class MainActivity extends Activity {
         boolean on = !day;
         boolean calm = !camera && !tw.reversing && !volumeFrozen && !volumeOpen && !touching && still != null && still.veil == null && !again && (toDay == null || !toDay.isRunning());
         if (!calm) { setDay(on); return; }
+        askNight(on);            // the map needs half a second: asked at the tap
         Turn.run(() -> {
             prefs.edit().putBoolean("day", on).apply();
             day = on;
-            boolean map = matchNight() && nav.shown && homePage == 0 && !covered();
+            if (toDay != null) toDay.cancel();
             recolour(on ? 1 : 0, null);
             stillOld = false;
             if (stillSheet != null) { hold(false); still.clear(); shootSoon(1500); }
             sign.run();
-            return map ? 560 : 0;   // the map follows by itself about 0.55 s later
-        }, () -> setDay(on));
+        });
     }
 
     /** Day or night, in one go: every colour slides to its other value, on the spot. */
@@ -743,10 +763,9 @@ public class MainActivity extends Activity {
         day = on;
         if (toDay != null) toDay.cancel();
         toDay = android.animation.ValueAnimator.ofFloat(light, on ? 1 : 0);
-        // the map follows by itself about 0.55 s later (filmed in the car, Waze): slide until then, so that everything changes together
+        // the map follows by itself about 0.55 s later (filmed in the car, Waze): nobody waits for it, the button answers at once
         boolean map = matchNight() && nav.shown && homePage == 0 && !covered();
-        toDay.setDuration(map ? 540 : 200);
-        if (map) toDay.setInterpolator(new android.view.animation.AccelerateInterpolator(1.5f));
+        toDay.setDuration(200);
         View aside = carSheet != null && homePage == 0 && !covered() ? carPager : null;   // ready beside the screen: coloured once, at the end
         toDay.addUpdateListener(a -> {
             float at = (float) a.getAnimatedValue();
@@ -779,7 +798,9 @@ public class MainActivity extends Activity {
     private Boolean asked;   // day or night last asked from the unit
 
     /** Maps and Waze follow Android's own day and night: it is made to follow ours. Asked once, the unit may refuse. True when asked now. */
-    private boolean matchNight() {
+    private boolean matchNight() { return askNight(day); }
+
+    private boolean askNight(boolean day) {
         if (!prefs.getBoolean("gps_night", true)) { asked = null; return false; }
         if (asked != null && asked == day) return false;
         asked = day;
@@ -856,6 +877,7 @@ public class MainActivity extends Activity {
         else {
             // the map must not show through
             homePages[CAR].setBackground(ground(px(88)));
+            homePages[CAR].setLayerType(View.LAYER_TYPE_HARDWARE, null);   // its lights, car and texts are one picture while it slides: nothing to paint again
             monitor.setBackground(ground(px(88)));
             perf.setBackground(ground(px(88)));
             carPager = new HomePager(this);
@@ -1465,6 +1487,7 @@ public class MainActivity extends Activity {
     private float pageAt(int i, float at) { return i == 0 && carSheet != null ? 0 : at + i * homePager.getWidth(); }
 
     private final Runnable pagesSettled = () -> {
+        Flow.stop();
         topAt(perfOn ? 1 : homePage);
         monitor.run(homePage == MONITOR && !gone() && !perfUp() && !tw.reversing);
         if (volumeFrozen) hold(true); else shootSoon(350);
@@ -1502,6 +1525,7 @@ public class MainActivity extends Activity {
             ui.removeCallbacks(pagesSettled);
             homePages[TILES].animate().cancel(); homePages[CAR].animate().cancel();   // a new swipe takes over the one still sliding, from where it is; « Conduite / État » goes on leaving
             base = homePages[1].getTranslationX() - homePager.getWidth();
+            Flow.start();
             if (carSheet != null) carSheet.show(true);
             stopTap(e);
         }
@@ -2925,7 +2949,7 @@ public class MainActivity extends Activity {
 
     /** The tiles page, at rest, with nothing of ours over it. */
     private boolean shootable() {
-        return !paused && !popups.open() && still.veil == null && homePage == 0 && !covered() && !touching && !volumeFrozen && !tw.reversing && !pulling && !Ui.dialogOpen() && !Turn.on() && (toDay == null || !toDay.isRunning())
+        return !paused && !popups.open() && !leaving() && still.veil == null && homePage == 0 && !covered() && !touching && !volumeFrozen && !tw.reversing && !pulling && !Ui.dialogOpen() && !Turn.on() && (toDay == null || !toDay.isRunning())
                 && drawer != null && drawer.getVisibility() != View.VISIBLE && homePages[1].getTranslationX() >= homePager.getWidth();
     }
 
@@ -2950,16 +2974,27 @@ public class MainActivity extends Activity {
      */
     private long resumedAt;     // Android says "top" later than "resumed"
 
+    /** The tiles painted for the way back are not wanted after all. */
+    private void wakeStill() {
+        if (still == null || !still.asleep) return;
+        still.asleep = false;
+        still.veil = null;
+        still.invalidate();
+    }
+
     boolean veil(boolean on) {
         if (!on && passing != null) return false;   // it hides that app until we are back
         if (!on) bareFoot();
         ui.removeCallbacks(unveil);
-        if (stillSheet == null || on && (carSheet == null || passing == null && (homePage != 0 || covered() || paused) || passing == null && !topResumed && SystemClock.elapsedRealtime() - resumedAt > 3000 || tw.reversing)) return false;
+        if (stillSheet == null || on && (carSheet == null || passing == null && (homePage != 0 || covered() || paused) || passing == null && !topResumed && SystemClock.elapsedRealtime() - resumedAt > 3000 || tw.reversing)) { if (stillSheet != null && still.asleep) { wakeStill(); hold(volumeFrozen); } return false; }
         if (!on && still.veil == null) return false;
+        boolean painted = on && still.veil != null && still.asleep;   // ready beside the screen since the driver left
+        still.asleep = false;
         still.veil = on ? c -> drawTiles(c, homePages[0]) : null;
         if (!on) still.pinned = false;
         still.invalidate();
         if (!on) { hold(volumeFrozen); return false; }
+        if (painted) hold(volumeFrozen);
         ui.postDelayed(() -> { if (stillSheet != null && !paused) hold(volumeFrozen); }, 32);   // painted first: a window moved at once still shows what it had
         ui.postDelayed(unveil, 720);
         return true;
@@ -2969,6 +3004,7 @@ public class MainActivity extends Activity {
 
     private void unveil() {
         if (shrinking || stillSheet == null || still.veil == null || passing != null) return;
+        if (coming()) { ui.postDelayed(unveil, 60); return; }
         if (volumeFrozen) veil(false);
         else still.animate().alpha(0).setDuration(140).withEndAction(() -> veil(false)).start();
     }
@@ -3761,7 +3797,7 @@ public class MainActivity extends Activity {
         mediaTitle.setTag(key);
         int wide = logo ? LOGO : COVER, w = px(MUSIC_TEXT + COVER - wide - SONG_EDGE);
         if (mediaArt.getLayoutParams().width != px(wide)) { mediaArt.getLayoutParams().width = px(wide); mediaArt.requestLayout(); }
-        int size = 30, high = 0;
+        int size = 24, high = 0;   // 46 and 30 were tried in the car: far too large (31 December 2026)
         if (!artist.isEmpty()) {
             while (size > 16 && !holds(mediaArtist, artist, size, w, size > 21 ? 1 : 2, px(SONG / 2))) size--;
             high = tall(mediaArtist, artist, size, w, 2) + px(4);
@@ -3770,7 +3806,7 @@ public class MainActivity extends Activity {
         mediaArtist.setText(artist);
         mediaArtist.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px(size));
         mediaArtist.setVisibility(artist.isEmpty() ? View.GONE : View.VISIBLE);
-        int big = 46;
+        int big = 34;
         while (big > 17 && !holds(mediaTitle, title, big, w, big > 24 ? 2 : 3, px(SONG) - high)) big--;
         mediaTitle.setMaxLines(big > 24 ? 2 : 3);   // too long even at the smallest size: cut, never smaller
         mediaTitle.setText(title);
@@ -4196,7 +4232,7 @@ public class MainActivity extends Activity {
 
     /** Shown by the settings screen; kept in preferences because it lives in another activity. */
     private void saveReport() {
-        prefs.edit().putString("report", tw.report() + players() + keyOff.report() + "\n\nMONITEUR\n" + tw.carReport() + "\nAltitude GPS - mer : " + (geoidKnown ? Math.round(geoid) + " m" : "inconnue") + "\n" + popups.report() + "\n\nNAVIGATION\n" + nav.report() + "\nFenêtres libres : " + freeformSupported() + "  pages au-dessus de la carte : " + (carSheet != null)
+        prefs.edit().putString("report", tw.report() + players() + keyOff.report() + "\n" + Turn.report() + "\n" + Flow.report() + "\n\nMONITEUR\n" + tw.carReport() + "\nAltitude GPS - mer : " + (geoidKnown ? Math.round(geoid) + " m" : "inconnue") + "\n" + popups.report() + "\n\nNAVIGATION\n" + nav.report() + "\nFenêtres libres : " + freeformSupported() + "  pages au-dessus de la carte : " + (carSheet != null)
                 + "\n\nJour / nuit : launcher " + (day ? "jour" : "nuit") + ", Android " + (androidNight() ? "nuit" : "jour") + ", GPS " + (prefs.getBoolean("gps_night", true) ? "suit" : "libre") + ", thèmes d'origine " + (Tw.themed(this) ? "actifs" : "non") + "\nMétéo : " + weatherState
                 + "\n\nÉcran : Android " + android.os.Build.VERSION.RELEASE + " (niveau " + android.os.Build.VERSION.SDK_INT + ")  " + android.os.Build.DISPLAY).apply();
     }
@@ -4283,23 +4319,42 @@ public class MainActivity extends Activity {
 
     /** A copy of the bottom bar over whatever lies on the real one. */
     private void coverFoot() {
-        if (footSheet != null || foot.getWidth() == 0) return;
-        View bar = foot;
-        View copy = new View(this) {
-            @Override protected void onDraw(Canvas c) { bar.draw(c); postInvalidateOnAnimation(); }   // a few seconds: presses, colours and temperature show on it too
+        prepareFoot();
+        if (footSheet == null || footOn) return;
+        footOn = true;
+        footCopy.invalidate();
+        footSheet.show(true);
+        footSheet.cover(camera);
+    }
+
+    private boolean footOn;
+    private View footCopy, footOf;
+
+    /** Drawn beside the screen. */
+    private void prepareFoot() {
+        if (footSheet != null && footOf != foot) removeFoot();   // the bar of a screen built again since
+        if (footSheet != null) { footCopy.invalidate(); return; }
+        if (foot == null || foot.getWidth() == 0) return;
+        View bar = footOf = foot;
+        View copy = footCopy = new View(this) {
+            @Override protected void onDraw(Canvas c) { bar.draw(c); if (footOn) postInvalidateOnAnimation(); }   // a few seconds: presses, colours and temperature show on it too
             @Override public boolean onTouchEvent(MotionEvent e) { return bar.dispatchTouchEvent(e); }
         };
         int[] p = new int[2];
         bar.getLocationOnScreen(p);
         footSheet = new Sheet(this, copy, !Settings.canDrawOverlays(this));
         footSheet.place(new android.graphics.Rect(p[0], p[1], p[0] + bar.getWidth(), p[1] + bar.getHeight()));
-        footSheet.show(true);
-        footSheet.cover(camera);
+        footSheet.standBy();
     }
+
+    private boolean entered = true;    // Android has finished bringing this screen back
+    @Override public void onEnterAnimationComplete() { super.onEnterAnimationComplete(); entered = true; }
+    /** The app that leaves may still be seen where nothing of ours lies: slower on a busy unit. */
+    private boolean coming() { return !entered && SystemClock.elapsedRealtime() - resumedAt < 2500; }
 
     private boolean away;          // our windows were taken off for another app
     private final Runnable settled = this::settled;
-    private void settled() { if (!shrinking && passing == null && (still == null || still.veil == null)) bareFoot(); }
+    private void settled() { if (coming()) { ui.postDelayed(settled, 60); return; } if (!shrinking && passing == null && (still == null || still.veil == null)) bareFoot(); }
 
     private boolean shrinking;     // the map leaves the whole screen for its tile
 
@@ -4323,8 +4378,16 @@ public class MainActivity extends Activity {
     private void bareFoot() {
         shrinking = false;
         ui.removeCallbacks(shrunk);
+        footOn = false;
+        if (footSheet != null) footSheet.standBy();
+    }
+
+    /** With the bar it copies. */
+    private void removeFoot() {
+        bareFoot();
         if (footSheet != null) footSheet.remove();
         footSheet = null;
+        footCopy = footOf = null;
     }
 
     /** Opens the app full screen under our own windows, which stay, then comes back in front of it. */

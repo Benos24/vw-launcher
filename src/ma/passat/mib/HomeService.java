@@ -100,6 +100,7 @@ public class HomeService extends AccessibilityService {
         try {
             s.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, s.getMainExecutor(), new TakeScreenshotCallback() {
                 @Override public void onSuccess(ScreenshotResult r) {
+                    Turn.pictureCame();
                     try (android.hardware.HardwareBuffer b = r.getHardwareBuffer()) { to.accept(android.graphics.Bitmap.wrapHardwareBuffer(b, r.getColorSpace())); }
                 }
                 @Override public void onFailure(int error) { to.accept(null); }

@@ -617,6 +617,8 @@ final class Tw implements ServiceConnection {
         else if (what == U_RDS && o instanceof String) { onRds((String) o, a2); l.onMedia(); }
         else if (what == U_BOX && a1 == BOX_CAR && o instanceof byte[]) {   // several times a second
             long now = SystemClock.elapsedRealtime();
+            if (now - carAt > 2000) { talkAt = now; talks = 0; }
+            talks++;
             carAt = now;
             drive.frame((byte[]) o, Math.min(now, sentAt));   // the time it came, not the time the screen was free to read it: the timers and the acceleration depend on it
             engine(Math.min(now, sentAt));
@@ -637,6 +639,12 @@ final class Tw implements ServiceConnection {
     private long carAt;          // last word of the car, whatever it says
     /** ms since the car said anything. The clock goes on while the unit sleeps. */
     long quiet() { return SystemClock.elapsedRealtime() - carAt; }
+    private long talkAt;         // start of what it is saying now, after a silence
+    private int talks;
+    /** It speaks steadily again: the key is back. A word or two is what it says when the key is taken out. */
+    boolean talking() { return quiet() < 1500 && talks >= 3 && carAt - talkAt >= 900; }
+    /** The driver has stopped the engine and the car says nothing any more. */
+    boolean ended() { return stopped && quiet() > 2500 && quiet() < 45_000; }   // later it is the next start
 
     private boolean stopped;     // engine stopped by the driver, key perhaps still there
 

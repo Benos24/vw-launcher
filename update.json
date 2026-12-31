@@ -1,5 +1,5 @@
 {
-  "version": "5.4.6",
-  "apk": "releases/VW-Launcher-5.4.6.apk",
-  "notes": "• Au revoir : ne reste plus affiché à l'allumage\n• Titres CarPlay plus grands\n• Nouveaux fonds et nouvelles barres, couleurs plus discrètes, jour et nuit\n• Passage nuit / jour plus fluide\n• Performance : double appui au milieu = plein écran, double appui = retour\n• En plein écran, volume, clim, radar et portes s'affichent dans une barre en bas, les jauges restent visibles\n• Panneau de volume d'origine mieux caché\n• Nombreuses petites corrections"
+  "version": "5.4.7",
+  "apk": "releases/VW-Launcher-5.4.7.apk",
+  "notes": "• Au revoir : reste affiché jusqu'à l'extinction du poste, un appui le ferme\n• Clé retirée : la page Clim ne s'ouvre plus à la place\n• Téléphone mieux détecté avec CarPlay\n• Titres CarPlay un peu plus petits\n• Passage nuit / jour plus rapide\n• Retour vers l'accueil plus propre\n• Diagnostic : mesure des balayages et du passage nuit / jour"
 }
