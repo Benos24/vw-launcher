@@ -42,7 +42,7 @@ public class R1 extends BroadcastReceiver {
                 p.setColor(-1); p.setTextSize(30); k.drawText("" + level, 610, 84, p);
             }
         };
-        WindowManager.LayoutParams p = new WindowManager.LayoutParams(700, 144, 0, 0, 2002, 40 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT);
+        WindowManager.LayoutParams p = new WindowManager.LayoutParams(700, 144, 0, 0, 2003 /* « systeme » pour Android, comme le 2008 du vrai ; 2002 passait pour une appli */, 40 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT);
         p.gravity = Gravity.TOP; p.y = i.getIntExtra("haut", 58); p.setFitInsetsTypes(0);
         w.addView(shown, p);
     }

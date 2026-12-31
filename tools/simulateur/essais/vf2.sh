@@ -1,0 +1,7 @@
+# fenetres laissees « D'origine » (2) et celles du poste allumees : en plein ecran la bande parle quand meme, hors plein ecran rien de nous. Reglages remis a la fin
+. /data/local/tmp/lib.sh; . /data/local/tmp/reglage.sh; logcat -c; dd() { d 0,0,50,$1,$2 0,150,50,$1,$2; }; f() { b --ei boite $1 --es octets "$2"; }
+cp $X /data/local/tmp/avant2.xml; A1=$(settings get system SYSTEM_DOOR2); A2=$(settings get system AIR_POPUP_WINDOW); settings put system SYSTEM_DOOR2 1; settings put system AIR_POPUP_WINDOW 1
+input keyevent HOME; sleep .5; kill -STOP $(pidof $P); { grep -v -e 'name="pop_doors"' -e 'name="pop_climate"' -e "</map>" $X; echo '<int name="pop_doors" value="2" /><int name="pop_climate" value="2" />'; echo "</map>"; } > neuf.xml; cat neuf.xml > $X; kill -9 $(pidof $P); sleep .4; input keyevent HOME; sleep 7; page 0
+t 899 676; sleep 1.6; dd 640 300; sleep 2.2; f 65 "01 21"; sleep 1.2; s vf_1bande_porte; b --ei vol 9; sleep .8; s vf_2volume_sur_porte; sleep 3.2
+dd 640 300; sleep 1.6; s vf_3sorti_rien; f 65 "01 20"; sleep .5; dd 640 300; sleep 2; f 33 "45 74 05 0a 02"; sleep 1.2; s vf_4bande_clim
+cat /data/local/tmp/avant2.xml > $X; settings put system SYSTEM_DOOR2 $A1; settings put system AIR_POPUP_WINDOW $A2; kill -9 $(pidof $P); sleep .4; input keyevent HOME; sleep 5; cmp $X /data/local/tmp/avant2.xml >/dev/null || grep -c pop_doors $X; dumpsys accessibility | grep -c "Bound services:{Service"; fin

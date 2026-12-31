@@ -50,6 +50,8 @@ abstract class Board extends View {
 
     // The mockup has its pages from 85 to 636. This one fills its own place: the unit keeps a strip for its bar, and Ui.scale shrinks with it.
     float scale() { return near ? getWidth() / 480f : Math.min(getWidth() / 1280f, getHeight() / 551f); }
+    /** Of the pictures kept: finer than the page when they are shown enlarged. */
+    float crisp() { return scale(); }
     float x(MotionEvent e) { return e.getX() / scale() - left(); }
     float y(MotionEvent e) { return e.getY() / scale() - top(); }
     float left() { return near ? -800 : (getWidth() / scale() - 1280) / 2; }
@@ -122,6 +124,14 @@ abstract class Board extends View {
         tones();
         p.setColorFilter(floorTint);
         picture(FLOORS[i], near ? 0 : -left(), near ? 85 : -top(), near ? 1280 : getWidth() / k, near ? 551 : getHeight() / k, (1 - Ui.light) * alpha);
+        p.setColorFilter(null);
+    }
+
+    void floor(int i, float x, float y, float w, float h) {
+        if (Ui.light >= 1) return;
+        tones();
+        p.setColorFilter(floorTint);
+        picture(FLOORS[i], x, y, w, h, 1 - Ui.light);
         p.setColorFilter(null);
     }
 
@@ -372,7 +382,7 @@ abstract class Board extends View {
 
     /** Icon as a stencil, drawn once at its size on the screen and coloured by the pen. */
     void glyph(int res, float cx, float cy, float size, int col) {
-        float k = scale();
+        float k = crisp();
         int side = Math.max(1, Math.round(size * k)), key = (res & 0xFFFF) << 12 | side;   // never the same for two icons, whatever their sizes
         Bitmap b = GLYPHS.get(key);
         if (b == null) {

@@ -61,14 +61,22 @@ final class Ui {
 
     /** A blue of the first theme in the hue of the colour chosen, as dark and as strong as it was. accent: in the shade of either mode. */
     static int tone(int c, int accent) {
-        if (accent == 0xFF2ED0EE || accent == 0xFF0074B8) return c;
         float[] a = new float[3], h = new float[3];
         Color.colorToHSV(accent, a);
         Color.colorToHSV(c, h);
+        boolean behind = h[2] < .45f || h[1] < .35f;   // dark or pale: a background, a frame. Greys with only a breath of the colour (30 December 2026: "the red is too dominant")
+        if (!behind && (accent == 0xFF2ED0EE || accent == 0xFF0074B8)) return c;
         h[0] = a[0];
+        if (behind) h[1] *= .12f;
         if (a[1] < .15f || accent == 0xFF33444F) h[1] *= .12f;   // white: greys
         return Color.HSVToColor(c >>> 24, h);
     }
+
+    /** The colour chosen, held back: what only lights or surrounds. */
+    static int soft(int accent) { return mix(accent, 0xFF9AA0AA, .55f); }
+
+    /** Light of the studio around the car: grey, with hardly any of the colour. A red held back only halfway turned mauve. */
+    static int air(int accent) { return mix(accent, 0xFF9AA0AA, .95f); }
 
     /** Red, orange, yellow and pink are also what an alert or a released handbrake is said with. */
     static boolean alarming(int accent) {
@@ -306,11 +314,12 @@ final class Ui {
     static final class Duo extends Drawable {
         private final Drawable night, byDay;
         private final boolean seeThrough;
+        float strength = 1;                                  // laid over something else, on its way
         Duo(Drawable night, Drawable byDay, boolean seeThrough) { this.night = night; this.byDay = byDay; this.seeThrough = seeThrough; DUOS.add(this); }
         @Override protected void onBoundsChange(android.graphics.Rect b) { night.setBounds(b); byDay.setBounds(b); }
         @Override public void draw(android.graphics.Canvas c) {
-            if (light < 1) { night.setAlpha(seeThrough ? Math.round(255 * (1 - light)) : 255); night.draw(c); }
-            if (light > 0) { byDay.setAlpha(Math.round(255 * light)); byDay.draw(c); }
+            if (light < 1) { night.setAlpha(Math.round(255 * strength * (seeThrough ? 1 - light : 1))); night.draw(c); }
+            if (light > 0) { byDay.setAlpha(Math.round(255 * strength * light)); byDay.draw(c); }
         }
         @Override public void getOutline(android.graphics.Outline o) { night.getOutline(o); }
         @Override public int getIntrinsicWidth() { return night.getIntrinsicWidth(); }
@@ -318,56 +327,6 @@ final class Ui {
         @Override public void setAlpha(int a) { }
         @Override public void setColorFilter(android.graphics.ColorFilter f) { }
         @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
-    }
-
-    /**
-     * Light of the bars, measured on photos of the original MIB screen: the colour is born on the edge towards the pages, brightest in the middle,
-     * and dies before the other edge and before both ends.
-     */
-    static final class BarGlow extends Drawable {
-        private static final float[] DOWN = {0, .15f, .3f, .5f, .7f, .85f}, DEEP = {1, .8f, .58f, .3f, .1f, 0};
-        private static final float[] ACROSS = {0, .07f, .2f, .34f, .44f, .5f, .56f, .66f, .8f, .93f, 1}, WIDE = {0, 0, .36f, .6f, .84f, 1, .84f, .6f, .36f, 0, 0};
-        private static android.graphics.Bitmap shape;   // drawn once, then only tinted: as shaders, the many pictures of the settings kept the graphics chip busy
-        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG | android.graphics.Paint.DITHER_FLAG);
-        private final int alpha;
-        private final boolean top;   // born at the top of the bar (bottom bar) or at its bottom (top bar)
-        BarGlow(int colour, boolean top, float strength) {
-            this.top = top;
-            alpha = Math.round(255 * strength);
-            p.setColor(alpha << 24 | colour & 0xFFFFFF);
-        }
-
-        private static android.graphics.Bitmap shape() {
-            if (shape != null) return shape;
-            int w = 640, h = 88;
-            int[] v = new int[DEEP.length], a = new int[WIDE.length];
-            for (int i = 0; i < v.length; i++) v[i] = Math.round(255 * DEEP[i]) << 24;
-            for (int i = 0; i < a.length; i++) a[i] = Math.round(255 * WIDE[i]) << 24;
-            android.graphics.Shader.TileMode clamp = android.graphics.Shader.TileMode.CLAMP;
-            android.graphics.Paint q = new android.graphics.Paint();
-            q.setShader(new android.graphics.ComposeShader(new android.graphics.LinearGradient(0, 0, 0, h, v, DOWN, clamp),
-                    new android.graphics.LinearGradient(0, 0, w, 0, a, ACROSS, clamp), android.graphics.PorterDuff.Mode.DST_IN));
-            android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ALPHA_8);
-            new android.graphics.Canvas(b).drawRect(0, 0, w, h, q);
-            return shape = b;
-        }
-
-        @Override public void draw(android.graphics.Canvas c) {
-            android.graphics.Rect b = getBounds();
-            c.save();
-            if (!top) c.scale(1, -1, 0, b.exactCenterY());
-            c.drawBitmap(shape(), null, b, p);
-            c.restore();
-        }
-        @Override public void setAlpha(int a) { p.setAlpha(alpha * a / 255); }
-        @Override public void setColorFilter(android.graphics.ColorFilter f) { }
-        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
-    }
-
-    /** A whole bar, black or pale, with its light. colour: already in the shade of the mode. */
-    static Drawable bar(int colour, boolean top, boolean byDay) {
-        return new android.graphics.drawable.LayerDrawable(new Drawable[]{byDay ? dayBar(colour) : new android.graphics.drawable.ColorDrawable(0xFF000000),
-                new BarGlow(colour, top, byDay ? top ? .4f : .24f : top ? .56f : .3f)});
     }
 
     private static int darker(int c, float k) {
@@ -393,47 +352,6 @@ final class Ui {
         }
     }
 
-    /** Pale bar of the day mode. */
-    private static int[] tones(int accent, int... c) { for (int i = 0; i < c.length; i++) c[i] = tone(c[i], accent); return c; }
-
-    static GradientDrawable dayBar(int accent) { return new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, tones(accent, 0xFFC0D3DF, 0xFFCCDBE4, 0xFFD9E3E9, 0xFFC8D7E0)); }
-
-    /** Night background of the home screens: almost black, with the light of the colour chosen rising from the bottom bar and a little from the top one. w, h: the whole screen; y: top of the view on it. */
-    static final class Ground extends Drawable {
-        private static android.graphics.Bitmap shape;   // drawn once, then only tinted
-        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG | android.graphics.Paint.DITHER_FLAG);
-        private final android.graphics.RectF all;
-        private final int base;
-        Ground(float w, float h, float y, int accent) {
-            all = new android.graphics.RectF(0, -y, w, h - y);
-            base = scale(accent, .045f);
-            p.setColor(glow(accent, .3f));
-        }
-
-        private static android.graphics.Bitmap shape() {
-            if (shape != null) return shape;
-            int w = 320, h = 180;
-            int[] a = new int[w * h];
-            for (int i = 0; i < a.length; i++) {
-                float x = (i % w + .5f) / w - .5f, y = ((i / w + .5f) / h - .122f) / .756f;   // 0 to 1 between the two bars
-                double low = Math.exp(-x * x / .36) * Math.pow(Math.max(0, Math.min(1, (y - .12f) / .88f)), 2.2), high = .4 * Math.exp(-x * x / .2) * Math.pow(Math.max(0, 1 - Math.max(0, y) / .45), 2);
-                a[i] = (int) Math.round(255 * Math.min(1, low + high)) << 24;
-            }
-            android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(a, w, h, android.graphics.Bitmap.Config.ARGB_8888);
-            return shape = b.extractAlpha();
-        }
-
-        @Override public void draw(android.graphics.Canvas c) {
-            c.save();
-            c.clipRect(getBounds());
-            c.drawColor(base);
-            c.drawBitmap(shape(), null, all, p);
-            c.restore();
-        }
-        @Override public void setAlpha(int a) { }
-        @Override public void setColorFilter(android.graphics.ColorFilter f) { }
-        @Override public int getOpacity() { return android.graphics.PixelFormat.OPAQUE; }
-    }
 
     /** From one opaque colour to another. */
     static int mix(int a, int b, float k) {
@@ -446,22 +364,6 @@ final class Ui {
     static int glow(int accent, float strength) {
         float luma = .299f * (accent >> 16 & 255) + .587f * (accent >> 8 & 255) + .114f * (accent & 255);
         return Math.round(255 * strength * Math.max(.5f, Math.min(1, 125 / luma))) << 24 | accent & 0xFFFFFF;
-    }
-
-    /** Day background. It is laid out on the whole screen, so the car page, a window of its own, continues it without a seam. */
-    static final class Sky extends Drawable {
-        private final android.graphics.Paint p = new android.graphics.Paint();
-        private final float w, h, x, y;   // screen size, place of the view on it
-        Sky(float w, float h, float y, int accent) {
-            this.w = w; this.h = h; this.x = 0; this.y = y;
-            p.setDither(true);
-            p.setShader(new android.graphics.LinearGradient(-x, -y, w - x, h - y, tones(accent, 0xFFB3C8D6, 0xFFC6D6E0, 0xFFD0DCE3, 0xFFBCCDD8),
-                    new float[]{0, .42f, .68f, 1}, android.graphics.Shader.TileMode.CLAMP));
-        }
-        @Override public void draw(android.graphics.Canvas c) { c.drawRect(getBounds(), p); }
-        @Override public void setAlpha(int a) { p.setAlpha(a); }
-        @Override public void setColorFilter(android.graphics.ColorFilter f) { }
-        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
     }
 
     static void init(Activity a) {
@@ -611,8 +513,8 @@ final class Ui {
 
     /** Black of the NEON tiles: never flat, a barely visible run from a dark grey with a touch of the light of the edge down to black (nearly white by day). */
     static int neonFace(int line, boolean light, boolean low) {
-        int base = light ? low ? 0xFFEDF2F6 : 0xFFFFFFFF : low ? 0xFF07090B : 0xFF15191E;
-        float k = light ? .02f : low ? .02f : .06f;
+        int base = light ? low ? 0xFFEDF2F6 : 0xFFFFFFFF : low ? 0xFF0B0C0E : 0xFF1A1C20;
+        float k = light ? .02f : low ? .01f : .03f;
         int o = 0xFF;
         for (int s = 16; s >= 0; s -= 8) o = o << 8 | Math.round((base >> s & 255) * (1 - k) + (line >> s & 255) * k);
         return o;
@@ -623,7 +525,7 @@ final class Ui {
         p.setStyle(android.graphics.Paint.Style.STROKE);
         for (int i = 0; i < 5; i++) {
             p.setStrokeWidth((i == 4 ? 1.5f : 11 - 2.5f * i) * u);
-            p.setColor(colour & 0xFFFFFF | Math.round((i == 4 ? 140 : 14) * alpha) << 24);
+            p.setColor((i == 4 ? colour : soft(colour)) & 0xFFFFFF | Math.round((i == 4 ? 112 : 6) * alpha) << 24);
             c.drawRoundRect(r, k, k, p);
         }
         p.setStyle(android.graphics.Paint.Style.FILL);

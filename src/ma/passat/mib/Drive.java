@@ -35,7 +35,7 @@ final class Drive {
     // The unit only tells that the key is off once its screen is dark: the engine tells it before.
     private boolean ran;                              // the engine has turned since the last stop
     private long stillAt;                             // first frame of an engine that does not turn any more, 0 = it turns
-    private static final int TURNS = 400, MUTE = 3000, MUTE_STILL = 1800;   // rpm; silence of the box in ms (1.7 s at most was seen while driving)
+    private static final int TURNS = 400, MUTE = 3000, MUTE_STILL = 1800, GONE = 6000;   // rpm; silence of the box in ms (1.7 s at most was seen while driving)
 
     boolean ran() { return ran; }
 
@@ -45,6 +45,7 @@ final class Drive {
      */
     boolean stopped(long now) {
         if (!ran || speed >= 1) return false;
+        if (now - engineAt > GONE) { ran = false; return false; }   // seen long after: the unit slept meanwhile, nobody is leaving any more
         boolean quiet = now - engineAt > (rpm < TURNS ? MUTE_STILL : MUTE);
         if (!quiet && (stillAt == 0 || now - stillAt < 900)) return false;
         ran = false;
@@ -126,6 +127,7 @@ final class Drive {
         float dt = live(now) ? (now - engineAt) / 1000f : 0;
         if (dt == 0 && now - engineAt > SILENT) { speeds.clear(); accel = 0; shownFlow = 0; }
         if (speeds.isEmpty()) base = now;
+        if (now - engineAt > GONE) { ran = false; stillAt = 0; }   // another start: that stop is over
         if (r >= 500) { ran = true; stillAt = 0; } else if (r < TURNS && stillAt == 0) stillAt = now;
         rpm = r; volts = bat; km = dist; service.odometer(dist);
         if (r > maxRpm) maxRpm = r;

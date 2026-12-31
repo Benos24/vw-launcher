@@ -26,6 +26,7 @@ final class Preview extends View {
     private final int what;
     boolean day, h24 = true, metal = true, left, bare, black, own;   // left: the buttons of the top bar on the left; metal: the apps of the bottom bar like the fixed buttons; bare: no player; black: plain night background
     boolean mediaTop;   // the player above weather and compass
+    int ground;         // Paper.STUDIO...
     int info;   // beside the clock: 1 date, 2 temperature, 3 both
     int accent, player, tiles;   // accent: already in the shade of the mode
     String title = "";
@@ -55,12 +56,10 @@ final class Preview extends View {
     }
 
     private void paper(float w, float h) {
-        Drawable under = day ? new Ui.Sky(w, h, 0, accent) : black ? new android.graphics.drawable.ColorDrawable(0xFF000000) : new Ui.Ground(w, h, 0, accent);
+        Drawable under = !day && black ? new android.graphics.drawable.ColorDrawable(0xFF000000) : new Paper(w, h, 0, accent, day, ground);
         under.setBounds(0, 0, (int) w, (int) h);
         under.draw(c);
         if (what == MAP) return;
-        for (int y = 0; y <= 632; y += 632)
-        { Drawable d = Ui.bar(accent, y > 0, day); d.setBounds(0, y, (int) w, y + 88); d.draw(c); }
         if (day) { box(0, 86, w, 2, 0, 0xFF8FA9B8); box(0, 632, w, 2, 0, 0xFF8FA9B8); }
         metal(R.drawable.ms_view_carousel_f, left ? 157 : 1123, 44, 56);
         metal(R.drawable.mib_car, left ? 248 : 1032, 44, 44);
@@ -139,7 +138,7 @@ final class Preview extends View {
 
     private void car(int ink) {
         if (!day && !black) {   // glow behind the car
-            p.setShader(new android.graphics.RadialGradient(922, 460, 790, new int[]{Ui.glow(accent, .16f), Ui.glow(accent, .07f), accent & 0xFFFFFF}, null, Shader.TileMode.CLAMP));
+            p.setShader(new android.graphics.RadialGradient(922, 460, 790, new int[]{Ui.glow(Ui.air(accent), .10f), Ui.glow(Ui.air(accent), .045f), Ui.air(accent) & 0xFFFFFF}, null, Shader.TileMode.CLAMP));
             c.drawRect(0, 88, 1280, 632, p);
             p.setShader(null);
         }

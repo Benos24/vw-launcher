@@ -44,6 +44,14 @@ final class VolumeBar extends View {
         live(this, o -> ((View) o).invalidate());
     }
 
+    /** In the band at the bottom: a card with round corners. 0 = the whole top bar. */
+    void round(float k) {
+        setClipToOutline(k > 0);
+        setOutlineProvider(k <= 0 ? null : new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(View v, android.graphics.Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), k); }
+        });
+    }
+
     void sound(int color, Drawable logo, int tint, String name, String under) { this.under = under; this.color = color; this.logo = logo; this.tint = tint; this.name = name; invalidate(); }
 
     void set(int level, boolean muted, int max) {

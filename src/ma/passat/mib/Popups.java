@@ -27,7 +27,7 @@ final class Popups {
 
     static int style(android.content.Context c, int what) { return Apps.prefs(c).getInt(KEYS[what], Popup.BIG); }
     /** Over an app, only the small one: strip for the air, window for the sensors and the doors. The whole middle is for our own pages, between the two bars. */
-    private int size(int to) { return a.away() ? Popup.SMALL : style(a, to); }
+    private int size(int to) { return a.away() ? Popup.SMALL : a.whole() ? Popup.BAND : style(a, to); }
     static String key(int what) { return KEYS[what]; }
 
     /**
@@ -43,8 +43,11 @@ final class Popups {
         } catch (Exception e) { return false; }
     }
 
-    /** Without the service, only what the unit no longer shows itself: a door left open must be said by one of the two. */
-    private boolean wanted(int what) { return style(a, what) != Popup.OFF && (HomeService.running || unitOff(a, what) && Settings.canDrawOverlays(a)); }
+    /**
+     * Without the service, only what the unit no longer shows itself: a door left open must be said by one of the two.
+     * « D'origine »: the performance page on the whole screen hides the window of the unit, so its band says it.
+     */
+    private boolean wanted(int what) { return (style(a, what) != Popup.OFF || a.whole() && !unitOff(a, what)) && (HomeService.running || unitOff(a, what) && Settings.canDrawOverlays(a)); }
 
     /** The car has said something: Cabin.DOORS, CLIMATE, SENSORS or SOUND. */
     void car(int about) {
@@ -97,7 +100,7 @@ final class Popups {
         else if (now < nearUntil && !sensorsShut && !(parked && unitOff(a, Popup.SENSORS)) && wanted(Popup.SENSORS)) to = Popup.SENSORS;
         else if (now < doorsUntil && !a.leaving() && !doorsShut && wanted(Popup.DOORS)) to = Popup.DOORS;
         else if (now < climateUntil && wanted(Popup.CLIMATE)) to = Popup.CLIMATE;
-        if (to < 0 && shown != null && !tw.reversing && !unitOff(a, what) && HomeService.unitOver(place(shown)) != null) {   // the unit's own window still lies under ours: it would show for a moment
+        if (to < 0 && shown != null && !tw.reversing && !a.whole() && !unitOff(a, what) && HomeService.unitOver(place(shown)) != null) {   // the unit's own window still lies under ours: it would show for a moment
             if (underAt == 0) underAt = now;
             if (now - underAt < SENSORS_MS + 500) { Ui.UI.postDelayed(refresh, 60); return; }   // the unit's radar counts its 3 s from the last message, ours from the last obstacle
         }
@@ -109,7 +112,11 @@ final class Popups {
             if (to >= 0) {
                 shown = take(to, size(to));
                 shown.tap = this::touched;
+                boolean softly = shown.style == Popup.BAND && old == null;   // nothing of the unit to hide under it: the tiles melt into it
+                if (softly) shown.setAlpha(0);
                 if (fresh) shown.sheet.show(true); else shown.sheet.showDrawn();
+                shown.animate().cancel();
+                if (softly) shown.animate().alpha(1).setStartDelay(60).setDuration(180).withEndAction(null).start();
             }
             close(old, !tw.reversing && to < 0);
         } else if (shown != null) shown.invalidate();
@@ -120,9 +127,10 @@ final class Popups {
 
     private Popup make(int w, int style) {
         Popup v = new Popup(a, w, style, tw.cabin);
-        if (style != Popup.SMALL && (w == Popup.SENSORS || w == Popup.DOORS)) v.foot = a.foot();
+        if (style != Popup.SMALL && style != Popup.BAND && (w == Popup.SENSORS || w == Popup.DOORS)) v.foot = a.foot();
         Ui.live(v, o -> ((Popup) o).invalidate());
         v.sheet = new Sheet(a, v, HomeService.running);
+        a.volumeLow = true;
         return v;
     }
 
@@ -143,7 +151,7 @@ final class Popups {
         kept[v.what] = v;
         v.waiting = true;
         v.sheet.standBy();
-        Ui.UI.postDelayed(() -> { if (v.waiting) v.setAlpha(1); }, 60);   // moved away first, else it would be seen again for one picture
+        Ui.UI.postDelayed(() -> { if (v.waiting) { v.setAlpha(1); v.invalidate(); } }, 60);   // moved away first, else it would be seen again for one picture
     }
 
     private final Runnable prepare = this::prepare;
@@ -178,7 +186,7 @@ final class Popups {
         if (v == null) return;
         v.tap = (x, y) -> { };
         int e = era;
-        if (softly) v.animate().alpha(0).setDuration(180).withEndAction(() -> { if (e == era) put(v); else v.sheet.remove(); }).start(); else put(v);
+        if (softly) v.animate().alpha(0).setStartDelay(0).setDuration(180).withEndAction(() -> { if (e == era) put(v); else v.sheet.remove(); }).start(); else put(v);
     }
 
     private void touched(float x, float y) {
@@ -211,7 +219,7 @@ final class Popups {
             a.sound(volume);
             level(level, muted, max);
             volumeAt(HomeService.barShown() ? 0 : -BAR);
-            volume.sheet.showDrawn();
+            volume.sheet.show(true);   // at once, its level one picture later (see Popup.volume): the wait for the drawing let the unit's panel show
             Popup v = volume;
             Ui.UI.post(a::hear);   // once it is up: what plays may have changed since the home screen left
             for (int t : new int[]{40, 120, 250, 450}) Ui.UI.postDelayed(() -> { if (v == volume) overPanel(); }, t);

@@ -224,7 +224,7 @@ final class Monitor extends Board {
     /** Soft light on the floor under the car, without which a shadow would not show: the colour chosen at night, white by day. */
     private void ground(float x, float y, float rx, float ry) {
         float n = (1 - Ui.light) * veil, d = Ui.light * veil;
-        int a = Ui.chosen();
+        int a = Ui.air(Ui.chosen());
         if (n > 0) Stage.light(c, x, y, rx, ry, n, new int[]{a, a, a}, new float[]{.34f, .16f, 0}, new float[]{0, .55f, 1});
         if (d > 0) Stage.light(c, x, y, rx, ry, d, new int[]{0xFFFFFF, 0xFFFFFF, 0xFFFFFF}, new float[]{.5f, .22f, 0}, new float[]{0, .55f, 1});
     }

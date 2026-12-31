@@ -113,6 +113,10 @@ public class MainActivity extends Activity {
     private Monitor monitor;
     private Performance perf;             // slides up over the pages, whichever they are
     private boolean perfOn;
+    private Performance wide;             // the same page on the whole screen, bars covered: two taps
+    private FrameLayout wideBox;
+    private Sheet wideSheet;
+    private boolean full;
     private android.animation.ValueAnimator perfAway;   // on its way back to the page with the car
     private View perfLit;                 // light behind its button
     static float geoid;                   // metres between the altitude of the GPS and the one above the sea, here
@@ -267,7 +271,7 @@ public class MainActivity extends Activity {
         if (volumeSheet != null) { hold(volumeFrozen); if (volumeOpen) volumeSheet.show(true); shootSoon(1000); }
         if (carSheet != null && homePage != TILES) { place(homePage); carSheet.show(true); }
         monitor.run(homePage == MONITOR && !perfUp());
-        if (perfOn) { perf.run(true); if (carSheet != null) carSheet.show(true); }
+        if (perfOn) { runPerf(true); if (carSheet != null) carSheet.show(true); }
         // Our windows show at once, this screen only 0.45 s later (filmed over CarPlay): what lies on it, bar and tiles, is copied over the app that leaves.
         if (back && carSheet != null && passing == null) {
             coverFoot();
@@ -375,7 +379,7 @@ public class MainActivity extends Activity {
         super.onPause();
         paused = true;
         popups.moved();
-        if (passing == null) { monitor.run(false); perf.run(false); }   // still in sight over the app of the start
+        if (passing == null) { monitor.run(false); runPerf(false); }   // still in sight over the app of the start
         // another app is opening (but on some units showing the map itself pauses this screen)
         if (!mapPaused()) ui.postDelayed(hideSheets, 300);
         else ui.postDelayed(() -> popups.moved(), 2000);   // it was an app after all
@@ -414,7 +418,7 @@ public class MainActivity extends Activity {
         ui.postDelayed(showNavRunnable, 350);
     }
 
-    @Override public void onBackPressed() { if (menuOpen()) closeDrawer(); else performance(false); }
+    @Override public void onBackPressed() { if (menuOpen()) closeDrawer(); else if (full) wide.grow(0, true); else performance(false); }
 
     /** Every launch from the home screen covers the nav window, except the nav window itself. */
     @Override public void startActivityForResult(Intent intent, int code, Bundle options) {
@@ -509,7 +513,7 @@ public class MainActivity extends Activity {
         if (a == null || a.paused || a.drawerSheet == null || a.drawer == null) return false;
         boolean menu = a.drawer.getVisibility() == View.VISIBLE;
         if (!menu && !a.perfOn) return false;
-        if (up) { if (menu) a.closeDrawer(); else a.performance(false); }
+        if (up) { if (menu) a.closeDrawer(); else if (a.full) a.wide.grow(0, true); else a.performance(false); }
         return true;
     }
 
@@ -532,16 +536,17 @@ public class MainActivity extends Activity {
     /** They come back with the same state. */
     private void camera(boolean on) {
         camera = on;
-        if (on) goodbyeOver();
+        if (on) { goodbyeOver(); Turn.stop(); }
         popups.reversing();
         if (on) { dropDrawer(); Ui.closeDialogs(); dropOld(); }
-        if (on && barSheet != null && !gone()) coverFoot();   // coming out, the unit's black window stays longer over the real one
+        if (on && barSheet != null && !gone() && !full) coverFoot();   // coming out, the unit's black window stays longer over the real one
         if (footSheet != null) footSheet.cover(on);
         if (!on) ui.postDelayed(settled, 1200);
         if (volumeSheet != null) { volumeSheet.cover(on); stillSheet.cover(on); if (on) { still.stepBack(); hold(volumeFrozen); } else shootSoon(1500); }
         if (barSheet != null) barSheet.cover(on);
         monitor.run(!on && homePage == MONITOR && !perfUp() && !gone());
-        perf.run(!on && perfOn && !gone());   // nothing to draw behind the camera
+        runPerf(!on && perfOn && !gone());   // nothing to draw behind the camera
+        if (wideSheet != null) wideSheet.cover(on);
         if (carSheet != null) carSheet.cover(on);   // the menu is closed, and only a finger on this screen opens it
     }
 
@@ -586,6 +591,7 @@ public class MainActivity extends Activity {
             homePager.getLocationOnScreen(at);
             r.set(at[0], at[1], at[0] + homePager.getWidth(), at[1] + homePager.getHeight());
         }
+        small();
         Ui.closeDialogs();
         bye = new Goodbye(this, tw, look, high);
         bye.style = prefs.getInt("mon_style", Monitor.PLAIN);
@@ -598,12 +604,33 @@ public class MainActivity extends Activity {
         byeSheet.show(true);
         popups.refresh();   // the door one opens to leave says nothing new: no window over it
         ui.postDelayed(goodbyeOver, BYE_MS);
+        byeAt = SystemClock.elapsedRealtime();
+        byeQuiet = false;
+        ui.postDelayed(byeWatch, 300);
         keyOff.shown();
+    }
+
+    private long byeAt;
+    private boolean byeQuiet;                                 // the car has gone quiet since: the key is out
+
+    /**
+     * The unit cuts the light of its panel without a word to Android, and may not say either that the key is back (film of 30 December 2026: goodbye for 11 s at the start).
+     * The car says it: quiet for long = the screen is dark, put it away now; speaks again after a silence = the key is back.
+     */
+    private final Runnable byeWatch = this::byeWatch;
+    private void byeWatch() {
+        ui.removeCallbacks(byeWatch);
+        if (bye == null) return;
+        long quiet = tw.quiet(), seen = SystemClock.elapsedRealtime() - byeAt;
+        if (quiet > 8000 && seen > 6000 || byeQuiet && quiet < 1500) { goodbyeOver(); return; }
+        if (quiet > 2500) byeQuiet = true;
+        ui.postDelayed(byeWatch, 300);
     }
 
     private final Runnable goodbyeOver = this::goodbyeOver;
     private void goodbyeOver() {
         ui.removeCallbacks(goodbyeOver);
+        ui.removeCallbacks(byeWatch);
         if (bye == null) return;
         byeSheet.remove();
         byeSheet = null;
@@ -615,7 +642,8 @@ public class MainActivity extends Activity {
     private void onIgnition(boolean on) {
         if (!on) {
             savePlace();
-            if (!gone) { gone = true; keyOff.off(); goodbye(); }   // said twice when the unit goes from standby to sleep
+            if (!gone) { gone = true; keyOff.off(); }   // said twice when the unit goes from standby to sleep
+            goodbyeOver();   // the screen is already dark: left there, it was the first thing seen at the next start (films of 27 and 30 December 2026)
             saveReport();
             return;
         }
@@ -653,6 +681,7 @@ public class MainActivity extends Activity {
         veil(false);
         dropOld();
         volumeGone();
+        Turn.stop();
         if (volumeSheet != null) { volumeSheet.show(false); stillSheet.show(false); }
         if (barSheet != null) barSheet.show(false);
         if (carSheet != null) { carSheet.show(false); drawerSheet.show(false); }
@@ -675,14 +704,37 @@ public class MainActivity extends Activity {
         if (passing == null) bareFoot();
         dropOld();
         volumeGone();
+        Turn.stop();
         if (volumeSheet != null) { volumeSheet.remove(); stillSheet.remove(); ui.removeCallbacks(shoot); still.clear(); }
         // the window outlives each screen: what is not taken off it keeps every old screen in memory
         if (placeSheets != null) getWindow().getDecorView().getViewTreeObserver().removeOnGlobalLayoutListener(placeSheets);
         placeSheets = null;
         if (drawerSheet != null) drawerSheet.remove();
-        for (Sheet s : new Sheet[]{carSheet, barSheet}) if (s != null) { if (keep) leaving.add(s); else s.remove(); }
+        reopen = full && keep;
+        if (full) { full = false; wide.run(false); }
+        for (Sheet s : new Sheet[]{carSheet, barSheet, wideSheet}) if (s != null) { if (keep) leaving.add(s); else s.remove(); }
+        wideSheet = null;
         if (keep) ui.postDelayed(oldGone, 700);
         carSheet = drawerSheet = barSheet = volumeSheet = stillSheet = null;
+    }
+
+    /** The button: under a picture of the screen (see Turn); the old way when there can be none. */
+    private void switchDay() {
+        boolean again = Turn.on();
+        Turn.stop();             // its colours are there at once, day says so
+        boolean on = !day;
+        boolean calm = !camera && !tw.reversing && !volumeFrozen && !volumeOpen && !touching && still != null && still.veil == null && !again && (toDay == null || !toDay.isRunning());
+        if (!calm) { setDay(on); return; }
+        Turn.run(() -> {
+            prefs.edit().putBoolean("day", on).apply();
+            day = on;
+            boolean map = matchNight() && nav.shown && homePage == 0 && !covered();
+            recolour(on ? 1 : 0, null);
+            stillOld = false;
+            if (stillSheet != null) { hold(false); still.clear(); shootSoon(1500); }
+            sign.run();
+            return map ? 560 : 0;   // the map follows by itself about 0.55 s later
+        }, () -> setDay(on));
     }
 
     /** Day or night, in one go: every colour slides to its other value, on the spot. */
@@ -745,12 +797,12 @@ public class MainActivity extends Activity {
 
     private android.graphics.drawable.Drawable night(int y) {
         android.util.DisplayMetrics m = getResources().getDisplayMetrics();
-        return prefs.getBoolean("bg_black", false) ? new android.graphics.drawable.ColorDrawable(0xFF000000) : new Ui.Ground(m.widthPixels, m.heightPixels, y, accent);
+        return prefs.getBoolean("bg_black", false) ? new android.graphics.drawable.ColorDrawable(0xFF000000) : new Paper(m.widthPixels, m.heightPixels, y, accent, false, Paper.known(prefs.getInt("ground", Paper.FIRST)));
     }
 
     private android.graphics.drawable.Drawable sky(int y) {
         android.util.DisplayMetrics m = getResources().getDisplayMetrics();
-        return new Sky(m.widthPixels, m.heightPixels, y, dayAccent());
+        return new Paper(m.widthPixels, m.heightPixels, y, dayAccent(), true, Paper.known(prefs.getInt("ground", Paper.FIRST)));
     }
 
     private void rebuild() {
@@ -997,6 +1049,7 @@ public class MainActivity extends Activity {
 
     private void carStatus() {
         closeDrawer();
+        small();
         stayPerformance();
         if (homePage == MONITOR) { showHomePage(beforeStatus, true); return; }
         beforeStatus = homePage;
@@ -1026,17 +1079,10 @@ public class MainActivity extends Activity {
         return f;
     }
 
-    private void hairline(FrameLayout bar, int side) {
-        View v = new View(this);
-        v.setBackground(new Duo(new android.graphics.drawable.ColorDrawable(0), box(HAIR, 0, 0, 0), true));   // by night the light alone, as on the original
-        bar.addView(v, new FrameLayout.LayoutParams(-1, Math.max(1, px(1)), side));
-    }
-
-    /** The two bars mirror each other: light of the chosen colour on the side of the pages (see BarGlow). */
+    /** The bars are the same picture as the pages, darker towards the edge of the screen (see Paper). */
     private void barLook(FrameLayout bar, int side) {
         boolean top = side == Gravity.TOP;
-        bar.setBackground(new Duo(Ui.bar(accent, top, false), Ui.bar(dayAccent(), top, true), false));
-        hairline(bar, side);
+        bar.setBackground(ground(top ? getResources().getDisplayMetrics().heightPixels - px(88) : 0));
     }
 
     /** Empty bottom bar, ready to be drawn by the windows that lie over the map. */
@@ -1067,7 +1113,7 @@ public class MainActivity extends Activity {
         dials.addView(perfLit, 0, new FrameLayout.LayoutParams(px(76), px(54), Gravity.CENTER));   // below the strip of the car page that lies on the bar
         r.addView(dials);
         r.addView(barIcon(R.drawable.ms_volume_up_f, 56, "Volume", v -> volumeKey()));
-        ViewGroup mode = (ViewGroup) barIcon(R.drawable.ms_sunny_f, 50, "", v -> setDay(!day));
+        ViewGroup mode = (ViewGroup) barIcon(R.drawable.ms_sunny_f, 50, "", v -> switchDay());
         android.graphics.drawable.Drawable sun = Ui.metal(this, R.drawable.ms_sunny_f, 50), moon = Ui.metal(this, R.drawable.ms_dark_mode_f, 50);
         sign = () -> {
             ((ImageView) mode.getChildAt(0)).setImageDrawable(day ? moon : sun);
@@ -1140,7 +1186,15 @@ public class MainActivity extends Activity {
             @Override public void homeAt(float q) { MainActivity.this.homeAt(q); }
             @Override public void home() { if (perfOn) { homePage = CAR; dropPerformance(); pagesSettled.run(); } }
             @Override public void gauges(String order) { prefs.edit().putString("perf_gauges", order).apply(); }
+            @Override public void full() { if (full) wide.swell(); else MainActivity.this.full(true); }
+            @Override public void small() { MainActivity.this.small(); }
         };
+        wide = new Performance(this, tw.drive);
+        wide.look = perf.look;
+        wide.style = perf.style;
+        wide.tile = perf.tile;
+        wide.host = perf.host;
+        wideReady = false;
         if (Float.isNaN(heading) && prefs.contains("heading")) Performance.heading(prefs.getFloat("heading", 0));   // the last one, as on the compass tile
         monitor.setVisibility(homePage == MONITOR ? View.VISIBLE : View.INVISIBLE);
         perf.setVisibility(perfOn ? View.VISIBLE : View.INVISIBLE);   // laid out from the start: its gauges are painted ahead
@@ -1151,9 +1205,94 @@ public class MainActivity extends Activity {
         if (!sheets) for (View v : new View[]{homePages[CAR], dim, monitor}) pager.addView(v, new FrameLayout.LayoutParams(-1, -1));
         if (!sheets) { perf.setBackground(ground(px(88))); pager.addView(perf, new FrameLayout.LayoutParams(-1, -1)); }
         homePager = pager;
-        pager.post(() -> { showHomePage(homePage, false); if (perfOn && !paused) { if (carSheet != null) carSheet.show(true); perf.run(!tw.reversing); } });
+        pager.post(() -> { showHomePage(homePage, false); if (perfOn && !paused) { if (carSheet != null) carSheet.show(true); runPerf(!tw.reversing); if (reopen) full(false); } reopen = false; });
+        ui.removeCallbacks(readyWide);
+        ui.postDelayed(readyWide, 6000);
         return pager;
     }
+
+    private boolean wideReady, reopen;
+    private final Runnable readyWide = this::readyWide;
+
+    /** Its backgrounds and its gauges, painted while nothing else goes on. */
+    private void readyWide() {
+        if (wideReady || homePager == null || homePager.getHeight() == 0 || isDestroyed()) return;
+        wideReady = true;
+        android.util.DisplayMetrics m = new android.util.DisplayMetrics();
+        getWindowManager().getDefaultDisplay().getRealMetrics(m);
+        int[] at = new int[2];
+        homePager.getLocationOnScreen(at);
+        int look = Paper.known(prefs.getInt("ground", Paper.FIRST));
+        android.graphics.drawable.Drawable dark = prefs.getBoolean("bg_black", false) ? new android.graphics.drawable.ColorDrawable(0xFF000000) : new Paper(m.widthPixels, m.heightPixels, false, look);
+        wide.whole(m.widthPixels, m.heightPixels, at[1], m.heightPixels - at[1] - homePager.getHeight(), (Ui.Duo) ground(0), new Duo(dark, new Paper(m.widthPixels, m.heightPixels, true, look), false));
+        wide.warm();
+    }
+
+    /** The performance page over the whole screen, from where it is. */
+    private void full(boolean slowly) {
+        if (full || !perfOn || camera || volumeSheet == null || tw.reversing || gone() || perfAway != null || perf.getTranslationY() != 0 || perf.getTranslationX() != 0) return;
+        readyWide();
+        if (!wideReady) return;
+        full = true;
+        if (wide.getParent() != null) ((ViewGroup) wide.getParent()).removeView(wide);
+        wide.setTranslationX(0);
+        wide.take(perf);
+        wide.grow(0, false);
+        wide.grow(1, slowly);
+        wideBox = new FrameLayout(this);
+        wideBox.addView(wide, new FrameLayout.LayoutParams(-1, -1));
+        android.util.DisplayMetrics m = new android.util.DisplayMetrics();
+        getWindowManager().getDefaultDisplay().getRealMetrics(m);
+        wideSheet = new Sheet(this, wideBox, true);
+        wideSheet.place(new android.graphics.Rect(0, 0, m.widthPixels, m.heightPixels));
+        wideSheet.show(true);
+        runPerf(!paused || passing != null);
+        volumePlace();
+        popups.moved();
+    }
+
+    /** The performance page has the whole screen: the volume and what the car says go in one band at the bottom, in the place of its tiles. */
+    boolean whole() { return full; }
+
+    boolean volumeLow;                    // other windows came after that of the volume: over them again before it shows
+
+    /** At the top, or in the band. */
+    private void volumePlace() {
+        if (volumeSheet == null) return;
+        int left = panelLeft();
+        boolean frozen = volumeFrozen;
+        volumeGone();
+        android.util.DisplayMetrics m = new android.util.DisplayMetrics();
+        getWindowManager().getDefaultDisplay().getRealMetrics(m);
+        float k = Math.min(m.widthPixels / 1280f, m.heightPixels / 720f), x = (m.widthPixels - 1280 * k) / 2, y = (m.heightPixels - 720 * k) / 2;
+        volumeBar.round(full ? Popup.BAND_R * k : 0);
+        volumeSheet.place(full ? new android.graphics.Rect(Math.round(x + (Popup.BAND_X - 3) * k), Math.round(y + (Popup.BAND_Y - 3) * k), Math.round(x + (1283 - Popup.BAND_X) * k), Math.round(y + (Popup.BAND_Y + Popup.BAND_H + 3) * k))   // 3 more: the red line of an open door showed around it
+               
+                : new android.graphics.Rect(0, 0, getResources().getDisplayMetrics().widthPixels, px(88)));
+        if (full) volumeLow = true;
+        if (left < 100 || gone() || camera || paused) return;
+        if (frozen) freeze();
+        showVolume(tw.level, tw.muted, tw.levels, left);   // it goes on in its new place: the unit's own panel is still open under it
+    }
+
+    /** The page and its bars again. The page is drawn before the large one goes. */
+    private void small() {
+        if (!full) return;
+        boolean goesOn = perfOn && !gone() && !tw.reversing;
+        full = false;
+        wide.run(false);
+        perf.take(wide);
+        if (goesOn) perf.run(true);
+        Sheet s = wideSheet;
+        wideSheet = null;
+        wideBox = null;
+        if (goesOn) ui.postDelayed(s::remove, 60); else s.remove();
+        volumePlace();
+        popups.moved();
+    }
+
+    /** Only the one that is seen works. */
+    private void runPerf(boolean on) { perf.run(on && !full); if (full) wide.run(on); }
 
     /** On screen, even if only for a part. */
     private boolean perfUp() { return perf != null && perf.getVisibility() == View.VISIBLE; }
@@ -1162,6 +1301,7 @@ public class MainActivity extends Activity {
     private void performance(boolean on) {
         if (on == perfOn || perf == null || on && (gone() || homePager.getHeight() == 0)) return;
         closeDrawer();
+        small();
         stayPerformance();
         perfOn = on;
         perfLit.setAlpha(on ? 1 : 0);   // at once: a fade would have a second window drawn sixty times a second
@@ -1205,6 +1345,7 @@ public class MainActivity extends Activity {
         stayPerformance();
         if (!perfUp()) return;
         perfOn = false;
+        small();
         statusLight();
         perf.animate().cancel();
         perfLit.setAlpha(0);
@@ -1227,6 +1368,7 @@ public class MainActivity extends Activity {
             dim.setVisibility(View.INVISIBLE);
         }
         perf.setTranslationX(q * w);
+        if (full) wide.setTranslationX(q * wideBox.getWidth());
         perfLit.setAlpha(1 - q);
         topAt(1);
     }
@@ -1312,7 +1454,7 @@ public class MainActivity extends Activity {
     }
 
     private void perfMoved() {
-        if (perfOn) perf.run(!gone() && !tw.reversing);
+        if (perfOn) runPerf(!gone() && !tw.reversing);
         else perf.setVisibility(View.INVISIBLE);
         if (homePage == MONITOR && monitor.getTranslationY() == 0) monitor.run(!gone() && !perfUp() && !tw.reversing);   // whichever of the two ends last
         dimFollows();
@@ -1430,7 +1572,7 @@ public class MainActivity extends Activity {
             @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
                 GradientDrawable g = new GradientDrawable();
                 g.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-                g.setColors(new int[]{Ui.glow(accent, .16f), Ui.glow(accent, .07f), accent & 0xFFFFFF});
+                g.setColors(new int[]{Ui.glow(Ui.air(accent), .10f), Ui.glow(Ui.air(accent), .045f), Ui.air(accent) & 0xFFFFFF});
                 g.setGradientCenter(0.72f, 0.68f);
                 g.setGradientRadius(Math.max(w, h) * 0.62f);
                 setBackground(g);
@@ -2025,6 +2167,7 @@ public class MainActivity extends Activity {
         words.addView(mediaArtist, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout.LayoutParams xp = new LinearLayout.LayoutParams(0, -2, 1);
         xp.leftMargin = px(RADIO_GAP);
+        xp.rightMargin = px(SONG_EDGE);
         r.addView(words, xp);
         all.addView(r, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout prog = row(this);
@@ -2782,7 +2925,7 @@ public class MainActivity extends Activity {
 
     /** The tiles page, at rest, with nothing of ours over it. */
     private boolean shootable() {
-        return !paused && !popups.open() && still.veil == null && homePage == 0 && !covered() && !touching && !volumeFrozen && !tw.reversing && !pulling && !Ui.dialogOpen() && (toDay == null || !toDay.isRunning())
+        return !paused && !popups.open() && still.veil == null && homePage == 0 && !covered() && !touching && !volumeFrozen && !tw.reversing && !pulling && !Ui.dialogOpen() && !Turn.on() && (toDay == null || !toDay.isRunning())
                 && drawer != null && drawer.getVisibility() != View.VISIBLE && homePages[1].getTranslationX() >= homePager.getWidth();
     }
 
@@ -2876,6 +3019,7 @@ public class MainActivity extends Activity {
     private void showVolume(int level, boolean muted, int max, int ms) {
         if (!volumeOpen) {
             volumeOpen = true;
+            if (full && volumeLow) { volumeSheet.raise(); volumeLow = false; }
             volumeSound();
             volumeBar.setAlpha(0);
             volumeSheet.show(true);
@@ -2919,6 +3063,8 @@ public class MainActivity extends Activity {
         @Override public void run() {
             if (!volumeOpen) return;
             if (volumeBar.held) { ui.postDelayed(this, 500); return; }
+            if (volumeFrozen && !full && SystemClock.elapsedRealtime() < panelUntil + 2500   // a slow unit: its own panel is still under the picture
+                    && HomeService.unitOver(new android.graphics.Rect(0, px(88), getResources().getDisplayMetrics().widthPixels, px(220))) != null) { ui.postDelayed(this, 60); return; }
             VolumeBar v = volumeBar;
             volumeLeaving = true;
             if (still != null) still.animate().alpha(0).setDuration(220).start();
@@ -3380,7 +3526,7 @@ public class MainActivity extends Activity {
         if (mediaTitle == null) return;
         if (!listenerEnabled()) {
             showMedia();   // radio, music and Bluetooth of the unit need no permission
-            if (cur == null) fit(mediaArtist, "Activer « titre en cours » dans les réglages", 20, 15, 2);
+            if (cur == null) fitSong("Aucune lecture", "Activer « titre en cours » dans les réglages", false);
             return;
         }
         ComponentName me = new ComponentName(this, MediaListener.class);
@@ -3389,7 +3535,7 @@ public class MainActivity extends Activity {
             msm.addOnActiveSessionsChangedListener(sessionsCb, me, ui);
             pickController(msm.getActiveSessions(me));
         } catch (SecurityException e) {
-            fit(mediaArtist, "Accès refusé", 20, 15, 1);
+            fitSong("Aucune lecture", "Accès refusé", false);
         }
     }
 
@@ -3569,8 +3715,6 @@ public class MainActivity extends Activity {
         catch (SecurityException ignored) { }
     }
 
-    private boolean phoneTile;
-
     private void showMedia() {
         if (mediaTitle == null) return;
         String before = cur == null ? null : cur.pkg;
@@ -3586,13 +3730,9 @@ public class MainActivity extends Activity {
         }
         String title = cur == null ? null : cur.title, artist = cur == null ? null : cur.artist;
         boolean phone = cur != null && isPhone(cur.pkg);
-        if (phone != phoneTile) { phoneTile = phone; mediaTitle.setTag(null); mediaArtist.setTag(null); }   // CarPlay: smaller, sizes to be worked out again
-        android.text.TextPaint pen = new android.text.TextPaint(mediaTitle.getPaint());
-        pen.setTextSize(px(26));
-        fit(mediaTitle, title == null ? "Aucune lecture" : title, !phone ? 30 : title != null && pen.measureText(title) > px(MUSIC_TEXT) ? 21 : 26, 17, 3);
-        fit(mediaArtist, artist == null ? "" : artist, phone ? 18 : 20, phone ? 15 : 16, 2);
         Object[] look = source(cur == null ? mediaPackage() : cur.pkg);
         Bitmap art = cur == null ? null : cur.art;
+        fitSong(title == null ? "Aucune lecture" : title, artist == null ? "" : artist, phone && art == null);
         showRadio();
         if (!radio()) paintTile(musicColor());
         frame(mediaArt, art == null && phone, 16);
@@ -3610,6 +3750,46 @@ public class MainActivity extends Activity {
         updateMini();
         updateProgress();
         songInPicture();
+    }
+
+    private static final int LOGO = 104, SONG = 136, SONG_EDGE = 12;   // width of the CarPlay logo alone: narrower than a cover; height left for the words
+
+    /** Title and artist as large as the room allows: big when short, smaller only when long. The artist first, on one line if it can be; the title takes all the rest. */
+    private void fitSong(String title, String artist, boolean logo) {
+        String key = title + "\n" + artist + "\n" + logo;
+        if (key.equals(mediaTitle.getTag())) return;
+        mediaTitle.setTag(key);
+        int wide = logo ? LOGO : COVER, w = px(MUSIC_TEXT + COVER - wide - SONG_EDGE);
+        if (mediaArt.getLayoutParams().width != px(wide)) { mediaArt.getLayoutParams().width = px(wide); mediaArt.requestLayout(); }
+        int size = 30, high = 0;
+        if (!artist.isEmpty()) {
+            while (size > 16 && !holds(mediaArtist, artist, size, w, size > 21 ? 1 : 2, px(SONG / 2))) size--;
+            high = tall(mediaArtist, artist, size, w, 2) + px(4);
+        }
+        mediaArtist.setMaxLines(2);
+        mediaArtist.setText(artist);
+        mediaArtist.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px(size));
+        mediaArtist.setVisibility(artist.isEmpty() ? View.GONE : View.VISIBLE);
+        int big = 46;
+        while (big > 17 && !holds(mediaTitle, title, big, w, big > 24 ? 2 : 3, px(SONG) - high)) big--;
+        mediaTitle.setMaxLines(big > 24 ? 2 : 3);   // too long even at the smallest size: cut, never smaller
+        mediaTitle.setText(title);
+        mediaTitle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px(big));
+    }
+
+    private int tall(TextView v, String s, int size, int w, int lines) {
+        android.text.TextPaint p = new android.text.TextPaint(v.getPaint());
+        p.setTextSize(px(size));
+        return android.text.StaticLayout.Builder.obtain(s, 0, s.length(), p, w).setMaxLines(lines).build().getHeight();
+    }
+
+    /** All of it, in that many lines and that height, without cutting a word. */
+    private boolean holds(TextView v, String s, int size, int w, int lines, int high) {
+        android.text.TextPaint p = new android.text.TextPaint(v.getPaint());
+        p.setTextSize(px(size));
+        for (String word : s.split(" ")) if (p.measureText(word) > w) return false;
+        android.text.StaticLayout l = android.text.StaticLayout.Builder.obtain(s, 0, s.length(), p, w).build();
+        return l.getLineCount() <= lines && l.getHeight() <= high;
     }
 
     /** Largest size that shows the whole text of the music tile in that many lines. */
@@ -3893,6 +4073,7 @@ public class MainActivity extends Activity {
 
     private static final long WEATHER_EVERY = 10 * 60_000L;
     private String weatherState = "pas encore demandée";
+    private static final java.util.concurrent.atomic.AtomicBoolean townAsked = new java.util.concurrent.atomic.AtomicBoolean();
 
     /** Called every minute, on each position and when the Internet comes back; without a fix, uses the last known place. */
     private void refreshWeather() {
@@ -3925,13 +4106,15 @@ public class MainActivity extends Activity {
                 ui.post(() -> weatherState = "échec : " + e);
                 return;
             }
-            // the town last: that search can hang for good on units without Google services
+            // the town last: that search can hang for good on units without Google services. One at a time: they would pile up, one every ten minutes
+            if (!townAsked.compareAndSet(false, true)) return;
             try {
                 List<android.location.Address> ad = new android.location.Geocoder(this, Locale.FRANCE).getFromLocation(lat, lon, 1);
                 if (ad == null || ad.isEmpty() || ad.get(0).getLocality() == null) return;
                 prefs.edit().putString("w_city", ad.get(0).getLocality()).apply();
                 ui.post(this::showCachedWeather);
-            } catch (Exception ignored) { }
+            } catch (Exception ignored) {
+            } finally { townAsked.set(false); }
         }).start();
     }
 
@@ -4192,7 +4375,7 @@ public class MainActivity extends Activity {
         ui.removeCallbacks(unveil);
         ui.postDelayed(unveil, still != null && still.pinned ? 700 : 100);   // the picture may wait for the real map to come to rest (filmed: still sliding at 0.1 s)
         bareFoot();
-        if (paused) { monitor.run(false); perf.run(false); }
+        if (paused) { monitor.run(false); runPerf(false); }
         // something else is in front (settings, a call…): our windows leave it. Not when only the map paused us.
         if (away()) { hideSheets(); popups.moved(); }
     }
@@ -4430,7 +4613,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
-        if (req != REQ_BIND && req != REQ_CONF) return;
+        if (req != REQ_BIND && req != REQ_CONF || widgetSlot == null) return;   // null: Android closed the launcher during the choice
         if (res != RESULT_OK) { host.deleteAppWidgetId(widgetId); return; }
         if (req == REQ_BIND) configureOrSave(awm.getAppWidgetInfo(widgetId)); else saveWidget();
     }

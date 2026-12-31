@@ -93,12 +93,12 @@ public class SettingsActivity extends Activity {
     private void colours() {
         int a = prefs.getInt("accent", CYAN);
         light = prefs.getBoolean("day", false);
-        bg = light ? 0xFFD9E4EB : 0xFF000000;
-        rail = light ? 0xFFC7D6DF : 0xFF060D12;
+        bg = light ? 0xFFDDE4EA : 0xFF15161A;
+        rail = light ? 0xFFC7D2DA : 0xFF0D0E10;
         ink = light ? DARK : WHITE;
         soft = light ? 0xFF2C4350 : 0xFFC9D6DC;
-        card = light ? 0xFFEEF5F9 : 0xFF0B151C;
-        edge = light ? 0xFF9DBCCD : 0xFF1C3A4A;
+        card = light ? 0xFFEEF5F9 : 0xFF202227;
+        edge = light ? 0xFF9DBCCD : 0xFF3A3E46;
         track = light ? 0xFFA9BFCB : 0xFF33444E;
         ok = light ? 0xFF0B7A3C : 0xFF3DDC84;
         warn = light ? 0xFFA84300 : 0xFFFF9A3C;
@@ -290,6 +290,7 @@ public class SettingsActivity extends Activity {
     private Preview preview(int what, boolean day) {
         Preview p = new Preview(this, what);
         p.day = day;
+        p.ground = Paper.known(num("ground", Paper.FIRST));
         p.black = yes("bg_black", false);
         p.accent = shade(day);
         p.h24 = yes("h24", true);
@@ -477,7 +478,7 @@ public class SettingsActivity extends Activity {
     }
 
     /** The look the launcher was designed with. The day / night choice and the windows are left as they are. */
-    private static final Object[][] ORIGINAL = {{"accent", CYAN}, {"bg_black", false}, {"mini_style", 0}, {"mini_on", true}, {"apps_left", false}, {"foot_metal", true}, {"top_info", 0}, {"tile_look", Ui.NEON}, {"media_own", false}, {"media_top", false}, {"bye", Goodbye.TILES},
+    private static final Object[][] ORIGINAL = {{"accent", CYAN}, {"bg_black", false}, {"ground", Paper.FIRST}, {"mini_style", 0}, {"mini_on", true}, {"apps_left", false}, {"foot_metal", true}, {"top_info", 0}, {"tile_look", Ui.NEON}, {"media_own", false}, {"media_top", false}, {"bye", Goodbye.TILES},
             {"mon_style", Monitor.PLAIN}, {"mon_tile", Monitor.NEON}, {"mon_dial", Dials.METAL}};
 
     private static final String[] VIEWS = {"Tuiles", "Voiture", "Conduite", "Performance"}, WINDOWS = {"Climatisation", "Radar", "Portes", "Volume"};
@@ -519,7 +520,7 @@ public class SettingsActivity extends Activity {
         top.addView(side, share(357, 18));
         page.addView(top, at(-1, 357, 0, 12));
         LinearLayout o = col(this);
-        if (look == 0) { colourRow(o); choice(o, "Mode", "day", false, new Object[]{false, true}, "Nuit", "Jour"); choice(o, "Fond de nuit", "bg_black", false, new Object[]{false, true}, "Assorti à la couleur", "Noir"); }
+        if (look == 0) { colourRow(o); choice(o, "Mode", "day", false, new Object[]{false, true}, "Nuit", "Jour"); backdrop(o); }
         else if (look == 1) {
             boolean on = yes("mini_on", true);
             int style = Math.min(2, num("mini_style", 0));
@@ -552,6 +553,17 @@ public class SettingsActivity extends Activity {
             for (int w = 0; w < 4; w++) choice(o, WINDOWS[w], Popups.key(WHAT[w]), Popup.BIG, values[w], kinds[w]);
         }
         page.addView(o, at(-1, -2, 0, 14));
+    }
+
+    /** Background: three greys, or plain black at night. Two preferences on one line. */
+    private void backdrop(LinearLayout to) {
+        LinearLayout l = option(to, "Fond");
+        String[] names = {"Studio", "Anthracite", "Teinté", "Noir la nuit"};
+        int now = yes("bg_black", false) ? 3 : Paper.known(num("ground", Paper.FIRST));
+        for (int i = 0; i < names.length; i++) {
+            final int n = i;
+            add(l, names[i], n == now, () -> { put("bg_black", n == 3, false); if (n < 3) put("ground", n, Paper.FIRST); refresh(); });
+        }
     }
 
     /** Label on the left; the choices are added on its right. */
@@ -600,7 +612,7 @@ public class SettingsActivity extends Activity {
             final int a = ACCENTS[i];
             FrameLayout f = new FrameLayout(this), d = new FrameLayout(this);
             if (now == a) f.setBackground(circle(0, ink, 4));
-            d.setBackground(circle(a, 0, 0));
+            d.setBackground(light && a == 0xFFE8E8EA ? circle(a, soft, 2) : circle(a, 0, 0));   // white on the pale page of the day: it needs an edge
             if (now == a) d.addView(icon(this, R.drawable.ms_check, 0xFF000000, 28), new FrameLayout.LayoutParams(px(28), px(28), Gravity.CENTER));
             f.addView(d, new FrameLayout.LayoutParams(px(40), px(40), Gravity.CENTER));
             f.setContentDescription(ACCENT_NAMES[i]);
@@ -684,7 +696,7 @@ public class SettingsActivity extends Activity {
         p.sound = "Musique";
         p.logo = getDrawable(R.drawable.ms_music_note_f).mutate();
         p.logoTint = Ui.INK;
-        android.graphics.drawable.Drawable under = day ? new Ui.Sky(px(620), px(349), 0, shade(day)) : new Ui.Ground(px(620), px(349), 0, shade(day));
+        android.graphics.drawable.Drawable under = new Paper(px(620), px(349), 0, shade(day), day, Paper.known(num("ground", Paper.FIRST)));
         p.setBackground(under);
         return p;
     }

@@ -32,6 +32,7 @@ abstract class Dials extends Board {
     int look;
     /** What is shown, NaN = nothing known: torque, g, power, rpm, heading, slope in %, altitude. */
     final float[] at = {Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN};
+    float zoom = 1;                                          // the gauges on the whole screen are larger
     boolean busy;                                            // digits are rolling: another picture is needed
 
     Dials(Context x, Drive drive) { super(x, drive); }
@@ -43,9 +44,10 @@ abstract class Dials extends Board {
         float k = scale();
         c.save();
         c.translate(Math.round((x + left()) * k) / k - left(), Math.round((y + top()) * k) / k - top());   // on whole pixels: the picture stays sharp
+        if (zoom != 1) c.scale(zoom, zoom);
         if (Ui.light == 0 || Ui.light == 1) {
             Bitmap b = face(kind, radius);
-            float half = b.getWidth() / k / 2;
+            float half = b.getWidth() / crisp() / 2;
             dye(Ui.WHITE);
             r.set(-half, -half, half, half);
             c.drawBitmap(b, null, r, p);
@@ -59,7 +61,7 @@ abstract class Dials extends Board {
 
     /** What never moves on that gauge. */
     Bitmap face(int kind, int radius) {
-        float k = scale();
+        float k = crisp();
         int key = (kind * 2 + look) * 400 + radius * 2 + (Ui.light > .5f ? 1 : 0), side = (int) Math.ceil((radius + 3) * k) * 2;
         Bitmap b = faces.get(key);
         if (b != null && b.getWidth() == side) return b;
@@ -131,6 +133,16 @@ abstract class Dials extends Board {
         long[] from;
         float[] pale, waspale;
         int[] way;
+    }
+
+    /** The digits go on rolling on the other page. */
+    void carry(Dials o) {
+        System.arraycopy(o.digits, 0, digits, 0, 7);
+        System.arraycopy(o.last, 0, last, 0, 7);
+        side = o.side;
+        way = o.way;
+        turns.clear();
+        turns.putAll(o.turns);
     }
 
     private static final int EVERY = 220, ROLL = 150;   // the last place to roll is done (150 + 3 x 22) before the next figure

@@ -58,16 +58,17 @@ final class Stage {
     static void behind(Context x, Canvas c, int night, int byDay, float day) {
         float n = 1 - day;
         if (n > 0) {
+            night = Ui.air(night);   // the car stands in a grey studio, not in a coloured light
             int pale = Ui.mix(night, 0xFFFFFFFF, .45f);
-            light(c, 555, 150, 575, 330, n, new int[]{night, night, night}, new float[]{.42f, .2f, 0}, new float[]{0, .45f, 1});
-            light(c, 530, 425, 600, 105, n, new int[]{pale, night, night}, new float[]{.5f, .225f, 0}, new float[]{0, .55f, 1});
+            light(c, 555, 150, 575, 330, n, new int[]{night, night, night}, new float[]{.19f, .085f, 0}, new float[]{0, .45f, 1});
+            light(c, 530, 420, 600, 64, n, new int[]{pale, night, night}, new float[]{.28f, .125f, 0}, new float[]{0, .55f, 1});
             picture(x, c, 0, n, 0);
             picture(x, c, 2, .55f * n, pale);
         }
         if (day > 0) {
             light(c, 555, 170, 575, 340, day, new int[]{WHITE, WHITE, WHITE}, new float[]{.85f, .4f, 0}, new float[]{0, .5f, 1});
             light(c, 560, 330, 570, 150, day, new int[]{byDay, byDay}, new float[]{.22f, 0}, null);
-            light(c, 530, 430, 600, 105, day, new int[]{WHITE, WHITE, WHITE}, new float[]{.75f, .25f, 0}, new float[]{0, .6f, 1});
+            light(c, 530, 424, 600, 62, day, new int[]{WHITE, WHITE, WHITE}, new float[]{.75f, .25f, 0}, new float[]{0, .6f, 1});
             picture(x, c, 1, day, 0);
             picture(x, c, 2, .8f * day, WHITE);
         }

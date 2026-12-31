@@ -32,7 +32,7 @@ import static ma.passat.mib.Ui.blend;
  */
 final class Popup extends View {
     static final int CLIMATE = 0, SENSORS = 1, DOORS = 2, VOLUME = 3;
-    static final int BIG = 0, SMALL = 1, OFF = 2, BARE = 3;   // preferences pop_climate, pop_sensors, pop_doors: dashboard or strip, whole middle or window; pop_volume: BIG or OFF. BARE: the sensors in the whole middle, the car alone, no text
+    static final int BIG = 0, SMALL = 1, OFF = 2, BARE = 3, BAND = 4;   // preferences pop_climate, pop_sensors, pop_doors: dashboard or strip, whole middle or window; pop_volume: BIG or OFF. BARE: the sensors in the whole middle, the car alone, no text
 
     interface Tap { void at(float x, float y); }
 
@@ -65,12 +65,16 @@ final class Popup extends View {
         this.cabin = cabin;
         setContentDescription(new String[]{"Climatisation", "Radar de stationnement", "Portes", "Volume"}[what]);
         // the big ones only open on our own pages, between the two bars (Popups.size)
-        if (what == CLIMATE) area.set(0, style == SMALL ? 632 : 88, 1280, 720);
+        if (style == BAND) area.set(BAND_X - 12, BAND_Y - 12, 1292 - BAND_X, BAND_Y + BAND_H + 12);   // the light of its edge around it
+        else if (what == CLIMATE) area.set(0, style == SMALL ? 632 : 88, 1280, 720);
         else if (what == VOLUME) area.set(250, 46, 1030, 218);
         // the unit's own is 920 x 460, in the middle of what its bar leaves: 159 to 619 under a bar of 58, 130 to 590 over a whole-screen app
         else if (style == SMALL) area.set(160, 108, 1120, what == SENSORS ? 644 : 608);
         else area.set(0, 88, 1280, 632 + LIP);
     }
+
+    /** The band of the performance page on the whole screen: over its tiles, never over a gauge (asked by the user, 31 December 2026: that page is for serious driving). */
+    static final float BAND_X = 40, BAND_Y = 562, BAND_H = 134, BAND_R = 20;
 
     /** Where the window goes on a screen of this size. */
     Rect place(int w, int h) {
@@ -90,8 +94,8 @@ final class Popup extends View {
     }
 
     /** Close and sound of the parking sensors: two round keys under the text when there is one, half way between the edge of the screen and the first mark (382); else under the car. */
-    private float keysX() { return style == BIG ? 191 : 640; }
-    private float keysY() { return style == BIG ? 496 : 584; }
+    private float keysX() { return style == BAND ? 1112 : style == BIG ? 191 : 640; }
+    private float keysY() { return style == BAND ? BAND_Y + BAND_H / 2 : style == BIG ? 496 : 584; }
     /** Larger than what is drawn: pressed while driving. */
     boolean onBeep(float x, float y) { return x >= keysX() && x < keysX() + 120 && Math.abs(y - keysY()) < 52; }
     private boolean onClose(float x, float y) { return x < keysX() && x > keysX() - 120 && Math.abs(y - keysY()) < 52; }
@@ -191,7 +195,8 @@ final class Popup extends View {
     }
 
     private void window() {
-        if (what == CLIMATE) { if (style == SMALL) strip(); else dashboard(); }
+        if (style == BAND) band();
+        else if (what == CLIMATE) { if (style == SMALL) strip(); else dashboard(); }
         else if (what == VOLUME) volume();
         else if (style == SMALL) {
             card(170, 118, 940, what == SENSORS ? 516 : 480);
@@ -203,6 +208,55 @@ final class Popup extends View {
             else if (style == BARE) { cars(640, 364, 1.58f); keys(); }
             else { nearText(); cars(812, 363, 1.18f); keys(); }
         }
+    }
+
+    /** One line in the place of the tiles: what is said on the left, what is shown in the middle or on the right. Its edge has the colour of what it says. */
+    private void band() {
+        float cy = BAND_Y + BAND_H / 2;
+        int v = nearest(), edge = what == DOORS ? cabin.ajar ? red() : green() : what == SENSORS ? v == 0 ? green() : near(v) : accent();
+        shade(BAND_X, BAND_Y, BAND_X + 298, BAND_Y + BAND_H, new int[]{blend(Ui.neonFace(edge, false, false), Ui.neonFace(edge, true, false)), blend(Ui.neonFace(edge, false, true), Ui.neonFace(edge, true, true))}, null);
+        round(BAND_X, BAND_Y, 1280 - 2 * BAND_X, BAND_H, BAND_R);
+        p.setShader(null);
+        Ui.glowing(c, p, r, BAND_R, edge, veil, 1);
+        if (what == CLIMATE) {
+            int a = cabin.off() ? 0 : blend(0x80000000, 0x73000000), cl = heat(left), cr = heat(right);
+            shade(BAND_X, 0, 360, 0, new int[]{a & 0xFF000000 | cl & 0xFFFFFF, cl & 0xFFFFFF}, null);
+            round(BAND_X, BAND_Y, 1280 - 2 * BAND_X, BAND_H, BAND_R);
+            shade(1280 - BAND_X, 0, 920, 0, new int[]{a & 0xFF000000 | cr & 0xFFFFFF, cr & 0xFFFFFF}, null);
+            round(BAND_X, BAND_Y, 1280 - 2 * BAND_X, BAND_H, BAND_R);
+            c.save();
+            c.translate(640, cy);
+            c.scale(.94f, .94f);
+            c.translate(-640, -675);
+            air();
+            c.restore();
+            return;
+        }
+        path.rewind();
+        r.set(BAND_X + 1, BAND_Y + 1, 1279 - BAND_X, BAND_Y + BAND_H - 1);
+        path.addRoundRect(r, BAND_R, BAND_R, Path.Direction.CW);
+        c.save();
+        c.clipPath(path);
+        if (what == DOORS) {
+            c.translate(980 - 737 * .142f, cy - 410 * .142f);   // whole, with every door open
+            c.scale(.142f, .142f);
+            car(ajar, Ui.col(Ui.ACCENT));
+        } else cars(760, cy, .46f);
+        c.restore();
+        boolean fine = what == DOORS ? !cabin.ajar : v == 0;
+        fill(edge);
+        c.drawCircle(108, cy, 34, p);
+        if (fine) check(108, cy, 45); else text("!", 108, cy, 47, 800, what == SENSORS && v > 5 ? 0xFF0C1A23 : 0xFFFFFFFF);
+        if (what == DOORS) { text(cabin.sentence(), 166, cy, 36, 800, ink(), Paint.Align.LEFT); return; }
+        if (fine) text("Aucun obstacle", 166, cy, 36, 800, ink(), Paint.Align.LEFT);
+        else { text(closeness(v), 166, cy - 19, 36, 800, ink(), Paint.Align.LEFT); text(side(), 166, cy + 23, 25, 700, soft(), Paint.Align.LEFT); }
+        keys();
+    }
+
+    private static String closeness(int v) { return v <= 2 ? "Très proche" : v <= 5 ? "Proche" : "Obstacle"; }
+    private String side() {
+        boolean f = near[0] + near[1] + near[2] + near[3] > 0, b = near[4] + near[5] + near[6] + near[7] > 0;
+        return f && b ? "Devant et derrière" : f ? "Devant" : "Derrière";
     }
 
     /** The whole screen, for the settings. */
@@ -414,6 +468,11 @@ final class Popup extends View {
         shade(1280, 0, 940, 0, new int[]{a & 0xFF000000 | cr & 0xFFFFFF, cr & 0xFFFFFF}, null);
         c.drawRect(940, 632, 1280, 720, p);
         edge();
+        air();
+    }
+
+    /** Its figures and its signs, around y = 675. */
+    private void air() {
         float cy = 677, sy = 668;
         degrees(cabin.left, left, 36, cy, 62, false);
         degrees(cabin.right, right, 1244, cy, 62, true);
@@ -815,12 +874,11 @@ final class Popup extends View {
 
     private void nearText() {
         int v = nearest();
-        boolean f = near[0] + near[1] + near[2] + near[3] > 0, b = near[4] + near[5] + near[6] + near[7] > 0;
         c.save();
         c.translate(keysX(), 296);   // a little larger than for the doors; with the keys below, centred between the two bars
         c.scale(1.12f, 1.12f);
         if (v == 0) column(0, 310, 0, green(), true, "Aucun obstacle", null, 0);
-        else column(0, 310, 0, near(v), false, v <= 2 ? "Très proche" : v <= 5 ? "Proche" : "Obstacle", f && b ? "Devant et derrière" : f ? "Devant" : "Derrière", v > 5 ? 0xFF0C1A23 : 0xFFFFFFFF);
+        else column(0, 310, 0, near(v), false, closeness(v), side(), v > 5 ? 0xFF0C1A23 : 0xFFFFFFFF);
         c.restore();
     }
 
@@ -931,6 +989,7 @@ final class Popup extends View {
             text(sub, x, two == null ? cy + 20 : cy + high / 2 + 3, two == null ? 21 : 19, 600, soft(), Paint.Align.LEFT);
         }
         horn(760, cy, 1.4f, ink(), muted, k);
+        if (waiting) card(260, 54, 760, 156);   // what waits is an empty card: shown before it is drawn anew, it would say the last level. The rest is drawn below it once, to be quick later
         key(864, cy, false);
         key(954, cy, true);
     }

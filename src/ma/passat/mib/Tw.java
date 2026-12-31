@@ -617,6 +617,7 @@ final class Tw implements ServiceConnection {
         else if (what == U_RDS && o instanceof String) { onRds((String) o, a2); l.onMedia(); }
         else if (what == U_BOX && a1 == BOX_CAR && o instanceof byte[]) {   // several times a second
             long now = SystemClock.elapsedRealtime();
+            carAt = now;
             drive.frame((byte[]) o, Math.min(now, sentAt));   // the time it came, not the time the screen was free to read it: the timers and the acceleration depend on it
             engine(Math.min(now, sentAt));
             if (test != null && ((byte[]) o).length > 12 && ((byte[]) o)[0] == 2) test.frame((((byte[]) o)[1] & 255) << 8 | ((byte[]) o)[2] & 255, Math.min(now, sentAt));
@@ -632,6 +633,10 @@ final class Tw implements ServiceConnection {
             if (changed) l.onCar();
         }
     }
+
+    private long carAt;          // last word of the car, whatever it says
+    /** ms since the car said anything. The clock goes on while the unit sleeps. */
+    long quiet() { return SystemClock.elapsedRealtime() - carAt; }
 
     private boolean stopped;     // engine stopped by the driver, key perhaps still there
 

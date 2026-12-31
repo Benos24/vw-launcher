@@ -1,5 +1,5 @@
 {
-  "version": "5.4.5",
-  "apk": "releases/VW-Launcher-5.4.5.apk",
-  "notes": "• Au revoir : s'affiche dès l'arrêt du moteur, plus au réveil de l'écran\n• Conduite / État descend du haut, Performance monte du bas, une seule fenêtre à la fois\n• Applis du bas en gris métal, au choix dans Affichage → Barres\n• Icônes plus nettes, nouvelle icône Color et nouveaux dessins\n• Trajet gardé si l'arrêt dure moins de 2 h\n• Flocon gardé jusqu'à 6 °C, alerte carburant à 8 litres"
+  "version": "5.4.6",
+  "apk": "releases/VW-Launcher-5.4.6.apk",
+  "notes": "• Au revoir : ne reste plus affiché à l'allumage\n• Titres CarPlay plus grands\n• Nouveaux fonds et nouvelles barres, couleurs plus discrètes, jour et nuit\n• Passage nuit / jour plus fluide\n• Performance : double appui au milieu = plein écran, double appui = retour\n• En plein écran, volume, clim, radar et portes s'affichent dans une barre en bas, les jauges restent visibles\n• Panneau de volume d'origine mieux caché\n• Nombreuses petites corrections"
 }

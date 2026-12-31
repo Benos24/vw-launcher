@@ -98,6 +98,12 @@ final class Sheet {
     /** Drawn and ready, but beside the screen: showing it later only moves a window, instead of creating and drawing one in mid-swipe. */
     void standBy() { asked++; park(true); visible(true); }
 
+    /** Over the windows that came after it. */
+    void raise() {
+        if (!added) return;
+        try { wm.removeViewImmediate(view); wm.addView(view, lp); } catch (Exception ignored) { added = false; UNNAMED.remove(this); }
+    }
+
     void remove() {
         if (!added) return;
         added = false;

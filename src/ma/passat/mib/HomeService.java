@@ -96,6 +96,7 @@ public class HomeService extends AccessibilityService {
     static void picture(java.util.function.Consumer<android.graphics.Bitmap> to) {
         HomeService s = me;
         if (s == null || android.os.Build.VERSION.SDK_INT < 30) { to.accept(null); return; }
+        Turn.pictureTaken();
         try {
             s.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, s.getMainExecutor(), new TakeScreenshotCallback() {
                 @Override public void onSuccess(ScreenshotResult r) {
@@ -106,6 +107,7 @@ public class HomeService extends AccessibilityService {
         } catch (Exception e) { to.accept(null); }   // service switched on before this version: not allowed yet
     }
 
+    static android.content.Context here() { return me; }
     static android.view.WindowManager windows() { return me.getSystemService(android.view.WindowManager.class); }
     private int swallowUp = -1;
 
