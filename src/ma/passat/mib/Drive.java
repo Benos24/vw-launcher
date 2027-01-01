@@ -75,9 +75,7 @@ final class Drive {
         d.service.set(5430);
         d.frame(new byte[]{1, 32}, now);
         for (int i = 12; i >= 0; i--) d.frame(new byte[]{2, 2050 >> 8, (byte) 2050, 8700 >> 8, (byte) 8700, 1410 >> 8, (byte) 1410, 0, 0, 2, (byte) 0xD0, 0, 42}, now - i * 600);
-        d.edges.clear();
-        d.edges.add(new float[]{d.km - 500, 0, 0});
-        d.edges.add(new float[]{d.km, 32, 0});                  // 6.4 litres for 100 km
+        d.sumK = 500; d.sumU = 32;                              // 6.4 litres for 100 km
         d.tripMetres = 36_000;
         return d;
     }
@@ -155,7 +153,7 @@ final class Drive {
         engineAt = now;
         force();
         consume(dt);
-        tank(fuel, now);
+        tank(fuel, dt, now);
         score(dt);
         news++;
     }
@@ -244,7 +242,11 @@ final class Drive {
         float own = 147 * rpm / 60 + 500;
         flow = rpm < 300 || coasting ? 0 : (hp * 735.5f / .92f + own) / .46f / DIESEL;
         shownFlow += (flow - shownFlow) * Math.min(1, dt / (coasting ? .2f : .4f));
-        used += flow * dt;
+        if (dt > 0) {
+            double keep = Math.exp(-speed / 3600 * dt / FAR);
+            used += flow * dt; gone += speed / 3600 * dt;
+            sumU = sumU * keep + flow * dt; sumK = sumK * keep + speed / 3600 * dt;
+        }
     }
 
     private final ArrayDeque<float[]> heights = new ArrayDeque<>();   // {metres driven, altitude}
@@ -310,67 +312,68 @@ final class Drive {
 
     // ---------------------------------------------------------------- tank
 
-    private double used;                              // litres by our own reckoning
-    private final ArrayList<float[]> edges = new ArrayList<>();   // each litre gone: {km, litres burnt, our own reckoning}
-    private int low = -1, next = -1;                  // level believed; the one seen since nextAt
+    /*
+     * The car only tells whole litres, and the float moves by several of them on a slope, in a bend or parked askew: adding up each litre gone counted the swings (58 litres
+     * in 229 km, seen in the car). So nothing is added up: the level is averaged over each kilometre, and a straight line through these averages tells how fast the tank goes
+     * down against our own reckoning (used). A fill-up starts another line, with the same slope. Far apart, the swings weigh nothing.
+     */
+    private static final double FAR = 600;            // km remembered
+    private double used, gone;                        // litres by our own reckoning, km, both since the car was first heard
+    private double sumU, sumK;                        // the same, the older the lighter
+    private double n, midU, midL, uu, ul, ll, all;    // the line under way: points, middle; then all the lines together, and their points
+    private double goneAt, sum, time;                 // the kilometre under way
+    private double level = Double.NaN;                // litres left, swings taken out
+    private int next = -1;
     private long nextAt;
-    private float burnt;
+    private boolean halted;                           // a stop long enough for a fill-up since the last point
 
-    /** The tank is only known by the litre and moves in the bends: a level counts after 20 s. */
-    private void tank(int fuel, long now) {
-        if (fuel < 0) return;
+    private void tank(int fuel, float dt, long now) {
+        if (dt == 0 || rpm < 300) { halted = true; sum = time = 0; goneAt = gone; }   // the kilometre under way may hold two levels: dropped
+        if (fuel <= 0) return;
         if (litres < 0) litres = fuel;
         if (fuel != next) { next = fuel; nextAt = now; }
-        if (now - nextAt < 20_000) return;
-        litres = fuel;
-        if (low < 0) { low = fuel; return; }
-        if (fuel > low + 3) { low = fuel; refilled = true; changed = true; return; }   // filled up; one or two litres more is a slope
-        if (fuel >= low) return;
-        burnt += refilled ? 0 : low - fuel;                         // the first litre after filling up is not a whole one
-        if (refilled && !edges.isEmpty()) {                         // the stretch around the filling station is left out
-            float[] e = edges.get(edges.size() - 1);
-            float dk = km - e[0], du = (float) used - e[2];
-            for (float[] x : edges) { x[0] += dk; x[2] += du; }
+        if (now - nextAt >= 20_000) {                                // shown, and looked at for the reserve
+            litres = fuel;
+            if (!Double.isNaN(level) && Math.abs(fuel + .5 - level) > 8) { level = fuel + .5; n = 0; }   // no slope does that: filled up
         }
-        refilled = false;
-        low = fuel;
-        edges.add(new float[]{km, burnt, (float) used});
-        while (edges.size() > 3 && km - edges.get(1)[0] > 600) edges.remove(0);
-        changed = true;
+        if (Double.isNaN(level)) level = fuel + .5;
+        level -= flow * trust() * dt;
+        if (speed < 5 || dt == 0) return;                            // parked askew, the float says nothing
+        sum += (fuel + .5) * dt;
+        time += dt;
+        if (gone - goneAt < 1) return;
+        double l = sum / time, off = l - level, keep = Math.exp(-(gone - goneAt) / FAR);
+        goneAt = gone; sum = time = 0;
+        if (Math.abs(off) > (halted ? 3.5 : 7)) { n = 0; level = l; } else level += off * .12;
+        halted = false;
+        n *= keep; uu *= keep; ul *= keep; ll *= keep; all *= keep;
+        double du = used - midU, dl = l - midL;
+        if (n == 0) { midU = used; midL = l; } else { midU += du / (n + 1); midL += dl / (n + 1); uu += du * du * n / (n + 1); ul += du * dl * n / (n + 1); ll += dl * dl * n / (n + 1); all++; }
+        n++;
     }
 
-    private boolean refilled;
-
-    /** Part of the next litre burnt since the last one went, by our own reckoning: the car only tells whole litres. */
-    private float since() { return edges.isEmpty() || refilled ? 0 : Math.max(0, Math.min(1, (float) (used - edges.get(edges.size() - 1)[2]) * trust())); }
-
-    /** Litres for 100 km, by the tank: after 50 km and 3 litres. */
-    float average() {
-        if (edges.size() < 2) return Float.NaN;
-        float[] a = edges.get(0), z = edges.get(edges.size() - 1);
-        float part = km < z[0] ? 0 : since();
-        float dist = (part > 0 ? km : z[0]) - a[0], l = z[1] - a[1] + part;
-        float avg = 100 * l / dist;
-        return z[0] - a[0] < 50 || z[1] - a[1] < 3 || avg < 2 || avg > 25 ? Float.NaN : avg;
-    }
-
-    /** How far our reckoning is from the tank. */
+    /**
+     * How far our reckoning is from the tank: nothing at first, then what the line says, the sooner as the points keep close to it. Our own reckoning is held for right
+     * within 35 % (.12 = .35 squared), and a slope lasts some kilometres: five neighbouring points are worth one.
+     */
     private float trust() {
-        if (edges.size() < 2) return 1;
-        float[] a = edges.get(0), z = edges.get(edges.size() - 1);
-        float l = z[1] - a[1], u = z[2] - a[2];
-        return l < 5 || u <= 0 ? 1 : Math.max(.7f, Math.min(1.5f, l / u));
+        double swing = all < 12 || uu <= 0 ? 16 : 5 * Math.max(.1, (ll - ul * ul / uu) / all), doubt = swing / .12;
+        return (float) Math.max(.5, Math.min(2.5, (doubt - ul) / (doubt + uu)));
+    }
+
+    /** Litres for 100 km over the last hundreds of km, from 10 km on; NaN when it cannot be true for this engine. */
+    float average() {
+        double a = sumK < 10 ? 0 : 100 * sumU * trust() / sumK;
+        return a < 3 || a > 16 ? Float.NaN : (float) a;
     }
 
     /** Litres for 100 km right now; NaN when nearly standing, where it means nothing. */
     float instant(long now) { return !live(now) || speed < 10 ? Float.NaN : Math.min(30, shownFlow * trust() / (speed / 3.6f) * 100_000); }
 
-    /** Kilometres left. A litre has just gone when the figure changes: the one shown is then still nearly full. */
+    /** Kilometres left. */
     int range(long now) {
         float a = average();
-        if (Float.isNaN(a) || litres(now) < 0) return -1;
-        float left = litres == low && !refilled ? litres + 1 - since() : litres + .5f;
-        return Math.round(left * 100 / a);
+        return Float.isNaN(a) || litres(now) < 0 || Double.isNaN(level) ? -1 : (int) Math.round(Math.max(0, level) * 100 / a);
     }
 
     /** 1 to 6, 0 when standing or not known. */
@@ -473,31 +476,36 @@ final class Drive {
     String save(long clock) {
         changed = false;
         tripAt = clock;
-        StringBuilder s = new StringBuilder("3;").append(hundred.last).append(';').append(low).append(';').append(refilled ? 1 : 0).append(';').append(burnt).append(';').append(used).append(';');
+        StringBuilder s = new StringBuilder("4;").append(hundred.last).append(";;;;;");   // four places of the former reckoning of the tank
         for (int i = 0; i < 6; i++) s.append(i == 0 ? "" : ",").append(learnt[i]);
         s.append(';');
-        for (float[] e : edges) s.append(e[0]).append(',').append(e[1]).append(',').append(e[2]).append(' ');
+        for (double x : new double[]{used, gone, sumU, sumK, n, midU, midL, uu, ul, level, ll, all}) s.append(x).append(',');
         s.append(';').append(clock).append(';').append(tripMetres).append(';').append(tripTime).append(';').append(score).append(';').append(maxHp).append(';').append(maxNm).append(';').append(maxRpm).append(';').append(up).append(';').append(down).append(';').append(highest);
         return s.toString();
     }
 
     /** The trip goes on after a stop of less than two hours; later it is another one. */
     void load(String s, long clock) {
-        if (s == null || !s.startsWith("2;") && !s.startsWith("3;")) return;
+        if (s == null || !s.startsWith("2;") && !s.startsWith("3;") && !s.startsWith("4;")) return;
         try {
             String[] p = s.split(";", -1);
             float[] l = new float[6];
             String[] g = p[6].split(",");
             for (int i = 0; i < 6; i++) l[i] = Float.parseFloat(g[i]);
-            List<float[]> read = new ArrayList<>();
-            for (String e : p[7].trim().split(" ")) if (!e.isEmpty()) { String[] x = e.split(","); read.add(new float[]{Float.parseFloat(x[0]), Float.parseFloat(x[1]), Float.parseFloat(x[2])}); }
-            float h = Float.parseFloat(p[1]), b = Float.parseFloat(p[4]);
-            int lo = Integer.parseInt(p[2]);
-            double u = Double.parseDouble(p[5]);
-            hundred.last = h; low = lo; refilled = p[3].equals("1"); burnt = b; used = u;
+            double[] x = new double[12];
+            x[9] = Double.NaN;
+            String[] q = p[7].trim().split(s.startsWith("4;") ? "," : " ");
+            if (s.startsWith("4;")) for (int i = 0; i < 12; i++) { x[i] = Double.parseDouble(q[i]); if (i != 9 && (Double.isNaN(x[i]) || Double.isInfinite(x[i]))) return; }
+            else if (q.length > 1) {                                 // until 5.5: the litres of the tank were wrong, our own reckoning over the same kilometres is not
+                String[] e = q[0].split(","), z = q[q.length - 1].split(",");
+                double k = Double.parseDouble(z[0]) - Double.parseDouble(e[0]), u = Double.parseDouble(z[2]) - Double.parseDouble(e[2]);
+                if (k > 10 && u > 0) { x[3] = Math.min(k, 100); x[2] = u * x[3] / k; }
+            }
+            hundred.last = Float.parseFloat(p[1]);
             System.arraycopy(l, 0, learnt, 0, 6);
-            edges.clear();
-            edges.addAll(read);
+            used = x[0]; gone = goneAt = x[1]; sumU = x[2]; sumK = x[3]; n = x[4]; midU = x[5]; midL = x[6]; uu = x[7]; ul = x[8]; level = x[9]; ll = x[10]; all = x[11];
+            sum = time = 0;
+            halted = true;
             if (p.length < 15 || !same(clock, Long.parseLong(p[8]))) return;
             double m = Double.parseDouble(p[9]), sec = Double.parseDouble(p[10]);
             float n = Float.parseFloat(p[11]), w = Float.parseFloat(p[12]), c = Float.parseFloat(p[13]), e = Float.parseFloat(p[14]);
@@ -517,7 +525,7 @@ final class Drive {
         s.append("\nRapports appris (tr/min pour 1 km/h) :");
         for (int i = 0; i < 6; i++) s.append("  ").append(i + 1).append(" = ").append(learnt[i] == 0 ? "--" : String.format(Locale.ROOT, "%.1f", learnt[i]));
         s.append(String.format(Locale.ROOT, "\nEn ce moment : %.0f tr/min, %.1f km/h, %d L, pente %.1f %%, affichée %s, montée %.0f m, descente %.0f m", rpm, speed, litres, slope * 100, Double.isNaN(shownSlope) ? "--" : String.format(Locale.ROOT, "%.1f %%", shownSlope * 100), up, down));
-        s.append(String.format(Locale.ROOT, "\nRéservoir : %d litres suivis (%.0f l en %.0f km), moyenne %s, correction %.2f", Math.max(0, edges.size() - 1), edges.isEmpty() ? 0f : edges.get(edges.size() - 1)[1] - edges.get(0)[1], edges.isEmpty() ? 0f : edges.get(edges.size() - 1)[0] - edges.get(0)[0], Double.isNaN(average()) ? "--" : String.format(Locale.ROOT, "%.1f", average()), trust()));
+        s.append(String.format(Locale.ROOT, "\nRéservoir : %.1f l, moyenne %.1f sur %.0f km (calcul seul %.1f, correction %.2f, poids %.0f)", level, average(), sumK, sumK == 0 ? 0 : 100 * sumU / sumK, trust(), uu));
         return s.toString();
     }
 }

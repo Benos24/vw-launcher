@@ -31,6 +31,8 @@ final class Voyage {
             default: return new int[]{75, 174, 96};   // T, D
         }
     }
+    /** Milliseconds from the message to the moment the camera turns back: all there is to see has been seen. */
+    static int watch(char k) { return k == 0 || k == 'X' ? 0 : (STILL + FADE + plan(k)[1]) * 1000 / 60; }
     private static int rank(char k) { return "XO".indexOf(k) >= 0 ? 9 : k == 'W' ? 8 : k == 'L' ? 7 : k == 'A' ? 6 : k == 'C' ? 5 : "FS".indexOf(k) >= 0 ? 4 : "TDR".indexOf(k) >= 0 ? 3 : k == 'N' ? 1 : 2; }
     private static final int STILL = 39, FADE = 12, NEW = 72;
 
@@ -48,9 +50,10 @@ final class Voyage {
     static final class Eye {
         char k, next;                                        // 0: in the middle
         int phase, hold, rank, nextRank, nextAge;
+        boolean half;                                        // thirty places a second instead of sixty (see Breeze)
         float n, rate = 1, pace = 1;
         double from;                                         // where it was when it turned back
-        void copy(Eye e) { k = e.k; next = e.next; phase = e.phase; hold = e.hold; rank = e.rank; nextRank = e.nextRank; nextAge = e.nextAge; n = e.n; rate = e.rate; pace = e.pace; from = e.from; }
+        void copy(Eye e) { k = e.k; next = e.next; phase = e.phase; hold = e.hold; rank = e.rank; nextRank = e.nextRank; nextAge = e.nextAge; n = e.n; rate = e.rate; pace = e.pace; from = e.from; half = e.half; }
 
         private double far() { return k == 'N' ? .14 : 1; }
         private double there(double n) {
@@ -63,6 +66,7 @@ final class Voyage {
         double at() {
             if (k == 0 || phase == LEAD) return 0;
             int i = Math.round(n);
+            if (half && i > 0) i &= rate > 1.5f ? ~3 : ~1;
             int[] p = plan(k);
             if (phase == GO) return there(i);
             if (phase == TAIL) return k == 'O' || k == 'A' ? 1 : 0;
@@ -101,6 +105,7 @@ final class Voyage {
     static char files(char k) { return k == 'N' ? 'B' : k == 'X' ? 'R' : k; }
     /** Two pictures and how much of the second. */
     int a, b; float mixed;
+    volatile int waits;                                      // ticks the camera stood still for a picture not read yet
     private void find(char k, double u) {
         float[] p = places.get(files(k));
         if (p == null) { a = b = -1; return; }
@@ -248,7 +253,7 @@ final class Voyage {
                 tau++;
                 if (was != BACK && eye.phase == BACK) tau = Math.max(tau, plan(eye.k)[1]);
                 stuck = 0;
-            }
+            } else waits++;
         }
         char k = eye.k;
         // real values, but for what the film shows of its own

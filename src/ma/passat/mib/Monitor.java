@@ -104,9 +104,12 @@ class Monitor extends Board {
     private int news = -1;
     private float gap = 100;                                 // ms between two messages of the car
 
+    static boolean under;                                    // a window of ours hides the whole page
+
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             postOnAnimation(this);
+            if (under) return;
             if (frame(SystemClock.elapsedRealtime())) invalidate();
         }
     };

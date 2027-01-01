@@ -34,7 +34,29 @@ class DriveCheck {
     }
     static void yes(String what, boolean b) { if (!b) throw new AssertionError(what); }
 
+    /** 400 km of hills, the float swinging by 3 litres with the slope, parked askew, filled up once: the 24.6 l/100 seen in the car (1 January 2027) came from adding these swings up. */
+    static void hills(int seed) {
+        java.util.Random r = new java.util.Random(seed);
+        fresh(); step = 600; double x = 0, burnt = 0, phase = r.nextDouble() * 6; int stops = 0;
+        while (x < 400) {
+            double slope = .03 * (Math.sin(x / .25 + phase) + Math.sin(x / .6) * .8 + Math.sin(x / 1.7) * .5), use;
+            v = 60 + 30 * Math.sin(x / 2.3); t += step; x += v / 6000; use = v / 6000 * .065 * Math.max(.1, 1 + slope * 14); tank -= use; burnt += use;
+            int g = v < 45 ? 3 : v < 60 ? 4 : v < 75 ? 5 : 6;
+            d.frame(frame(rpm(g), Math.round(v), 14, (int) (km + x), (int) (tank + 60 * slope)), t);
+            if (x > 20 * (stops + 1)) {
+                if (++stops == 11) tank += 30;
+                d.stop(); t += 3_600_000; double lean = r.nextDouble() * .1 - .05;
+                for (int i = 0; i < 100; i++) d.frame(frame(830, 0, 14, (int) (km + x), (int) (tank + 60 * lean)), t += step);
+            }
+            if (x > 150) { double real = 100 * burnt / x; near("moyenne en cote, km " + (int) x, d.average(), real, 1.3); near("autonomie en cote, km " + (int) x, d.range(t) / (tank / real * 100), 1, .3); }
+        }
+        near("moyenne en cote", d.average(), 100 * burnt / x, .5);
+    }
+
     public static void main(String[] a) {
+        for (int i = 0; i < 20; i++) hills(i);
+        d = new Drive(); d.load("3;NaN;21;0;58.0;40.0;0,73.4,46.8,31.8,23.7,19.6;142000.0,0.0,20.0 142100.0,30.0,23.0 142229.0,58.0,33.0 ;1000;5000;300;90;80;200;3000;0;0;NaN", 2000);   // kept by 5.5
+        near("memoire de la 5.5", d.average(), 100 * 13 / 229., .1);
         fresh();
         yes("rien recu", Float.isNaN(d.speed(t)) && d.range(t) < 0 && d.belt(t) < 0 && d.gear(t) == 0 && d.score(t) < 0 && !d.fuelAlert(t) && !d.batteryAlert(t));
         d.frame(new byte[]{2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, t);          // key just turned: nothing measured
@@ -95,8 +117,8 @@ class DriveCheck {
         v = 60; go(60, 0, 4, 6); near("vitesse moyenne", d.mean(t), 60, 1); v = 0; go(60, 0, 0, 0); near("avec un arret", d.mean(t), 30, 1);
         yes("silence, moyenne", Float.isNaN(d.mean(t + 6000))); d.start(NEXT); yes("nouveau trajet", Float.isNaN(d.mean(t)));
         String s = null;
-        fresh(); step = 500; v = 100; go(1500, 0, 6, 6);                           // 41 km
-        yes("trop tot", Float.isNaN(d.average()) && d.range(t) < 0);
+        fresh(); step = 500; v = 100; go(300, 0, 6, 6);                            // 8 km
+        yes("trop tot", Float.isNaN(d.average()) && d.range(t) < 0); go(1200, 0, 6, 6);
         go(5400, 0, 6, 6);
         near("moyenne", d.average(), 6, .35); near("autonomie", d.range(t), d.litres(t) / 6. * 100, 40); near("conso recalee", d.instant(t), 6, .6);
         s = d.save(1000);

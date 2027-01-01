@@ -74,7 +74,7 @@ public class SettingsActivity extends Activity {
     @Override protected void onStop() { super.onStop(); front = false; }
     @Override protected void onResume() { super.onResume(); build(); }
 
-    @Override protected void onPause() { super.onPause(); closeCar(); if (boxTest != null) boxTest.stop("écran quitté"); if (learning != null) learning.quit(); HomeService.learn = null; }
+    @Override protected void onPause() { super.onPause(); closeCar(); if (learning != null) learning.quit(); HomeService.learn = null; }
 
     @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) fullScreen(); }
 
@@ -1409,7 +1409,6 @@ public class SettingsActivity extends Activity {
         both.setBaselineAligned(false);
         String[] parts = prefs.getString("report", "Revenez à l'accueil puis réessayez").split("(?=MONITEUR\n)");
         if (parts[0].contains("REFRESH_JEPG")) parts[0] = parts[0].trim() + "\nDernière image : " + lastPicture();
-        if (prefs.contains("box_test")) parts[parts.length - 1] = parts[parts.length - 1].replaceFirst("\n\nNAVIGATION", java.util.regex.Matcher.quoteReplacement("\nEssai moteur : " + prefs.getString("box_test", "") + "\n\nNAVIGATION"));
         TextView[] texts = new TextView[parts.length];
         for (int i = 0; i < parts.length; i++) {
             TextView t = texts[i] = d.say(parts[i].trim(), 20, 600, d.ink);
@@ -1430,56 +1429,11 @@ public class SettingsActivity extends Activity {
             if (high <= room) break;
         }
         d.body(both, 1256)
-                .corner(0, "Essai moteur", this::askTest)
                 .corner(0, "Effacer la mémoire GPS", () -> {
                     prefs.edit().remove("nav_task").remove("nav_tasks").remove("nav_window_failed").remove("nav_fails").remove("tw_opening").remove("tw_crashes").remove(CarLink.MARK).putBoolean("dirty", true).apply();
                     MainActivity.forget();
                     toast(this, "Mémoire effacée. Fermez aussi le GPS une fois dans les applis récentes.");
                 })
                 .corner(0, "Fermer", null).show();
-    }
-
-    private BoxTest boxTest;
-
-    /** Trial agreed with the owner, parked only: what to do first, then nothing is sent before « Commencer ». */
-    private void askTest() {
-        new Dlg(this, "Essai moteur").message("Voiture à l'arrêt, dehors, sur P, frein à main serré, moteur allumé.\n\n"
-                + "1. Pendant 10 secondes, donnez de petits coups d'accélérateur.\n"
-                + "2. Pendant 10 secondes, refaites-les et appuyez sur volume + et − au volant.\n"
-                + "3. Attendez la fin, puis prenez l'écran en photo.\n\nL'essai s'arrête seul au moindre problème.")
-                .key("Annuler", null).mainKey("Commencer", this::runTest).show();
-    }
-
-    private void runTest() {
-        Tw tw = MainActivity.link();
-        String no = tw == null ? "revenez à l'accueil puis réessayez" : tw.testRefusal();
-        if (no != null) { new Dlg(this, "Essai impossible").message("Rien n'a été envoyé : " + no + ".").key("Fermer", null).show(); return; }
-        Dlg d = new Dlg(this, "Essai moteur");
-        LinearLayout body = col(this);
-        TextView step = d.say("", 34, 800, d.ink), count = d.say("", 26, 700, d.ink), figures = d.say("", 23, 600, d.ink);
-        step.setSingleLine(false);
-        figures.setSingleLine(false);
-        figures.setLineSpacing(px(8), 1);
-        android.widget.ProgressBar bar = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        bar.setMax(1000);
-        bar.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.col(Ui.ACCENT)));
-        body.addView(step, at(-1, -2, 0, 6));
-        body.addView(count, at(-1, -2, 0, 12));
-        body.addView(bar, at(-1, 16, 0, 18));
-        body.addView(figures, at(-1, -2, 0, 22));
-        BoxTest t = boxTest = tw.startTest();
-        d.setOnDismissListener(x -> t.stop("fenêtre fermée"));
-        d.body(body, 1000).key("Fermer", null).show();
-        body.post(new Runnable() {
-            @Override public void run() {
-                long now = android.os.SystemClock.elapsedRealtime();
-                step.setText(t.title(now));
-                bar.setProgress(Math.round(t.done(now) * 1000));
-                count.setText(t.over() ? "Prenez cet écran en photo" : "Encore " + t.left(now) + " s");
-                figures.setText(t.details());
-                figures.setVisibility(t.over() ? View.VISIBLE : View.INVISIBLE);   // the averages mean nothing before the end
-                if (!t.over() && d.isShowing()) body.postDelayed(this, 100);
-            }
-        });
     }
 }

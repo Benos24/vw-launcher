@@ -12,7 +12,7 @@ import android.util.DisplayMetrics;
  */
 final class Popups {
     private static final String[] KEYS = {"pop_climate", "pop_sensors", "pop_doors", "pop_volume"};
-    private static final int SENSORS_MS = 3000, CLEAR_MS = 2400, SHUT_MS = 1000, VOLUME_MS = 2500;   // read in com.tw.reverse and com.tw.service
+    private static final int SENSORS_MS = 3000, CLEAR_MS = 2400, SHUT_MS = 1000, VOLUME_MS = 2500, SEEN_MS = 5000;   // read in com.tw.reverse and com.tw.service
 
     private final MainActivity a;
     private final Tw tw;
@@ -64,7 +64,11 @@ final class Popups {
             float[] was = tw.cabin.was, is = tw.cabin.state();
             Breeze.said(was, is);
             int ms = climateMs();
-            if (Breeze.here() && Voyage.button(was, is) == 'X') ms = Math.min(ms, 3900);   // switched off: it goes dark, then away
+            if (ms > 0 && Breeze.here() && size(Popup.CLIMATE) == Popup.BIG && Apps.prefs(a).getInt(Popup.LOOK, 0) == 0) {
+                char k = Voyage.button(was, is);
+                if (k == 'X') ms = 3900;   // switched off: it goes dark, then away
+                else ms = Math.max(Math.max(ms, SEEN_MS), Voyage.watch(k));   // 2 s in the car: gone before anything was seen (asked on 1 January 2027)
+            }
             climateUntil = ms == 0 ? 0 : now + ms;
         } else if (about == Cabin.SENSORS) {
             sensors++;
@@ -125,6 +129,7 @@ final class Popups {
                 shown.root().animate().cancel();
                 if (softly) shown.root().animate().alpha(1).setStartDelay(60).setDuration(180).withEndAction(null).start();
             }
+            Monitor.under = shown != null && shown.style == Popup.BIG;   // nothing moves behind a window that hides it: the air needs all the unit has
             close(old, !tw.reversing && to < 0);
         } else if (shown != null) shown.invalidate();
         long next = Long.MAX_VALUE;
@@ -340,6 +345,7 @@ final class Popups {
         volumeGone(false);
         if (shown != null) shown.sheet.remove();
         shown = null;
+        Monitor.under = false;
         what = -1;
         for (int w = 0; w < 4; w++) if (kept[w] != null) { kept[w].sheet.remove(); kept[w] = null; }
         if (a.isDestroyed() || a.isFinishing()) Ui.UI.removeCallbacks(prepare); else prepareSoon(2500);

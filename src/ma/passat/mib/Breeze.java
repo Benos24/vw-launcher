@@ -67,10 +67,10 @@ final class Breeze implements Choreographer.FrameCallback {
         SurfaceTexture s = b == null || stage == null ? null : ((TextureView) stage).getSurfaceTexture();
         if (s != null) b.h.post(() -> { if (s == b.on) b.shut(); });
     }
-    static String report() { Breeze b = one; return b == null ? "" : "\nClim 3D : " + b.frames + " images, " + b.late + " en retard" + (b.error == null ? "" : ", " + b.error); }
+    static String report() { Breeze b = one; return b == null ? "" : "\nClim 3D : " + b.frames + " images, " + b.late + " en retard, " + b.v.waits + " attentes, lecture " + b.reading() + " ms, dessin " + b.drawMs / Math.max(1, b.frames) + " ms" + (b.v.eye.half ? ", 30 par s" : "") + (b.helped ? "" : ", sans porteur") + (b.error == null ? "" : ", " + b.error); }
 
     private final Pack pack;
-    private final HandlerThread thread = new HandlerThread("clim", android.os.Process.THREAD_PRIORITY_DISPLAY);
+    private final HandlerThread thread = new HandlerThread("clim", android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY);
     private final Handler h;
     private final Voyage v = new Voyage();
     private volatile boolean up;
@@ -78,6 +78,9 @@ final class Breeze implements Choreographer.FrameCallback {
     private float[] said, last;
     private long saidAt;
     volatile int frames, late;
+    private volatile long drawMs;
+    private float readMs; private int reads;                 // what one picture takes, over the last ones
+    private int reading() { synchronized (lock) { return Math.round(readMs); } }
     private final int[] first = new int[Voyage.ALL.length()];
 
     private Breeze(Pack p) {
@@ -107,10 +110,13 @@ final class Breeze implements Choreographer.FrameCallback {
                 b.recycle(); l.recycle(); f.recycle();
                 check("préparation");
                 up = true;
+                EGLContext second = EGL14.eglCreateContext(display, config, context, new int[]{EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE}, 0);
+                EGLSurface none = EGL14.eglCreatePbufferSurface(display, config, new int[]{EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE}, 0);
+                if (second != null && second != EGL14.EGL_NO_CONTEXT && none != null && none != EGL14.EGL_NO_SURFACE) { Thread t = new Thread(() -> carry(second, none), "climT"); t.setDaemon(true); t.start(); }
                 Ui.UI.post(Breeze::news);
             } catch (Throwable e) { fail(e); }
         });
-        for (int i = 0; i < 3; i++) { Thread t = new Thread(this::work, "clim" + (i + 1)); t.setDaemon(true); t.start(); }
+        for (int i = 0; i < READERS; i++) { Thread t = new Thread(this::work, "clim" + (i + 1)); t.setDaemon(true); t.start(); }
     }
     /** Something the graphics chip refuses: the page of before takes over. */
     private void fail(Throwable e) {
@@ -178,7 +184,8 @@ final class Breeze implements Choreographer.FrameCallback {
 
     private boolean running;
     private long start;
-    private int done;
+    private int done, waited, hard;
+    private boolean away;
 
     private void open(float[] now) {
         if (!up) return;
@@ -205,25 +212,35 @@ final class Breeze implements Choreographer.FrameCallback {
         if (n > 1 && done > 0) late += n - 1;
         done = due;
         for (int i = 0; i < Math.min(n, 6); i++) v.tick(this::ready);
+        if (v.eye.k != 0) away = true;
+        else if (away) {                                     // back from a journey
+            away = false;
+            int w = v.waits - waited;
+            waited = v.waits;
+            hard = w > 10 ? hard + 1 : Math.max(0, hard - 1);
+            if (hard >= 2) v.eye.half = true;                // the camera had to wait twice running: this unit cannot carry sixty pictures a second, thirty come evenly, as for the doors
+        }
         ahead();
+        long t = System.nanoTime();
         draw();
+        drawMs += (System.nanoTime() - t) / 1000000;
         frames++;
     }
 
     // ---------------------------------------------------------------- pictures, ready before they are due
 
-    private static final int ROOM = 12;
+    private static final int ROOM = 12, READERS = 4;
     private static final class Slot { Bitmap[] b = new Bitmap[3]; boolean[] in = new boolean[3]; int id = -1, used = -9; boolean busy; }
     private final Slot[] slots = new Slot[ROOM];
-    private final int[] wanted = new int[8];
+    private final int[] wanted = new int[10];
     private int wants, frame;
     private final Object lock = new Object();
 
     private void ahead() {
-        synchronized (lock) { frame++; wants = v.next(wanted, 14); lock.notifyAll(); }
+        synchronized (lock) { frame++; wants = v.next(wanted, 18); lock.notifyAll(); }
     }
     private Slot slot(int id) { for (Slot s : slots) if (s != null && s.id == id && !s.busy) return s; return null; }
-    private boolean ready(int id) { synchronized (lock) { return slot(id) != null; } }
+    private boolean ready(int id) { synchronized (lock) { return helped ? carried(id) : slot(id) != null; } }
     private boolean reading(int id) { for (Slot s : slots) if (s != null && s.busy && s.id == id) return true; return false; }
     private boolean wanted(int id) { for (int i = 0; i < wants; i++) if (wanted[i] == id) return true; return false; }
     private Slot free() {
@@ -231,7 +248,7 @@ final class Breeze implements Choreographer.FrameCallback {
         for (int i = 0; i < ROOM; i++) {
             if (slots[i] == null) return slots[i] = new Slot();
             Slot s = slots[i];
-            if (!s.busy && s.used < frame - 1 && !wanted(s.id) && (best == null || s.used < best.used)) best = s;
+            if (!s.busy && s.used < frame - 1 && (!wanted(s.id) || helped && carried(s.id)) && (best == null || s.used < best.used)) best = s;
         }
         return best;
     }
@@ -245,13 +262,14 @@ final class Breeze implements Choreographer.FrameCallback {
             synchronized (lock) {
                 while (true) {
                     id = -1;
-                    for (int i = 0; i < wants; i++) if (slot(wanted[i]) == null && !reading(wanted[i])) { id = wanted[i]; break; }
+                    for (int i = 0; i < wants; i++) if (slot(wanted[i]) == null && !reading(wanted[i]) && !(helped && carried(wanted[i]))) { id = wanted[i]; break; }
                     if (id >= 0 && (s = free()) != null) break;
                     try { lock.wait(); } catch (InterruptedException e) { return; }
                 }
                 s.id = id; s.busy = true;
             }
             boolean ok = true;
+            long t = System.nanoTime();
             try {
                 String n = name(id);
                 for (int i = 0; i < 3; i++) {
@@ -263,7 +281,7 @@ final class Breeze implements Choreographer.FrameCallback {
                     s.b[i] = pack.decode(f, s.b[i]);
                 }
             } catch (Exception | OutOfMemoryError e) { ok = false; android.util.Log.w("VW", "clim " + id, e); android.os.SystemClock.sleep(300); }   // asked again, but not in a mad rush
-            synchronized (lock) { s.busy = false; s.used = frame; if (!ok) s.id = -1; lock.notifyAll(); }
+            synchronized (lock) { float ms = (System.nanoTime() - t) / 1e6f; readMs += (ms - readMs) / Math.min(++reads, 24); s.busy = false; s.used = frame; if (!ok) s.id = -1; lock.notifyAll(); }
         }
     }
 
@@ -347,10 +365,9 @@ final class Breeze implements Choreographer.FrameCallback {
 
     private int scene, centre, air, fog, ice, star, over, veil, noise, frost, black, target, buffer, ribbon, panes, count, paneCount;
     private final int[] middle = new int[3];
-    private final int[][] tex = new int[4][3], wide = new int[4][3];
-    private final int[] held = {-1, -1, -1, -1}, heldAt = new int[4];
-    private final boolean[][] has = new boolean[4][3];
-    private int turn;
+    private final int[][] tex = new int[8][3], wide = new int[8][3];
+    private final int[] held = {-1, -1, -1, -1, -1, -1, -1, -1}, heldAt = new int[8];
+    private final boolean[][] has = new boolean[8][3];
 
     private static int program(String vs, String fs) {
         int p = glCreateProgram(); int[] ok = new int[1];
@@ -376,7 +393,7 @@ final class Breeze implements Choreographer.FrameCallback {
 
     private void programs() throws java.io.IOException {
         scene = program(QUAD, SCENE); centre = program(QUAD, MIDDLE); air = program(AIRV, AIRF); fog = program(PANEV, FOG); ice = program(PANEV, ICE); star = program(STARV, STARF); over = program(QUAD, OVER); veil = program(QUAD, VEIL);
-        for (int i = 0; i < 4; i++) for (int j = 0; j < 3; j++) tex[i][j] = texture(j == 2 ? GL_NEAREST : GL_LINEAR, j == 2 ? GL_NEAREST : GL_LINEAR, GL_CLAMP_TO_EDGE);
+        for (int i = 0; i < tex.length; i++) for (int j = 0; j < 3; j++) tex[i][j] = texture(j == 2 ? GL_NEAREST : GL_LINEAR, j == 2 ? GL_NEAREST : GL_LINEAR, GL_CLAMP_TO_EDGE);
         black = texture(GL_NEAREST, GL_NEAREST, GL_CLAMP_TO_EDGE); glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, ByteBuffer.wrap(new byte[]{0, 0, 0, -1}));
         noise = texture(GL_LINEAR, GL_LINEAR, GL_REPEAT);    // random values read in a table instead of being computed for each point
         ByteBuffer b = ByteBuffer.allocateDirect(512 * 256);
@@ -473,13 +490,21 @@ final class Breeze implements Choreographer.FrameCallback {
     private void frame(int b, int x, int y, int w, int h) { glBindFramebuffer(GL_FRAMEBUFFER, b); glViewport(x, y, w, h); this.x = x; this.y = y; this.w = w; hh = h; }
     private void flat() { glBindVertexArray(0); glDrawArrays(GL_TRIANGLE_STRIP, 0, 4); }
 
-    /** On the graphics chip, if it is not there yet. */
+    /** On the graphics chip. Without the carrier it is put there now, and the screen waits for it. */
     private boolean load(int id) {
-        for (int i = 0; i < 4; i++) if (held[i] == id) { heldAt[i] = ++turn; return true; }
         Slot s;
-        synchronized (lock) { s = slot(id); if (s == null) return false; s.used = frame; }
         int o = 0;
-        for (int i = 1; i < 4; i++) if (heldAt[i] < heldAt[o]) o = i;
+        synchronized (lock) {
+            for (int i = 0; i < held.length; i++) if (held[i] == id) { heldAt[i] = frame; return true; }
+            if (helped || (s = slot(id)) == null) return false;
+            s.used = frame;
+            for (int i = 1; i < held.length; i++) if (heldAt[i] < heldAt[o]) o = i;
+        }
+        put(s, o);
+        synchronized (lock) { held[o] = id; heldAt[o] = frame; }
+        return true;
+    }
+    private void put(Slot s, int o) {
         glActiveTexture(GL_TEXTURE0);
         for (int j = 0; j < 3; j++) if (has[o][j] = s.in[j]) {
             Bitmap b = s.b[j];
@@ -487,10 +512,38 @@ final class Breeze implements Choreographer.FrameCallback {
             int size = b.getWidth() << 16 | b.getHeight();
             if (wide[o][j] == size) GLUtils.texSubImage2D(GL_TEXTURE_2D, 0, 0, 0, b); else { GLUtils.texImage2D(GL_TEXTURE_2D, 0, b, 0); wide[o][j] = size; }
         }
-        held[o] = id; heldAt[o] = ++turn;
-        return true;
     }
-    private int holder(int id) { for (int i = 0; i < 4; i++) if (held[i] == id) return i; return 0; }
+
+    /**
+     * Takes the pictures to the graphics chip on a thread of its own, before they are due: up to 10 MB each. Done while drawing, one picture of the screen
+     * in five came late in the car (1 January 2027). false: this chip does not let two threads share; the drawing does it, as before.
+     */
+    private volatile boolean helped;
+    private void carry(EGLContext mine, EGLSurface none) {
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);
+        if (!EGL14.eglMakeCurrent(display, none, none, mine)) { android.util.Log.w("VW", "clim : sans porteur " + EGL14.eglGetError()); return; }
+        synchronized (lock) { helped = true; lock.notifyAll(); }
+        try {
+            while (up) {
+                Slot s = null;
+                int o = -1, id = -1;
+                synchronized (lock) {
+                    for (int i = 0; i < wants && s == null; i++) if (!carried(wanted[i])) s = slot(id = wanted[i]);
+                    if (s != null) for (int i = 0; i < held.length; i++) if (heldAt[i] < frame - 2 && !wanted(held[i]) && (o < 0 || heldAt[i] < heldAt[o])) o = i;   // the last ones may still be read by the chip
+                    if (o < 0) { lock.wait(); continue; }
+                    s.busy = true;
+                    held[o] = -1;
+                }
+                put(s, o);
+                long f = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+                glClientWaitSync(f, GL_SYNC_FLUSH_COMMANDS_BIT, 200000000L);
+                glDeleteSync(f);
+                synchronized (lock) { s.busy = false; s.used = frame; held[o] = id; heldAt[o] = frame - 3; lock.notifyAll(); }
+            }
+        } catch (Throwable e) { h.post(() -> fail(e)); }
+    }
+    private boolean carried(int id) { for (int i : held) if (i == id) return true; return false; }
+    private int holder(int id) { synchronized (lock) { for (int i = 0; i < held.length; i++) if (held[i] == id) return i; return 0; } }
 
     /** Where the eye is, and what hides the air. */
     private boolean own, keen;

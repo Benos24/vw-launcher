@@ -264,6 +264,7 @@ public class MainActivity extends Activity {
         } else popups.moved();
         boolean back = away;
         away = false;
+        if (!back && footOn && passing == null && !shrinking) { ui.removeCallbacks(settled); ui.postDelayed(settled, 300); }   // the other app never came
         // While guiding, Maps shrinks itself into a floating picture as soon as something covers it. Moving it before that has settled leaves it small for good (seen at 1.5 s).
         if (wasStopped && navShrinks()) { navHeldUntil = SystemClock.elapsedRealtime() + 3500; ui.postDelayed(notShrunk, 600); }
         wasStopped = false;
@@ -383,7 +384,10 @@ public class MainActivity extends Activity {
         popups.moved();
         if (passing == null) { monitor.run(false); runPerf(false); }   // still in sight over the app of the start
         // another app is opening (but on some units showing the map itself pauses this screen)
-        if (!mapPaused()) ui.postDelayed(hideSheets, 300);
+        if (!mapPaused()) {
+            ui.postDelayed(hideSheets, 300);
+            if (carSheet != null && passing == null && !tw.reversing) coverFoot();   // the app comes over the real bar at once: seen under our page until all left (film of 1 January 2027)
+        }
         else ui.postDelayed(() -> popups.moved(), 2000);   // it was an app after all
         try { loc.removeUpdates(locListener); loc.removeNmeaListener(nmea); } catch (Exception ignored) { }
         savePlace();
@@ -503,6 +507,7 @@ public class MainActivity extends Activity {
         if (paused) return;
         if (carSheet != null && homePage == 0 && !covered() && !touching && homePages[1].getTranslationX() >= homePager.getWidth()) carSheet.standBy();
         if (volumeSheet != null && !volumeOpen) volumeSheet.standBy();
+        if (carSheet != null) prepareFoot();
     }
     /** Units that pause the home screen as soon as the map is in its tile: no second pause when an app opens. */
     private final Runnable leftHome = () -> { if (paused) hideSheets(); };
@@ -592,7 +597,7 @@ public class MainActivity extends Activity {
         return byeShown && !(tw.drive.on(now) && tw.drive.rpm(now) >= 400);   // it turns: every warning is back, even if its start was missed
     }
     private boolean byeShown;
-    private static final int BYE_VOLUME = 5;
+    private static final int BYE_VOLUME = 10;
 
     private void goodbye() {
         if (byeSaid) return;
@@ -625,7 +630,7 @@ public class MainActivity extends Activity {
         byeSheet.place(r);
         byeSheet.show(true);
         byeShown = true;
-        if (getSystemService(android.media.AudioManager.class).getMode() == android.media.AudioManager.MODE_NORMAL) tw.quieter(BYE_VOLUME);   // not in the middle of a call
+        if (getSystemService(android.media.AudioManager.class).getMode() == android.media.AudioManager.MODE_NORMAL) tw.startAt(BYE_VOLUME);   // not in the middle of a call
         popups.refresh();   // the door one opens to leave says nothing new: no window over it
         byeSlept = slept();
         back.shown(SystemClock.elapsedRealtime());
@@ -710,14 +715,16 @@ public class MainActivity extends Activity {
         Turn.stop();
         // Kept drawn beside the screen: coming back, they are only moved, all in the same picture. Made again one by one, the app still showed between them (film of 31 December 2026).
         prepareFoot();
+        // the three that show leave one right after the other, nothing in between: the bottom went first and the app was seen under the page
+        if (carSheet != null) carSheet.standBy();
+        if (barSheet != null) barSheet.standBy();
         bareFoot();
         if (volumeSheet != null) {
             volumeSheet.show(false);
             if (carSheet != null && homePage == TILES && !perfOn) { still.veil = c -> drawTiles(c, homePages[0]); still.asleep = true; still.setAlpha(1); still.invalidate(); stillSheet.standBy(); }
             else stillSheet.show(false);
         }
-        if (barSheet != null) barSheet.standBy();
-        if (carSheet != null) { carSheet.standBy(); drawerSheet.show(false); }
+        if (carSheet != null) drawerSheet.show(false);
         dropPerformance();   // the map is not our business any more: nothing else is settled
     }
 

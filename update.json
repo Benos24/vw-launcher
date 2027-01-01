@@ -1,5 +1,5 @@
 {
-  "version": "5.5",
-  "apk": "releases/VW-Launcher-5.5.apk",
-  "notes": "• Installez d'abord « VW Launcher images » : sans elle, les anciennes pages restent\n• Conduite, État et Infos : votre CC en 3D, en clair et en sombre\n• Clim, portes et radar : animations en 3D entre les deux barres\n• Réglages refaits ; applis à déplacer, renommer ou masquer\n• Clair / sombre en haut, changement de page en bas\n• Plus fluide, appuis perdus corrigés"
+  "version": "5.5.1",
+  "apk": "releases/VW-Launcher-5.5.1.apk",
+  "notes": "• Clim : animation plus fluide, affichée au moins 5 secondes\n• Moyenne et autonomie : calcul refait, valeurs fausses corrigées\n• Ouverture de CarPlay : plus de morceau d'image en bas\n• Volume à 10 au redémarrage\n• « Essai moteur » retiré du Diagnostic"
 }

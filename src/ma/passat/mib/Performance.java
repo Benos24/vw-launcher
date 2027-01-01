@@ -224,6 +224,7 @@ final class Performance extends Dials {
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             postOnAnimation(this);
+            if (Monitor.under) return;
             long now = AnimationUtils.currentAnimationTimeMillis();
             float s = Math.max(0, now - drawnAt) / 1000f;
             drawnAt = now;

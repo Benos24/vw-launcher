@@ -1,1 +1,0 @@
-. /data/local/tmp/lib.sh; b --ei rouler 0; b --ei rouler 2 --ei etat 32 --ei rythme 600; sleep 5; logcat -c; set1; t 118 580; sleep 1.2; t 1010 493; sleep 1.5; t 702 72; sleep .8; t 830 529; sleep 1; s f_frein_desserre; echo "questions $(logcat -d -s FAUXTW | grep -c '65, 2\]')"; b --ei rouler 0; input keyevent HOME; fin

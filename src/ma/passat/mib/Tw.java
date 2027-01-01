@@ -59,7 +59,7 @@ final class Tw implements ServiceConnection {
             VOL_MUTE = 42, GET_VOLUME = 46, GET_REVERSE = 52, MEDIA_NEXT = 55, MEDIA_PREV = 56, EXTENDED = 67;
     // TWUtil messages
     private static final int U_MUTE = 515, U_LIGHTS = 516, U_SOURCE = 769, U_RADIO = 1025, U_RDS = 1028;
-    private static final int U_BOX = 1281, BOX_CAR = 65;   // the car's box. Only askState, sensorSound and the trial of the diagnostic (BoxTest) may write to it, any other order sets the car
+    private static final int U_BOX = 1281, BOX_CAR = 65;   // the car's box. Only askState and sensorSound may write to it, any other order sets the car
 
     private final Context c;
     private final Listener l;
@@ -247,7 +247,6 @@ final class Tw implements ServiceConnection {
 
     void close() {
         closed = true;
-        if (test != null) { test.stop("le launcher a redémarré"); test = null; }
         if (drive.news > 0) keepDrive();
         CarPlaySong.it.close(song);
         ui.removeCallbacksAndMessages(null);
@@ -548,13 +547,13 @@ final class Tw implements ServiceConnection {
     void setVolume(int v) { write(U_MUTE, 1, v); }
     void mute(boolean on) { write(U_MUTE, 0, on ? 1 : 0); }
 
-    /** For the next start: never louder than that. A lower level stays, a muted unit stays muted. True when it was louder. */
-    boolean quieter(int most) {
+    /** For the next start: always that level, louder or quieter before (asked on 1 January 2027). A muted unit stays muted. True when it changed. */
+    boolean startAt(int wanted) {
         int l = level >= 0 ? level : volume;
-        if (l <= most) return false;
+        if (l == wanted) return false;
         boolean silent = muted;
         volumeAsked = SystemClock.elapsedRealtime();   // our own order: no volume page for it
-        setVolume(most);
+        setVolume(wanted);
         if (silent) mute(true);
         return true;
     }
@@ -574,27 +573,6 @@ final class Tw implements ServiceConnection {
         asks++;
         askBox(1);
         ui.postDelayed(() -> askBox(3), 100);   // the stock app leaves the same gap
-    }
-
-    private BoxTest test;
-
-    /** Why the trial of the diagnostic cannot be made now, null when it can. */
-    String testRefusal() {
-        long now = SystemClock.elapsedRealtime();
-        return BoxTest.refusal(util != null, drive.rpm(now), drive.speed(now), drive.brake(now), reversing);
-    }
-
-    /** The trial agreed with the owner on 25 December 2026: parked, 10 s, two questions a second at most. The only place that asks for kind 2. */
-    BoxTest startTest() {
-        BoxTest t = test = new BoxTest(() -> askBox(2), SystemClock.elapsedRealtime());
-        ui.post(new Runnable() {
-            @Override public void run() {
-                if (test != t) return;
-                t.tick(SystemClock.elapsedRealtime(), testRefusal());
-                if (t.over()) { test = null; Apps.prefs(c).edit().putString("box_test", t.report()).apply(); } else ui.postDelayed(this, 50);
-            }
-        });
-        return t;
     }
 
     private void askBox(int kind) {
@@ -621,7 +599,7 @@ final class Tw implements ServiceConnection {
         if (o instanceof byte[]) { if (what == U_BOX) l.onWord(a1, (byte[]) o); else if (what == Cabin.U_DOORS || what == Cabin.U_SENSORS || what == Cabin.U_AIR) l.onWord(what, (byte[]) o); }
         if (what == U_BOX && o instanceof byte[]) { int about = cabin.frame(a1, (byte[]) o); if (about != Cabin.NOTHING) l.onCabin(about); }
         if ((what == Cabin.U_DOORS || what == Cabin.U_SENSORS || what == Cabin.U_AIR || (what & 0xFFFF) == Cabin.U_SENSORS_OLD) && o instanceof byte[]) { int about = cabin.unit(what & 0xFFFF, (byte[]) o); if (about != Cabin.NOTHING) l.onCabin(about); }
-        if (what == U_MUTE) { if (test != null) test.key(SystemClock.elapsedRealtime()); muted = a1 < 0; level = a1 & Integer.MAX_VALUE; if ((a2 & Integer.MAX_VALUE) != 0) levels = a2 & Integer.MAX_VALUE; volumePanel(a1, a2); l.onCar(); l.onMedia(); }   // top bit = mute
+        if (what == U_MUTE) { muted = a1 < 0; level = a1 & Integer.MAX_VALUE; if ((a2 & Integer.MAX_VALUE) != 0) levels = a2 & Integer.MAX_VALUE; volumePanel(a1, a2); l.onCar(); l.onMedia(); }   // top bit = mute
         else if (what == U_LIGHTS) { lights = a1 == 1 ? 1 : 0; l.onCar(); }
         else if (what == U_SOURCE) setSource(a1 & 255);
         else if (what == U_RADIO && a1 == 1) { band = a2; l.onMedia(); }
@@ -632,7 +610,6 @@ final class Tw implements ServiceConnection {
             carAt = now;
             drive.frame((byte[]) o, Math.min(now, sentAt));   // the time it came, not the time the screen was free to read it: the timers and the acceleration depend on it
             engine(Math.min(now, sentAt));
-            if (test != null && ((byte[]) o).length > 12 && ((byte[]) o)[0] == 2) test.frame((((byte[]) o)[1] & 255) << 8 | ((byte[]) o)[2] & 255, Math.min(now, sentAt));
             if (((byte[]) o).length > 1 && ((byte[]) o)[0] == 1) { tries = 0; if (stateSaid == 0) stateSaid = now; }
             else if (drive.on(now) && drive.brake(now) < 0 && tries < 25 && now - stateAsked > (tries < 5 ? 3000 : 30_000)) { tries++; askState(); }   // the box starts slowly, and only says it by itself on a change, minutes later
             if (drive.service.changed) keepService();
