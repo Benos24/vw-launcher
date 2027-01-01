@@ -28,6 +28,7 @@ abstract class Board extends View {
     static final int[] FLOORS = {R.drawable.mo_floor_d, R.drawable.mo_floor_e, R.drawable.mo_floor_p};
 
     final Drive drive;
+    boolean sample;                                          // in the settings, with a car that is not there
     int style, tile;
     boolean byDay;                                           // settings: their own mode and accent
     int accent;
@@ -102,7 +103,7 @@ abstract class Board extends View {
     private static int[] toned(int[] c, int a) { return new int[]{Ui.tone(c[0], a), Ui.tone(c[1], a)}; }
 
     @Override protected void onDraw(Canvas canvas) {
-        if (drive == null) Ui.inMode(byDay, accent, () -> begin(canvas)); else begin(canvas);   // the settings may have changed the mode, not yet the home screen
+        if (drive == null || sample) Ui.inMode(byDay, accent, () -> begin(canvas)); else begin(canvas);   // the settings may have changed the mode, not yet the home screen
     }
 
     private void begin(Canvas canvas) {
@@ -420,7 +421,7 @@ abstract class Board extends View {
 
     /** In the settings: the shape of the page. */
     @Override protected void onMeasure(int w, int h) {
-        if (drive != null) { super.onMeasure(w, h); return; }
+        if (drive != null && !sample) { super.onMeasure(w, h); return; }
         int wide = MeasureSpec.getSize(w);
         setMeasuredDimension(wide, Math.round(near ? wide * 304f / 480 : wide * 551f / 1280));
     }

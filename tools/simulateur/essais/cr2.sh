@@ -1,0 +1,9 @@
+# cr2.sh sans (paquet d'images retiré avant par le PC) | hasard (45 s de messages mêlés, mémoire avant et après) | divers
+. /data/local/tmp/lib.sh; logcat -c; m() { b --ei message $1 --es octets "$2"; }; mem() { dumpsys meminfo $P | grep "TOTAL PSS" | awk '{print "memoire",int($3/1024),"Mo"}'; }
+input keyevent HOME; sleep 1; acc ON; sleep 11; b --ei rouler 50 --ei etat 32 --ei rythme 600 --ez gros true; m 1285 "00"; m 1289 "00 10 0B 1F 00 00"; sleep 4
+case $1 in
+sans) t 248 44; sleep 4; s 00; t 248 44; sleep 1; m 1285 "40"; sleep 2; s 01; m 1285 "00"; sleep 3; m 1289 "40 54 0B 19 00 00"; sleep 3; s 02; sleep 7; set1; t 1020 52; sleep 1; t 1230 554; sleep .5; t 1090 554; sleep .7; s 03; input keyevent HOME;;
+hasard) mem; RANDOM=7; e=$(($(date +%s)+42)); n=0; while [ $(date +%s) -lt $e ]; do n=$((n+1)); case $((RANDOM%9)) in 0) m 1285 "$(printf %02X $((RANDOM%16*16+RANDOM%2*8)))";; 1) m 1285 "00";; 2) m 1287 "FF $(printf %02X $((RANDOM%90))) 40 FF 64 $(printf %02X $((RANDOM%90))) FF FF FF 64";; 3) t 248 44;; 4) t 110 $((140+RANDOM%3*84));; 5) rev 1; rev 0;; *) m 1289 "$(printf '%02X %02X %02X %02X %02X %02X' $((RANDOM%4*32)) $((RANDOM%15*16+RANDOM%8)) $((5+RANDOM%24)) $((5+RANDOM%24)) $((RANDOM%4*64)) $((RANDOM%4*16+RANDOM%4)))";; esac; sleep 0.$((RANDOM%5+1)); done; echo "$n messages"; m 1285 "00"; m 1289 "40 54 0B 19 00 00"; sleep 7; s 00; mem; logcat -d -s VWC | tail -1 | grep -oE "late.*";;
+divers) set1; t 1150 52; sleep 1; t 755 554; sleep .5; t 1090 418; sleep 1; input keyevent HOME; sleep 4; for i in 1 2 3; do m 1287 "FF 20 40 FF 64 05 FF FF FF 64"; sleep .4; done; s 00; sleep 4; set1; t 1150 52; sleep 1; t 552 554; sleep .5; t 1090 418; sleep 1; t 100 584; sleep 1; t 984 156; sleep 1.2; s 01; input keyevent BACK; input keyevent HOME;;
+esac
+logcat -d | grep -E "FATAL|W VW" | head -3; fin

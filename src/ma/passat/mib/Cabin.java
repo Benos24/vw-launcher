@@ -69,10 +69,14 @@ final class Cabin {
     boolean off() { return fan == 0 && !ac && !auto && !max && !front; }
 
     private byte[] air;            // last message
+    float[] was;                   // all it said before the last message, in the order of Voyage; null at the first one
+    float[] state() { return new float[]{left, right, fan, seatLeft, seatRight, n(ac), n(max), n(auto), n(recycle), n(front), n(rear), n(screen), n(chest), n(feet), n(off())}; }
+    private static int n(boolean b) { return b ? 1 : 0; }
 
     /** True when the unit shows its own window at this message: only when something has changed, never at the first one (com.tw.service, j.a). */
     private boolean air(byte[] b) {
         boolean news = air != null && !java.util.Arrays.equals(air, b);
+        was = air == null ? null : state();
         air = b.clone();
         if (b.length < 4 || (b[1] & 0x10) == 0) return false;
         int a = b[0], d = b[1], e = b.length > 4 ? b[4] : 0;
@@ -96,6 +100,7 @@ final class Cabin {
     /** Message 1289 (com.tw.service, j.a): other bits and another scale than the raw frame. */
     private boolean unitAir(byte[] b) {
         boolean news = air != null && !java.util.Arrays.equals(air, b);
+        was = air == null ? null : state();
         air = b.clone();
         if (b.length < 5 || (b[1] & 0x10) == 0) return false;
         int a = b[0], d = b[1], e = b[4], s = b.length > 5 ? b[5] : 0;

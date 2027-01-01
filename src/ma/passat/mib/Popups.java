@@ -23,7 +23,7 @@ final class Popups {
     private boolean sensorsShut, doorsShut;                   // closed by a finger: until the sensors have been silent, until another door moves
     private int climates, doors, sensors;                     // for the diagnostic
 
-    Popups(MainActivity a, Tw tw) { this.a = a; this.tw = tw; new Thread(() -> { try { Popup.load(a.getApplicationContext()); } catch (Throwable ignored) { } }).start(); }
+    Popups(MainActivity a, Tw tw) { this.a = a; this.tw = tw; new Thread(() -> { try { Popup.load(a.getApplicationContext()); Garage.load(a.getApplicationContext()); } catch (Throwable ignored) { } }).start(); }
 
     static int style(android.content.Context c, int what) { return Apps.prefs(c).getInt(KEYS[what], Popup.BIG); }
     /** Over an app, only the small one: strip for the air, window for the sensors and the doors. The whole middle is for our own pages, between the two bars. */
@@ -55,13 +55,16 @@ final class Popups {
         if (about == Cabin.DOORS) {
             doors++;
             doorsShut = false;
-            doorsUntil = tw.cabin.ajar ? Long.MAX_VALUE : what == Popup.DOORS ? now + SHUT_MS : 0;   // « Tout est fermé » only to who was looking
+            doorsUntil = tw.cabin.ajar ? Long.MAX_VALUE : what == Popup.DOORS ? now + SHUT_MS + shown.shutting() : 0;   // « Tout est fermé » only to who was looking
         } else if (about == Cabin.CLIMATE && tw.ended()) {   // the air says a last word when the key is taken out (film of 31 December 2026): no page for that
             climates++;
         } else if (about == Cabin.CLIMATE) {
             climates++;
             if (kept[Popup.CLIMATE] != null) kept[Popup.CLIMATE].invalidate();   // beside the screen, but never late
+            float[] was = tw.cabin.was, is = tw.cabin.state();
+            Breeze.said(was, is);
             int ms = climateMs();
+            if (Breeze.here() && Voyage.button(was, is) == 'X') ms = Math.min(ms, 3900);   // switched off: it goes dark, then away
             climateUntil = ms == 0 ? 0 : now + ms;
         } else if (about == Cabin.SENSORS) {
             sensors++;
@@ -103,7 +106,7 @@ final class Popups {
         else if (now < nearUntil && !sensorsShut && !(parked && unitOff(a, Popup.SENSORS)) && wanted(Popup.SENSORS)) to = Popup.SENSORS;
         else if (now < doorsUntil && !off && !doorsShut && wanted(Popup.DOORS)) to = Popup.DOORS;
         else if (now < climateUntil && !off && wanted(Popup.CLIMATE)) to = Popup.CLIMATE;
-        if (to < 0 && shown != null && !tw.reversing && !a.whole() && !unitOff(a, what) && HomeService.unitOver(place(shown)) != null) {   // the unit's own window still lies under ours: it would show for a moment
+        if (to < 0 && shown != null && !tw.reversing && !a.leaving() && !a.whole() && !unitOff(a, what) && HomeService.unitOver(place(shown)) != null) {   // the unit's own window still lies under ours: it would show for a moment
             if (underAt == 0) underAt = now;
             if (now - underAt < SENSORS_MS + 500) { Ui.UI.postDelayed(refresh, 60); return; }   // the unit's radar counts its 3 s from the last message, ours from the last obstacle
         }
@@ -117,10 +120,10 @@ final class Popups {
                 shown = take(to, size(to));
                 shown.tap = this::touched;
                 boolean softly = shown.style == Popup.BAND && old == null;   // nothing of the unit to hide under it: the tiles melt into it
-                if (softly) shown.setAlpha(0);
+                if (softly) shown.root().setAlpha(0);
                 if (fresh) shown.sheet.show(true); else shown.sheet.showDrawn();
-                shown.animate().cancel();
-                if (softly) shown.animate().alpha(1).setStartDelay(60).setDuration(180).withEndAction(null).start();
+                shown.root().animate().cancel();
+                if (softly) shown.root().animate().alpha(1).setStartDelay(60).setDuration(180).withEndAction(null).start();
             }
             close(old, !tw.reversing && to < 0);
         } else if (shown != null) shown.invalidate();
@@ -133,7 +136,7 @@ final class Popups {
         Popup v = new Popup(a, w, style, tw.cabin);
         if (style != Popup.SMALL && style != Popup.BAND && (w == Popup.SENSORS || w == Popup.DOORS)) v.foot = a.foot();
         Ui.live(v, o -> ((Popup) o).invalidate());
-        v.sheet = new Sheet(a, v, HomeService.running);
+        v.sheet = new Sheet(a, v.root(), HomeService.running);
         a.volumeLow = true;
         return v;
     }
@@ -141,7 +144,11 @@ final class Popups {
     /** The one that waits, or a new one. Not shown yet. */
     private Popup take(int w, int style) {
         Popup v = kept[w];
-        kept[w] = null;
+        if (going != null && going.what == w && going.style == style) {   // asked for again while it melts away: the same one, or its end would stop the new one
+            v = going;
+            v.root().animate().cancel();
+        } else kept[w] = null;
+        going = null;
         if (v != null && v.style != style) { v.sheet.remove(); v = null; }
         if (v == null) v = make(w, style);
         v.wake();
@@ -154,8 +161,9 @@ final class Popups {
         if (!HomeService.running || a.isDestroyed() || kept[v.what] != null || v.style != (v.what == Popup.VOLUME ? Popup.BIG : size(v.what))) { v.sheet.remove(); return; }
         kept[v.what] = v;
         v.waiting = true;
+        v.rest();
         v.sheet.standBy();
-        Ui.UI.postDelayed(() -> { if (v.waiting) { v.setAlpha(1); v.invalidate(); } }, 60);   // moved away first, else it would be seen again for one picture
+        Ui.UI.postDelayed(() -> { if (v.waiting) { v.root().setAlpha(1); v.invalidate(); } }, 60);   // moved away first, else it would be seen again for one picture
     }
 
     private final Runnable prepare = this::prepare;
@@ -186,11 +194,13 @@ final class Popups {
         return v.place(m.widthPixels, m.heightPixels);
     }
 
+    private Popup going;                                      // melts away
     private void close(Popup v, boolean softly) {
         if (v == null) return;
         v.tap = (x, y) -> { };
         int e = era;
-        if (softly) v.animate().alpha(0).setStartDelay(0).setDuration(180).withEndAction(() -> { if (e == era) put(v); else v.sheet.remove(); }).start(); else put(v);
+        if (softly) going = v;
+        if (softly) v.root().animate().alpha(0).setStartDelay(0).setDuration(180).withEndAction(() -> { if (going == v) going = null; if (e == era) put(v); else v.sheet.remove(); }).start(); else put(v);
     }
 
     private void touched(float x, float y) {

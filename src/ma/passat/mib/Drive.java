@@ -17,9 +17,9 @@ final class Drive {
     static final float MAX_HP = 140, MAX_NM = 320, MAX_RPM = 5000;
     private static final long SILENT = 5000;          // nothing for that long: the figures are not shown any more
     private static final float G = 9.81f, MASS = 1650, DRAG = .5f * .64f, ROLL = .011f;   // 1550 kg empty, driver and some fuel; frontal area x drag
-    /** Engine turns for one turn of the wheel: gearbox DQ250 of the 2.0 TDI, then what it makes in rpm for 1 km/h with 235/45 R17. */
+    /** Engine turns for one turn of the wheel: gearbox DQ250 of the 2.0 TDI, then what it makes in rpm for 1 km/h with 235/40 R18. */
     private static final float[] RATIO = {14.26f, 8.44f, 5.35f, 3.71f, 2.78f, 2.30f};
-    private static final float RPM_KMH = 8.5f;
+    private static final float RPM_KMH = 8.475f;
     private static final float DIESEL = 35.8e6f;      // joules in a litre
 
     // ---------------------------------------------------------------- what is received
@@ -67,6 +67,19 @@ final class Drive {
         if (r > 8000 || v > 30000 || dist == 0 || dist == 0xFFFFFF) return;   // nothing measured yet
         if (engineAt > 0 && now - engineAt < 3000) { gaps.add((int) (now - engineAt)); every += (now - engineAt - every) * .2f; if (gaps.size() > 60) gaps.remove(); }
         engine(r, v / 100f, u(b, 5) / 100f, dist, fuel > 100 ? -1 : fuel, now);
+    }
+
+    /** A car at 87 km/h in fifth, for the picture in the settings. */
+    static Drive example(long now) {
+        Drive d = new Drive();
+        d.service.set(5430);
+        d.frame(new byte[]{1, 32}, now);
+        for (int i = 12; i >= 0; i--) d.frame(new byte[]{2, 2050 >> 8, (byte) 2050, 8700 >> 8, (byte) 8700, 1410 >> 8, (byte) 1410, 0, 0, 2, (byte) 0xD0, 0, 42}, now - i * 600);
+        d.edges.clear();
+        d.edges.add(new float[]{d.km - 500, 0, 0});
+        d.edges.add(new float[]{d.km, 32, 0});                  // 6.4 litres for 100 km
+        d.tripMetres = 36_000;
+        return d;
     }
 
     private static int u(byte[] b, int i) { return (b[i] & 255) << 8 | b[i + 1] & 255; }
@@ -368,6 +381,9 @@ final class Drive {
     float maxHp() { return maxHp; }
     float maxNm() { return maxNm; }
     float maxRpm() { return maxRpm; }
+    /** Kilometres since the start of this trip (a stop of less than two hours goes on with it). */
+    float trip() { return (float) (tripMetres / 1000); }
+
     /** km/h since the start of this trip, stops included, up to this very moment; after 100 m, before that it means nothing. */
     float mean(long now) {
         if (!live(now) || tripMetres < 100) return Float.NaN;

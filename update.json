@@ -1,5 +1,5 @@
 {
-  "version": "5.4.9",
-  "apk": "releases/VW-Launcher-5.4.9.apk",
-  "notes": "• Clair / sombre : tout l'écran change en une seule fois, avec la vraie carte\n• Au revoir : une tuile dit quelles portes sont ouvertes, plus d'écran de portes moteur coupé\n• Au revoir : volume ramené à 5 s'il était plus haut\n• Diagnostic : litres et kilomètres suivis pour la moyenne"
+  "version": "5.5",
+  "apk": "releases/VW-Launcher-5.5.apk",
+  "notes": "• Installez d'abord « VW Launcher images » : sans elle, les anciennes pages restent\n• Conduite, État et Infos : votre CC en 3D, en clair et en sombre\n• Clim, portes et radar : animations en 3D entre les deux barres\n• Réglages refaits ; applis à déplacer, renommer ou masquer\n• Clair / sombre en haut, changement de page en bas\n• Plus fluide, appuis perdus corrigés"
 }

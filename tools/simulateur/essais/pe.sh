@@ -1,0 +1,2 @@
+. /data/local/tmp/lib.sh; logcat -c; air() { b --ei message 1289 --es octets "$1"; }; input keyevent HOME; sleep 1; b --ei rouler 57 --ei etat 192 --ei litres 6 --ei rythme 600 --ez gros true; sleep 2; t 248 44; sleep 1.5; t 110 224; sleep 13; s a1; t 1080 676; sleep 3; s a2; t 1080 676; sleep 2; t 248 44; sleep 1.5
+air "40 54 11 13 00 00"; sleep .6; air "40 34 0B 19 00 00"; sleep 2; s a3; sleep 4; air "40 94 0B 19 00 00"; sleep 2.2; s a4; sleep 5; air "40 54 0B 19 00 30"; sleep 2.5; s a5; b --ei volume 14; sleep .6; s a6; sleep 9; s a7; fin

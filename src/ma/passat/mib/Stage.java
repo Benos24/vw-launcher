@@ -33,6 +33,9 @@ final class Stage {
         return KEPT[i];
     }
 
+    /** The pictures of that mode, sent to the graphics chip before they are needed. */
+    static void ahead(Context x, boolean day) { image(x, day ? 1 : 0).prepareToDraw(); image(x, 2).prepareToDraw(); }
+
     /** Oval light: colours without alpha, each with its strength, from the middle outwards. */
     static void light(Canvas c, float x, float y, float rx, float ry, float all, int[] cols, float[] force, float[] at) {
         int[] v = new int[cols.length];

@@ -1,7 +1,7 @@
 package ma.passat.mib;
 
 /** A made-up car driven through frames like those of the real one: what Drive works out is compared with what that car really does.
- * javac -d x src/ma/passat/mib/Drive.java tools/DriveCheck.java ; java -cp x ma.passat.mib.DriveCheck */
+ * javac -d x src/ma/passat/mib/{Drive,Service}.java tools/DriveCheck.java ; java -cp x ma.passat.mib.DriveCheck */
 class DriveCheck {
     static final float[] RATIO = {14.26f, 8.44f, 5.35f, 3.71f, 2.78f, 2.30f};
     static Drive d;

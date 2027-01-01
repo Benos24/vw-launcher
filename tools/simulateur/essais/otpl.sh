@@ -1,0 +1,2 @@
+. "$(dirname "$0")/commun.sh"; F="/c/Program Files/MediaHuman/YouTube to MP3 Converter/ffmpeg/ffmpeg.exe"; cd $O; a=""; f=""; n=0; l=""; for i in 1 2 3 4 5; do for k in a b; do $A pull $T/o$k$i.png $W/ >/dev/null 2>&1; a="$a -i o$k$i.png"; f="$f[$n]crop=480:290:800:88[s$n];"; l="$l${l:+|}$((n%2*490))_$((n/2*300))"; n=$((n+1)); done; done
+for i in 0 1 2 3 4 5 6 7 8 9; do f="$f[s$i]"; done; "$F" -y -loglevel error $a -filter_complex "${f}xstack=inputs=10:layout=$l:fill=red" ot.png

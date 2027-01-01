@@ -1,0 +1,2 @@
+# appui de 0,3 s a $1 s du retour de l'appli cachee (Color) : Performance doit s'ouvrir. Photo qv_$1
+. /data/local/tmp/lib.sh; kill $(pidof $P); sleep 1; logcat -c; input keyevent HOME; sleep 4; t 248 44; i=0; while [ $i -lt 300 ] && ! logcat -d -s ActivityTaskManager:I | grep -q "cmp=ma.passat.mib/.MainActivity (has extras)} from uid 10"; do i=$((i+1)); sleep .03; done; sleep $1; input swipe 899 676 899 676 300; sleep 2; s qv_$1

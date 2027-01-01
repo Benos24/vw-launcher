@@ -66,7 +66,7 @@ final class Popup extends View {
         setContentDescription(new String[]{"Climatisation", "Radar de stationnement", "Portes", "Volume"}[what]);
         // the big ones only open on our own pages, between the two bars (Popups.size)
         if (style == BAND) area.set(BAND_X - 12, BAND_Y - 12, 1292 - BAND_X, BAND_Y + BAND_H + 12);   // the light of its edge around it
-        else if (what == CLIMATE) area.set(0, style == SMALL ? 632 : 88, 1280, 720);
+        else if (what == CLIMATE) area.set(0, style == SMALL ? 632 : 88, 1280, 720);   // the big one never covers our top bar (his choice)
         else if (what == VOLUME) area.set(250, 46, 1030, 218);
         // the unit's own is 920 x 460, in the middle of what its bar leaves: 159 to 619 under a bar of 58, 130 to 590 over a whole-screen app
         else if (style == SMALL) area.set(160, 108, 1120, what == SENSORS ? 644 : 608);
@@ -106,6 +106,18 @@ final class Popup extends View {
 
     // ---------------------------------------------------------------- values that slide to those of the car
 
+    static final String LOOK = "win_look";                  // 0 the car in 3D (when its pictures are installed), 1 as before
+    int look = -1;                                           // settings: that one, whatever is chosen
+    private Garage car;
+    /** The car in 3D, or null: the drawings as they were before. */
+    private Garage car() {
+        if (what != SENSORS && what != DOORS || style == BAND || style == OFF) return null;
+        int l = look >= 0 ? look : Apps.prefs(getContext()).getInt(LOOK, 0);
+        if (l != 0 || !Garage.here()) return null;
+        if (car == null) { car = new Garage(this); car.wake(cabin); }
+        return car;
+    }
+
     private long at;
     private float clock, spin, blow, left = 21, right = 21, fan, screen, chest, feet, front, sound0 = -1;
     private final float[] ajar = new float[5];
@@ -129,7 +141,41 @@ final class Popup extends View {
     private boolean moving, seen;   // seen: has been on screen, so it has last values to slide from
 
     /** On screen now. The air slides from its last values to the new ones, the others are right at once. */
-    void wake() { waiting = false; pressed = 0; air = 0; at = seen && what == CLIMATE && at != 0 ? SystemClock.elapsedRealtime() : 0; if (what == VOLUME) sound0 = -1; seen = true; setAlpha(1); invalidate(); }
+    void wake() { if (car() != null) car.wake(cabin); telling = null; waiting = false; pressed = 0; air = 0; at = seen && what == CLIMATE && at != 0 ? SystemClock.elapsedRealtime() : 0; if (what == VOLUME) sound0 = -1; seen = true; root().setAlpha(1); if (stage != null) Breeze.wake(stage, cabin.state()); invalidate(); }
+
+    /** Milliseconds the doors in 3D take to close: they are seen shut before the window goes. */
+    int shutting() { return car == null ? 0 : car.shutting(); }
+
+    /** Off the screen until the next time. */
+    void rest() { if (car != null) car.rest(); if (stage != null) Breeze.rest(stage); }
+
+    // the cabin in 3D of the air conditioning lies under this view, in the same window
+    private android.widget.FrameLayout frame;
+    private View stage;
+    private boolean staged;
+    private boolean cabin3d() { return what == CLIMATE && style == BIG && (look >= 0 ? look : Apps.prefs(getContext()).getInt(LOOK, 0)) == 0; }
+    /** What goes in the window: this view, or this view over the cabin in 3D. */
+    View root() {
+        if (what != CLIMATE || style != BIG || sample) return this;
+        if (frame == null) {
+            frame = new android.widget.FrameLayout(getContext()) {
+                @Override protected void onMeasure(int w, int h) { super.onMeasure(w, h); if (stage != null) stage.measure(w, MeasureSpec.makeMeasureSpec(Math.round(MeasureSpec.getSize(h) * 544 / 632f), MeasureSpec.EXACTLY)); }
+                @Override protected void onLayout(boolean c, int l, int t, int r, int b) { if (stage != null) stage.layout(0, 0, r - l, Math.round((b - t) * 544 / 632f)); Popup.this.layout(0, 0, r - l, b - t); }
+            };
+            frame.addView(this);
+            if (cabin3d()) { Breeze.want(getContext(), this); arrived(); }
+        }
+        return frame;
+    }
+    /** The pictures are there, or the graphics chip has given up. */
+    void arrived() {
+        if (sample || frame == null) { invalidate(); return; }
+        if (Breeze.here() && stage == null && cabin3d()) {
+            stage = Breeze.get().view(getContext(), () -> { staged = true; if (!waiting && root().isShown()) Breeze.wake(stage, cabin.state()); invalidate(); });
+            frame.addView(stage, 0);
+        } else if (!Breeze.here() && stage != null) { frame.removeView(stage); stage = null; staged = false; }
+        invalidate();
+    }
 
     private float go(float a, float b, float speed, float dt) {
         if (Math.abs(b - a) < .004f) return b;
@@ -139,12 +185,16 @@ final class Popup extends View {
 
     private static float aim(float t) { return t == Cabin.LO ? 15 : t == Cabin.HI ? 33 : Float.isNaN(t) ? 21 : t; }
 
+    private final Beat refresh = new Beat();
+
     private void step(long now) {
         boolean first = at == 0 || sample || waiting;
-        float dt = first ? 1000 : Math.min(100, now - at) / 1000f;
+        if (first) { refresh.rest(); Beat.on(this); }
+        float whole = refresh.next(.1f), dt = first ? 1000 : car() != null ? whole : Math.min(100, now - at) / 1000f;
         at = now;
         beat = dt;
         moving = false;
+        Garage g = car();
         air = sample ? 1 : waiting ? 0 : Math.min(1, air + Math.min(dt, .034f) / .6f);
         if (what == CLIMATE && air < 1) moving = true;
         warmLeft = go(warmLeft, cabin.seatLeft, 9, dt);
@@ -159,6 +209,7 @@ final class Popup extends View {
         sound0 = go(sound0 < 0 ? level : sound0, level, 14, dt);
         for (int i = 0; i < 5; i++) ajar[i] = go(ajar[i], cabin.open[i] ? 1 : 0, 6, dt);
         listen(first, now);
+        if (g != null && g.step(dt > 1 ? 0 : dt, first, cabin, near)) moving = true;
         for (int i = 0; i < 8; i++) {   // the car speaks a few times a second: the marks slide in between
             int v = near[i];
             if (v > 0 && there[i] < .05f) far[i] = v;
@@ -177,7 +228,7 @@ final class Popup extends View {
         c = canvas;
         long now = SystemClock.elapsedRealtime();
         step(now);
-        if (sample) { Ui.inMode(byDay, accent, this::picture); return; }
+        if (sample) { Ui.inMode(byDay && !(what == CLIMATE && cabin3d() && shot(getContext()) != null), accent, this::picture); return; }
         float k = getWidth() / area.width();   // there at once, whole: anything slower shows the unit's own window behind
         if (foot != null) {
             c.save();
@@ -189,7 +240,7 @@ final class Popup extends View {
         c.save();
         c.scale(k, k);
         c.translate(-area.left, -area.top);
-        window();
+        if (staged) Ui.inMode(false, Ui.chosen(), this::window); else window();   // the cabin in 3D is a night picture, by day as well (his choice)
         c.restore();
         if (moving && !waiting) postInvalidateOnAnimation();
     }
@@ -198,6 +249,7 @@ final class Popup extends View {
         if (style == BAND) band();
         else if (what == CLIMATE) { if (style == SMALL) strip(); else dashboard(); }
         else if (what == VOLUME) volume();
+        else if (car() != null) garage();
         else if (style == SMALL) {
             card(170, 118, 940, what == SENSORS ? 516 : 480);
             if (what == DOORS) doorsSmall(); else { cars(640, 379, 1.17f); keys(); }
@@ -208,6 +260,66 @@ final class Popup extends View {
             else if (style == BARE) { cars(640, 364, 1.58f); keys(); }
             else { nearText(); cars(812, 363, 1.18f); keys(); }
         }
+    }
+
+    /** The car in 3D: its ground, itself, then the words and the keys of before over it. */
+    private void garage() {
+        boolean doors = what == DOORS;
+        c.save();
+        if (style == SMALL) {
+            float h = doors ? 480 : 516;
+            card(170, 118, 940, h);
+            path.rewind();
+            r.set(171, 119, 1109, 117 + h);
+            path.addRoundRect(r, 21, 21, Path.Direction.CW);
+            c.clipPath(path);
+        } else {
+            c.clipRect(0, 88, 1280, 632);
+            fill(Garage.back());
+            c.drawRect(0, 88, 1280, 632, p);
+        }
+        car.draw(c, cabin, far, there, accent());
+        if (style == BIG) {   // the words can always be read
+            shade(doors ? 380 : 330, 0, doors ? 590 : 470, 0, new int[]{Garage.back(), Garage.back() & 0xFFFFFF}, null);
+            c.drawRect(0, 88, 600, 632, p);
+        } else if (doors) {
+            shade(0, 118, 0, 232, new int[]{blend(0xEB0A0A0C, 0xEBEAF1F5), blend(0xB30A0A0C, 0xB3EAF1F5), blend(0x000A0A0C, 0x00EAF1F5)}, new float[]{0, .6f, 1});
+            c.drawRect(170, 118, 1110, 232, p);
+        }
+        c.restore();
+        if (doors) told(cabin.sentence() + (cabin.ajar ? "!" : ""));
+        else if (style == BIG) { int v = nearest(); told(v == 0 ? "" : v <= 2 ? "a" + side() : v <= 5 ? "b" + side() : "c" + side()); }
+        if (!doors) keys();
+    }
+
+    private String telling, before;
+    private float turnAt = 1;
+    private int lastNear = 1;
+    /** Words that change melt into the new ones. */
+    private void told(String now) {
+        if (telling == null || waiting || sample) { telling = before = now; turnAt = 1; }
+        else if (!now.equals(telling)) { before = telling; telling = now; turnAt = 0; }
+        if (turnAt < 1) { turnAt = Math.min(1, turnAt + Math.min(beat, .05f) / .35f); moving = true; }
+        veil = turnAt < .5f ? 1 - turnAt * 2 : turnAt * 2 - 1;
+        if (veil > .01f) say(turnAt < .5f ? before : telling);
+        veil = 1;
+    }
+
+    private void say(String t) {
+        if (what == DOORS) {
+            boolean open = t.endsWith("!");
+            if (open) t = t.substring(0, t.length() - 1);
+            if (style == BIG) column(225, 340, 360, open ? red() : green(), !open, t, null, 0xFFFFFFFF); else headline(t, open);
+            return;
+        }
+        int v = nearest();
+        if (v > 0) lastNear = v;
+        c.save();
+        c.translate(keysX(), 296);
+        c.scale(1.12f, 1.12f);
+        if (t.isEmpty()) column(0, 310, 0, green(), true, "Aucun obstacle", null, 0);
+        else column(0, 310, 0, 0xFF000000 | Wave.colour(Wave.level(lastNear)), false, t.charAt(0) == 'a' ? "Très proche" : t.charAt(0) == 'b' ? "Proche" : "Obstacle", t.substring(1), lastNear > 5 ? 0xFF0C1A23 : 0xFFFFFFFF);
+        c.restore();
     }
 
     /** One line in the place of the tiles: what is said on the left, what is shown in the middle or on the right. Its edge has the colour of what it says. */
@@ -406,6 +518,47 @@ final class Popup extends View {
     }
 
     private void dashboard() {
+        if (!staged) { if (sample && cabin3d() && shot(getContext()) != null) { r.set(0, 88, 1280, 632); p.setShader(null); p.setAlpha(255); c.drawBitmap(shot, null, r, p); } else cabin2d(); }
+        sign(0, 46, 370, cabin.screen, true, R.drawable.pop_to_glass, 42);
+        sign(1, 46, 444, cabin.chest, true, R.drawable.pop_to_chest, 42);
+        sign(2, 46, 518, cabin.feet, true, R.drawable.pop_to_feet, 42);
+        sign(3, 1234, 370, cabin.recycle, true, R.drawable.pop_recycle, 44);
+        sign(4, 1234, 444, cabin.front, true, R.drawable.pop_front, 40);
+        sign(5, 1234, 518, cabin.rear, true, R.drawable.pop_rear, 40);
+        bar();
+        float cy = 677, sy = 668;
+        degrees(cabin.left, left, 40, cy, 72, false);
+        degrees(cabin.right, right, 1240, cy, 72, true);
+        seat(290, cy - 6, warmLeft, 48, false);
+        seat(990, cy - 6, warmRight, 48, true);
+        cooling(422, sy, 24);
+        word(6, "AUTO", 858, sy, cabin.auto, 22);   // no SYNC: the box of the car never says it
+        fanIcon(552, cy, 46, cabin.fan > 0 ? ink() : faint());
+        bars(588, cy, 180, 50, 7);
+    }
+
+    private static Bitmap shot;
+    private static boolean shooting;
+    private static final java.util.Set<Popup> SHOTS = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+    /** One picture of the cabin in 3D, for the settings; null until it is read, or for ever without the pictures. */
+    private Bitmap shot(Context x) {
+        if (shot != null) return shot;
+        SHOTS.add(this);
+        if (!shooting) {
+            shooting = true;
+            Context app = x.getApplicationContext();
+            new Thread(() -> {
+                Bitmap b = null;
+                try { Pack k = Pack.open(app, "clim"); if (k != null) b = k.decode("_preview", null); } catch (Exception | OutOfMemoryError ignored) { }
+                Bitmap got = b;
+                Ui.UI.post(() -> { shooting = got != null; shot = got; if (got != null) for (Popup v : SHOTS) if (v != null) v.invalidate(); });
+            }).start();
+        }
+        return null;
+    }
+
+    /** The drawn cabin of before. */
+    private void cabin2d() {
         int d = Ui.light < .5f ? 0 : 1;
         int cl = ramp(HEAT, HEAT_AIR, left), cr = ramp(HEAT, HEAT_AIR, right);
         c.save();
@@ -441,22 +594,6 @@ final class Popup extends View {
         r.set(0, 0, 1280, 544);
         c.drawBitmap(image(d + 2), null, r, p);
         c.restore();
-        sign(0, 46, 370, cabin.screen, true, R.drawable.pop_to_glass, 42);
-        sign(1, 46, 444, cabin.chest, true, R.drawable.pop_to_chest, 42);
-        sign(2, 46, 518, cabin.feet, true, R.drawable.pop_to_feet, 42);
-        sign(3, 1234, 370, cabin.recycle, true, R.drawable.pop_recycle, 44);
-        sign(4, 1234, 444, cabin.front, true, R.drawable.pop_front, 40);
-        sign(5, 1234, 518, cabin.rear, true, R.drawable.pop_rear, 40);
-        bar();
-        float cy = 677, sy = 668;
-        degrees(cabin.left, left, 40, cy, 72, false);
-        degrees(cabin.right, right, 1240, cy, 72, true);
-        seat(290, cy - 6, warmLeft, 48, false);
-        seat(990, cy - 6, warmRight, 48, true);
-        cooling(422, sy, 24);
-        word(6, "AUTO", 858, sy, cabin.auto, 22);   // no SYNC: the box of the car never says it
-        fanIcon(552, cy, 46, cabin.fan > 0 ? ink() : faint());
-        bars(588, cy, 180, 50, 7);
     }
 
     /** Exactly the bottom bar. */
@@ -500,6 +637,7 @@ final class Popup extends View {
         shade(0, 0, 1280, 0, new int[]{cabin.off() ? accent() : heat(left), accent(), accent(), cabin.off() ? accent() : heat(right)}, new float[]{0, .3f, .7f, 1});
         c.drawRect(0, 632, 1280, 635, p);
     }
+
 
     /** Small light under a sign, as on the keys of the car: these are not buttons. dark: over the picture of the dashboard, dark in both modes. */
     private int lamp(int n, float x, float y, boolean on, boolean dark) {
@@ -782,17 +920,21 @@ final class Popup extends View {
 
     /** Sentence and car centred on the same line. */
     private void doorsSmall() {
-        float s = .43f, size = 28, cy = 166, k = size * .62f;
+        float s = .43f;
         c.save();
         c.translate(640 - 737 * s, 204 + 34 * s);
         c.scale(s, s);
         car(ajar, Ui.col(Ui.ACCENT));
         c.restore();
-        String t = cabin.sentence();
+        headline(cabin.sentence(), cabin.ajar);
+    }
+
+    private void headline(String t, boolean open) {
+        float size = 28, cy = 166, k = size * .62f;
         float x = 640 - (k * 2 + size * .5f + wide(t, size, 800)) / 2;
-        fill(cabin.ajar ? red() : green());
+        fill(open ? red() : green());
         c.drawCircle(x + k, cy, k, p);
-        if (cabin.ajar) text("!", x + k, cy, k * 1.4f, 800, 0xFFFFFFFF); else check(x + k, cy, k * 1.35f);
+        if (open) text("!", x + k, cy, k * 1.4f, 800, 0xFFFFFFFF); else check(x + k, cy, k * 1.35f);
         text(t, x + k * 2 + size * .5f, cy, size, 800, ink(), Paint.Align.LEFT);
     }
 

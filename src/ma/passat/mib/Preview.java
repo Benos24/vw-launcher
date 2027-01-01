@@ -61,12 +61,12 @@ final class Preview extends View {
         under.draw(c);
         if (what == MAP) return;
         if (day) { box(0, 86, w, 2, 0, 0xFF8FA9B8); box(0, 632, w, 2, 0, 0xFF8FA9B8); }
-        metal(R.drawable.ms_view_carousel_f, left ? 157 : 1123, 44, 56);
+        metal(day ? R.drawable.ms_dark_mode_f : R.drawable.ms_sunny_f, left ? 157 : 1123, 44, 50);
         metal(R.drawable.mib_car, left ? 248 : 1032, 44, 44);
         for (int x : new int[]{112, 203, 294, 613}) box(left ? x - 1 : 1280 - x - 1, 31, 2.5f, 26, 0, day ? 0xFF1F3542 : 0xFFAEB6BC);
         metal(R.drawable.mo_perf, 899, 676, 52);
         metal(R.drawable.ms_volume_up_f, 991, 676, 56);
-        metal(day ? R.drawable.ms_dark_mode_f : R.drawable.ms_sunny_f, 1083, 676, 50);
+        metal(R.drawable.ms_view_carousel_f, 1083, 676, 56);
         for (int x : new int[]{845, 1136}) box(x, 662, 2.5f, 28, 0, day ? 0xFF1F3542 : 0xFFAEB6BC);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(4);

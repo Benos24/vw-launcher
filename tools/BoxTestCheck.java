@@ -1,6 +1,6 @@
 package ma.passat.mib;
 
-/** javac -encoding UTF-8 -d x src/ma/passat/mib/BoxTest.java src/ma/passat/mib/Drive.java tools/BoxTestCheck.java ; java -cp x ma.passat.mib.BoxTestCheck */
+/** javac -encoding UTF-8 -d x src/ma/passat/mib/BoxTest.java src/ma/passat/mib/{Drive,Service}.java tools/BoxTestCheck.java ; java -cp x ma.passat.mib.BoxTestCheck */
 class BoxTestCheck {
     static int asks, most; static long last;
     static void yes(String what, boolean b) { if (!b) throw new AssertionError(what); }

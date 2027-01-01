@@ -1,0 +1,2 @@
+# version a publier (sans fausse voiture) : toutes les pages, photos el_N
+. /data/local/tmp/lib.sh; logcat -c; n=0; f() { n=$((n+1)); s el_$n; }; input keyevent HOME; sleep 3; t 248 44; sleep 2.5; f; t 110 224; sleep 2.5; f; t 110 308; sleep 2.5; f; t 899 676; sleep 2; f; t 640 676; sleep 1.2; f; t 640 676; sleep 1; t 157 44; sleep 2; f; t 336 676; sleep 3; f; input keyevent HOME; sleep 1; t 157 44; sleep 2; f; logcat -d | grep -E "W VW|E VW" | tail -4; fin

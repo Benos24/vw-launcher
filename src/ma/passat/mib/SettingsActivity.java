@@ -23,25 +23,26 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Set;
-import java.util.regex.Pattern;
 
 import static ma.passat.mib.Ui.*;
 
-/** Launcher settings: six pages on the left, everything on one screen, a small picture for each choice. Follows the day / night mode. */
+/**
+ * Launcher settings, for somebody who has never seen them: six subjects on the left, a short list for each, one question at a time behind each line.
+ * What changes the look or the menu waits for « Valider », always in the same band at the bottom. Follows the day / night mode.
+ */
 public class SettingsActivity extends Activity {
-    private static final String[] PAGES = {"Affichage", "Accueil", "Navigation", "Applis", "Autorisations", "Système"};
-    private static final int[] PAGE_ICONS = {R.drawable.ms_palette_f, R.drawable.ms_home_f, R.drawable.ms_navigation_f, R.drawable.ms_apps_f, R.drawable.ms_verified_user_f, R.drawable.ms_settings_f};
+    private static final String[] PAGES = {"Apparence", "Accueil", "Applis", "GPS", "Autorisations", "Système"};
+    static final int LOOKS = 0, HOME = 1, APPS = 2, GPS = 3, RIGHTS = 4, SYSTEM = 5;
+    private static final int[] PAGE_ICONS = {R.drawable.ms_palette_f, R.drawable.ms_home_f, R.drawable.ms_apps_f, R.drawable.ms_navigation_f, R.drawable.ms_verified_user_f, R.drawable.ms_settings_f};
     private static final int CYAN = 0xFF2ED0EE;
     private static final int[] ACCENTS = {CYAN, 0xFF3E7BFF, 0xFF19C2B0, 0xFF3DDC84, 0xFFFF8A1E, 0xFFFF3048, 0xFFB07CFF, 0xFFE8E8EA, 0xFFFFC62E, 0xFFFF5FA8};
     private static final String[] ACCENT_NAMES = {"Cyan", "Bleu", "Turquoise", "Vert", "Orange", "Rouge", "Violet", "Blanc", "Jaune", "Rose"};
-    private static final Pattern MAPS = Pattern.compile("maps|waze|navi|gps|igo|sygic|here|tomtom|osmand", Pattern.CASE_INSENSITIVE);
 
     private SharedPreferences prefs;
     private FrameLayout root;
-    private LinearLayout page;
+    private LinearLayout page, band;
     private View chooser;           // list of apps lying over the page
-    private int section, look, apps, sys;   // page shown, tab of Affichage, of Applis, of Système
+    private int section, sub, apps, places;   // subject, page opened from its list (0 = the list), tab of Applis, of Accueil
     private Car car;               // while the car data page (in Système) is shown
     private CarLink link;          // the same, through TWUtil
     private boolean carPage, light, bootPage;   // bootPage: BootFiles
@@ -51,15 +52,17 @@ public class SettingsActivity extends Activity {
         super.onCreate(b);
         prefs = Apps.prefs(this);
         Ui.init(this);
-        if (b != null) { section = b.getInt("section"); look = b.getInt("look"); apps = b.getInt("apps"); sys = b.getInt("sys"); shown = b.getInt("shown"); window = b.getInt("window"); draft = (java.util.HashMap<String, Object>) b.getSerializable("draft"); carPage = b.getBoolean("car"); }
+        if (b != null) { section = b.getInt("section"); sub = b.getInt("sub"); apps = b.getInt("apps"); places = b.getInt("places"); order = b.getStringArrayList("order"); shown = b.getInt("shown"); window = b.getInt("window"); draft = (java.util.HashMap<String, Object>) b.getSerializable("draft"); carPage = b.getBoolean("car"); }
+        else section = Math.max(0, Math.min(PAGES.length - 1, getIntent().getIntExtra("section", 0)));
     }
 
     @Override protected void onSaveInstanceState(Bundle b) {
         super.onSaveInstanceState(b);
         b.putInt("section", section);
-        b.putInt("look", look);
+        b.putInt("sub", sub);
         b.putInt("apps", apps);
-        b.putInt("sys", sys);
+        b.putInt("places", places);
+        b.putStringArrayList("order", order);
         b.putInt("shown", shown);
         b.putInt("window", window);
         b.putSerializable("draft", draft);
@@ -77,9 +80,17 @@ public class SettingsActivity extends Activity {
 
     @Override public void onBackPressed() { 
         if (chooser != null) closeChooser();
-        else if (carPage) { carPage = false; build(); }
-        else if (bootPage) { bootPage = false; build(); }
+        else if (below()) up();
         else leave(super::onBackPressed);
+    }
+
+    private boolean below() { return carPage || bootPage || sub > 0; }
+
+    /** From a page to the list it was opened from. */
+    private void up() {
+        if (carPage || bootPage) carPage = bootPage = false; else sub = 0;
+        refresh();
+        arrive();
     }
 
     /** No closing animation: the picture of this screen once stayed over the home screen, under its bar, while the map was coming back. */
@@ -122,7 +133,7 @@ public class SettingsActivity extends Activity {
         LinearLayout menu = col(this);
         menu.setBackgroundColor(rail);
         menu.setPadding(px(14), px(16), px(14), 0);
-        LinearLayout back = railRow(R.drawable.ms_arrow_back, "Retour", false);
+        LinearLayout back = railRow(R.drawable.ms_close, "Fermer", false);
         back.setOnClickListener(v -> leave(this::finish));
         menu.addView(back, lp(-1, 64));
         boolean todo = false;
@@ -131,9 +142,9 @@ public class SettingsActivity extends Activity {
             final int s = i;
             FrameLayout f = new FrameLayout(this);
             LinearLayout it = railRow(PAGE_ICONS[i], PAGES[i], i == section);
-            it.setOnClickListener(v -> leave(() -> { section = s; carPage = bootPage = false; build(); arrive(); }));
+            it.setOnClickListener(v -> leave(() -> { section = s; sub = 0; carPage = bootPage = false; build(); arrive(); }));
             f.addView(it, new FrameLayout.LayoutParams(-1, -1));
-            if (i == 4 && todo) {
+            if (i == RIGHTS && todo) {
                 View dot = new View(this);
                 dot.setBackground(circle(warn, rail, 2));
                 FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(px(18), px(18));
@@ -145,13 +156,20 @@ public class SettingsActivity extends Activity {
             p.topMargin = px(7);
             menu.addView(f, p);
         }
-        r.addView(menu, lp(252, -1));
+        r.addView(menu, lp(244, -1));
         View line = new View(this);
         line.setBackgroundColor(edge);
         r.addView(line, new LinearLayout.LayoutParams(Math.max(1, px(1)), -1));
         page = col(this);
-        page.setPadding(px(25), px(20), px(24), 0);
-        r.addView(page, new LinearLayout.LayoutParams(0, -1, 1));
+        LinearLayout right = col(this);
+        right.setPadding(px(25), px(16), px(24), 0);
+        right.addView(page, new LinearLayout.LayoutParams(-1, 0, 1));
+        band = row(this);
+        band.setPadding(px(22), 0, px(10), 0);
+        LinearLayout.LayoutParams bp = at(-1, 80, 0, 8);
+        bp.bottomMargin = px(12);
+        right.addView(band, bp);
+        r.addView(right, new LinearLayout.LayoutParams(0, -1, 1));
         root.addView(r, new FrameLayout.LayoutParams(-1, -1));
         root.setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);   // fingers only, see Sheet
         setContentView(root);
@@ -164,7 +182,7 @@ public class SettingsActivity extends Activity {
         r.setPadding(px(16), 0, px(6), 0);
         if (on) r.setBackground(box(acc, 16, 0, 0));
         r.addView(icon(this, icon, on ? onAcc : ink, 36));
-        TextView t = say(name, 20, on ? 800 : 600, on ? onAcc : ink);
+        TextView t = say(name, 19.5f, on ? 700 : 600, on ? onAcc : ink);
         t.setPadding(px(14), 0, 0, 0);
         r.addView(t);
         press(r, 16);
@@ -179,15 +197,17 @@ public class SettingsActivity extends Activity {
     /** The page alone, after a choice. */
     private void refresh() {
         page.removeAllViews();
+        arrange = null;
         closeCar();
         switch (section) {
-            case 0: display(); break;
-            case 1: home(); break;
-            case 2: navigation(); break;
-            case 3: applications(); break;
-            case 4: permissions(); break;
+            case LOOKS: looks(); break;
+            case HOME: home(); break;
+            case APPS: applications(); break;
+            case GPS: navigation(); break;
+            case RIGHTS: permissions(); break;
             default: if (carPage) carData(); else if (bootPage) bootFiles(); else system();
         }
+        band();
     }
 
     /** Saved, applied to the home screen when it comes back, shown here at once. */
@@ -218,7 +238,17 @@ public class SettingsActivity extends Activity {
 
     private void head(String title, View right) {
         LinearLayout h = row(this);
-        h.addView(say(title, 34, 800, ink), new LinearLayout.LayoutParams(0, -2, 1));
+        if (below()) {
+            FrameLayout b = new FrameLayout(this);
+            b.setBackground(circle(card, edge, 2));
+            b.addView(icon(this, R.drawable.ms_arrow_back, ink, 34), new FrameLayout.LayoutParams(px(34), px(34), Gravity.CENTER));
+            pressRound(b);
+            b.setContentDescription("Retour");
+            b.setOnClickListener(v -> up());
+            h.addView(b, lp(56, 56));
+            h.addView(gap(this, 18));
+        }
+        h.addView(say(title, 32, 800, ink), new LinearLayout.LayoutParams(0, -2, 1));
         if (right != null) h.addView(right);
         page.addView(h, lp(-1, 62));
     }
@@ -302,16 +332,33 @@ public class SettingsActivity extends Activity {
         p.player = Math.min(2, num("mini_style", 0));
         p.tiles = num("tile_look", Ui.NEON);
         p.own = yes("media_own", false);
-        p.title = prefs.getBoolean("car_title_on", true) ? prefs.getString("car_title", Ui.TITLE).trim() : "";
+        p.title = yes("car_title_on", true) ? str("car_title", Ui.TITLE).trim() : "";
         return p;
     }
 
-    /** One line: picture, title, one short sentence, and what is on the right. */
+    /** Lines of one subject in one single box, a thin rule between them. */
+    private View group(float h, List<View> l) {
+        LinearLayout g = col(this);
+        g.setBackground(box(card, 20, edge, 2));
+        g.setClipToOutline(true);
+        for (int i = 0; i < l.size(); i++) {
+            if (i > 0) { View rule = new View(this); rule.setBackgroundColor(edge); LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, Math.max(1, px(1.5f))); p.leftMargin = px(76); g.addView(rule, p); }
+            g.addView(l.get(i), lp(-1, h));
+        }
+        return g;
+    }
+
     private LinearLayout line(int icon, String title, String help, View right, Runnable r) {
-        LinearLayout l = row(this);
+        LinearLayout l = item(icon, title, help, right, r);
         l.setBackground(frame(false));
+        return l;
+    }
+
+    /** One line: picture, title, one short sentence, and what is on the right. */
+    private LinearLayout item(int icon, String title, String help, View right, Runnable r) {
+        LinearLayout l = row(this);
         l.setPadding(px(20), 0, px(20), 0);
-        l.addView(icon(this, icon, acc, 42));
+        l.addView(icon(this, icon, acc, 38));
         LinearLayout tx = col(this);
         tx.setPadding(px(18), 0, px(14), 0);
         tx.addView(say(title, 21, 700, ink));
@@ -417,12 +464,6 @@ public class SettingsActivity extends Activity {
         over.animate().alpha(1).setDuration(150);
     }
 
-    private List<Apps.AppInfo> sorted() {
-        List<Apps.AppInfo> l = new ArrayList<>(Apps.all(this));
-        Collections.sort(l, (x, y) -> x.label.compareToIgnoreCase(y.label));
-        return l;
-    }
-
     private interface Cell { void fill(Apps.AppInfo a, LinearLayout cell); }
 
     private View grid(List<Apps.AppInfo> l, int across, Cell c, float h) {
@@ -443,170 +484,241 @@ public class SettingsActivity extends Activity {
         choose(title, true, slot, a -> { Apps.setSlot(this, slot, a); set(prefs.edit()); });
     }
 
-    // ---------------------------------------------------------------- pages
+    // ---------------------------------------------------------------- appearance
 
-    // The look is chosen in a draft, seen at once on the big picture, and only applied to the launcher by « Valider ».
+    // Everything chosen here is a draft, seen at once on the picture, and only applied to the launcher by « Valider » in the band at the bottom.
     private java.util.HashMap<String, Object> draft = new java.util.HashMap<>();
-    private int shown = Preview.HOME, window = Popup.CLIMATE;   // what the big picture shows
+    private java.util.ArrayList<String> order;    // menu of the apps being arranged, keys; null = as saved
+    private int shown = Preview.HOME, window = Popup.CLIMATE;   // what the picture shows
 
-    private int num(String key, int def) { Object o = draft.get(key); return o != null ? (Integer) o : prefs.getInt(key, def); }
-    private boolean yes(String key, boolean def) { Object o = draft.get(key); return o != null ? (Boolean) o : prefs.getBoolean(key, def); }
+    private Object now(String key, Object def) { Object o = draft.get(key); if (o == null) o = prefs.getAll().get(key); return o != null && o.getClass() == def.getClass() ? o : def; }
+    private int num(String key, int def) { return (Integer) now(key, def); }
+    private boolean yes(String key, boolean def) { return (Boolean) now(key, def); }
+    private String str(String key, String def) { return (String) now(key, def); }
 
     private void put(String key, Object v, Object def) {
-        Object now = def instanceof Boolean ? (Object) prefs.getBoolean(key, (Boolean) def) : (Object) prefs.getInt(key, (Integer) def);
-        if (v.equals(now)) draft.remove(key); else draft.put(key, v);
+        Object was = prefs.getAll().get(key);
+        if (v.equals(was == null ? def : was)) draft.remove(key); else draft.put(key, v);
     }
+
+    private boolean clean() { return draft.isEmpty() && order == null; }
 
     private void apply() {
         SharedPreferences.Editor e = prefs.edit().putBoolean("dirty", true);
         boolean windows = false;
         for (java.util.Map.Entry<String, Object> x : draft.entrySet()) {
-            if (x.getValue() instanceof Boolean) e.putBoolean(x.getKey(), (Boolean) x.getValue()); else e.putInt(x.getKey(), (Integer) x.getValue());
+            Object v = x.getValue();
+            if (v instanceof Boolean) e.putBoolean(x.getKey(), (Boolean) v); else if (v instanceof String) e.putString(x.getKey(), (String) v); else e.putInt(x.getKey(), (Integer) v);
             for (int w = 0; w < 4; w++) windows |= x.getKey().equals(Popups.key(w));
+        }
+        if (order != null) {
+            java.util.HashSet<String> away = new java.util.HashSet<>();
+            for (Apps.AppInfo a : every()) if (!order.contains(a.key())) away.add(a.key());
+            e.putStringSet("hidden", away).putString("order", String.join(";", order) + ";");
         }
         e.apply();
         draft.clear();
+        order = null;
         String advice = windows ? unitAdvice() : "";
         if (advice.startsWith("À")) new Dlg(this, "Fenêtres d'origine du TS10").message(advice + ".\nCe réglage est celui de l'écran, pas du launcher.").key("Plus tard", null).mainKey("Ouvrir", this::unitCar).show();
     }
 
-    /** Leaves the look for another page: choices not yet applied are not lost without a word. */
+    private void drop() { draft.clear(); order = null; }
+
+    /** Leaves for another page: choices not yet applied are not lost without a word. */
     private void leave(Runnable go) {
-        if (draft.isEmpty()) { go.run(); return; }
+        if (clean()) { go.run(); return; }
         new Dlg(this, "Valider vos choix ?").message("Vos changements ne sont pas encore appliqués.")
-                .key("Abandonner", () -> { draft.clear(); go.run(); }).mainKey("Valider", () -> { apply(); go.run(); }).show();
+                .key("Abandonner", () -> { drop(); go.run(); }).mainKey("Valider", () -> { apply(); go.run(); }).show();
+    }
+
+    /** The band at the bottom: always the same place, only there when something waits to be applied. */
+    private void band() {
+        boolean room = section == LOOKS || section == APPS && apps == 0;
+        band.removeAllViews();
+        band.setVisibility(!room ? View.GONE : clean() ? section == APPS ? View.GONE : View.INVISIBLE : View.VISIBLE);   // the list of apps takes the place meanwhile
+        if (!room || clean()) return;
+        band.setBackground(box(card, 20, acc, 3));
+        band.addView(say("Vos changements ne sont pas encore appliqués", 20, 700, ink), new LinearLayout.LayoutParams(0, -2, 1));
+        View no = button(0, "Annuler", false), go = button(R.drawable.ms_check, "Valider", true);
+        no.setOnClickListener(v -> { drop(); refresh(); });
+        go.setOnClickListener(v -> { if (clean()) return; apply(); build(); Ui.toast(this, "C'est appliqué"); });
+        band.addView(no, lp(150, 60));
+        band.addView(go, at(220, 60, 12, 0));
     }
 
     /** The look the launcher was designed with. The day / night choice and the windows are left as they are. */
     private static final Object[][] ORIGINAL = {{"accent", CYAN}, {"bg_black", false}, {"ground", Paper.FIRST}, {"mini_style", 0}, {"mini_on", true}, {"apps_left", false}, {"foot_metal", true}, {"top_info", 0}, {"tile_look", Ui.NEON}, {"media_own", false}, {"media_top", false}, {"bye", Goodbye.TILES},
-            {"mon_style", Monitor.PLAIN}, {"mon_tile", Monitor.NEON}, {"mon_dial", Dials.METAL}};
+            {"mon_style", Monitor.PLAIN}, {"mon_tile", Monitor.NEON}, {"mon_dial", Dials.METAL}, {"car_page", 0}};
 
-    private static final String[] VIEWS = {"Tuiles", "Voiture", "Conduite", "Performance"}, WINDOWS = {"Climatisation", "Radar", "Portes", "Volume"};
+    private static final String[] LOOK_NAMES = {"Couleurs", "Barres", "Heure et message", "Tuiles de l'accueil", "Page voiture", "Performance", "Fenêtres d'alerte", "Écran « Au revoir »"};
+    private static final int[] LOOK_ICONS = {R.drawable.ms_palette_f, R.drawable.ms_view_carousel_f, R.drawable.mo_clock, R.drawable.ms_widgets_f, R.drawable.mib_car, R.drawable.mo_perf, R.drawable.ms_car_gear_f, R.drawable.ms_power_settings_new_f};
+    private static final int[] FIRST_SEEN = {Preview.HOME, Preview.CAR, Preview.HOME, Preview.HOME, Preview.DRIVING, Preview.GAUGES, 0, Preview.BYE};
     private static final int[] SHOWN = {Preview.HOME, Preview.CAR, Preview.DRIVING, Preview.GAUGES}, WHAT = {Popup.CLIMATE, Popup.SENSORS, Popup.DOORS, Popup.VOLUME};
+    private static final int WIDE = 580;           // of the picture
 
-    private void display() {
-        head(PAGES[0], tabs(look, i -> { look = i; shown = new int[]{Preview.HOME, Preview.CAR, Preview.HOME, Preview.DRIVING, shown}[i]; }, "Couleur", "Barres", "Tuiles", "Moniteur", "Fenêtres"));
-        LinearLayout top = row(this);
-        FrameLayout screen = new FrameLayout(this);
-        screen.setBackground(frame(false));
-        screen.setPadding(px(4), px(4), px(4), px(4));
-        screen.addView(look == 4 ? windowShown() : pageShown(), new FrameLayout.LayoutParams(px(620), px(349)));
-        top.addView(screen, lp(628, 357));
-        LinearLayout side = col(this);
-        side.addView(say(look == 4 ? "Fenêtre affichée" : "Page affichée", 20, 700, ink));
-        String[] names = look == 4 ? WINDOWS : VIEWS;
-        int[] pages = SHOWN.clone();
-        if (look == 3) { names = names.clone(); names[0] = "Au revoir"; pages[0] = Preview.BYE; }
-        LinearLayout r = null;
-        for (int i = 0; i < 4; i++) {
-            final int n = i;
-            if (i % 2 == 0) side.addView(r = row(this), at(-1, 50, 0, i == 0 ? 10 : 8));
-            r.addView(chip(names[i], 18, look == 4 ? window == WHAT[i] : shown == pages[i], () -> { if (look == 4) window = WHAT[n]; else shown = pages[n]; refresh(); }), share(50, i % 2 * 8));
-        }
-        side.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
-        boolean changed = !draft.isEmpty();
-        LinearLayout go = button(R.drawable.ms_check, "Valider mon choix", changed), no = button(0, "Annuler", false), def = button(R.drawable.ms_restart_alt, "Thème par défaut", false);
-        go.setOnClickListener(v -> { if (draft.isEmpty()) return; apply(); build(); Ui.toast(this, "C'est appliqué"); });
-        no.setOnClickListener(v -> { if (draft.isEmpty()) return; draft.clear(); refresh(); });
+    private void looks() {
+        if (sub > 0) { look(sub - 1); return; }
+        View def = button(R.drawable.ms_restart_alt, "Thème par défaut", false);
         def.setOnClickListener(v -> {
             for (Object[] o : ORIGINAL) put((String) o[0], o[1], o[1]);
             if (draft.isEmpty()) Ui.toast(this, "C'est déjà le thème par défaut");
             refresh();
         });
-        if (!changed) { go.setAlpha(.45f); no.setAlpha(.45f); }
-        side.addView(def, at(-1, 50, 0, 0));
-        side.addView(no, at(-1, 50, 0, 8));
-        side.addView(go, at(-1, 66, 0, 8));
-        top.addView(side, share(357, 18));
-        page.addView(top, at(-1, 357, 0, 12));
-        LinearLayout o = col(this);
-        if (look == 0) { colourRow(o); choice(o, "Mode", "day", false, new Object[]{false, true}, "Nuit", "Jour"); backdrop(o); }
-        else if (look == 1) {
+        def.setLayoutParams(lp(-2, 54));
+        head(PAGES[LOOKS], def);
+        LinearLayout r = row(this), both = col(this);
+        r.setGravity(Gravity.TOP);
+        List<View> l = new ArrayList<>();
+        for (int i = 0; i < LOOK_NAMES.length; i++) {
+            final int n = i;
+            l.add(item(LOOK_ICONS[i], LOOK_NAMES[i], null, more(), () -> { sub = n + 1; shown = FIRST_SEEN[n]; refresh(); arrive(); }));
+        }
+        r.addView(group(62.5f, l), share(-2, 0));
+        for (int w : new int[]{Preview.HOME, Preview.CAR}) {
+            FrameLayout f = framed(preview(w, yes("day", false)), 450);
+            both.addView(f, at(458, 450 * 9 / 16f + 8, 0, w == Preview.HOME ? 0 : 12));
+        }
+        r.addView(both, at(458, -2, 22, 0));
+        page.addView(r, at(-1, -2, 0, 12));
+    }
+
+    private FrameLayout framed(View v, float w) {
+        FrameLayout f = new FrameLayout(this);
+        f.setBackground(frame(false));
+        f.setPadding(px(4), px(4), px(4), px(4));
+        f.addView(v, new FrameLayout.LayoutParams(px(w), px(w * 9 / 16)));
+        return f;
+    }
+
+    /** One subject: the picture, the main choice on its right, the small ones under it. Never more than four questions. */
+    private void look(int n) {
+        head(LOOK_NAMES[n], null);
+        LinearLayout r = row(this), left = col(this), main = col(this);
+        r.setGravity(Gravity.TOP);
+        left.addView(framed(n == 6 ? windowShown() : pageShown(), WIDE), lp(WIDE + 8, WIDE * 9 / 16f + 8));
+        if (n == 0) {
+            colours(left);
+            LinearLayout l = option(left, null);
+            String[] names = {"Tuiles", "Voiture", "Conduite", "Performance"};
+            for (int i = 0; i < 4; i++) { final int s = SHOWN[i]; add(l, names[i], shown == s, () -> { shown = s; refresh(); }); }
+            stack(main, "Mode", "day", false, new Object[]{false, true}, "Sombre", "Clair");
+            String[] grounds = {"Studio", "Anthracite", "Teinté", "Noir en mode sombre"};   // three greys, or plain black at night: two preferences
+            int on = yes("bg_black", false) ? 3 : Paper.known(num("ground", Paper.FIRST));
+            title(main, "Fond");
+            for (int i = 0; i < 4; i++) {
+                final int g = i;
+                big(main, grounds[i], g == on, () -> { put("bg_black", g == 3, false); if (g < 3) put("ground", g, Paper.FIRST); refresh(); });
+            }
+        } else if (n == 1) {
             boolean on = yes("mini_on", true);
             int style = Math.min(2, num("mini_style", 0));
-            LinearLayout l = option(o, "Lecteur");
             String[] looks = {"Intégré", "Carte", "Bandeau", "Masqué"};
+            title(main, "Lecteur de musique");
             for (int i = 0; i < 4; i++) {
-                final int n = i;
-                add(l, looks[i], i == 3 ? !on : on && style == i, () -> { put("mini_on", n < 3, true); if (n < 3) put("mini_style", n, 0); shown = Preview.CAR; refresh(); });
+                final int s = i;
+                big(main, looks[i], i == 3 ? !on : on && style == i, () -> { put("mini_on", s < 3, true); if (s < 3) put("mini_style", s, 0); shown = Preview.CAR; refresh(); });
             }
-            l = option(o, "Applis du haut");   // two choices on one line: the page must fit the screen
-            fill(l, "apps_left", false, new Object[]{false, true}, "À droite", "À gauche");
-            LinearLayout.LayoutParams gap = lp(158, -2);
-            gap.leftMargin = px(28);
-            l.addView(say("Applis du bas", 20, 700, ink), gap);
-            fill(l, "foot_metal", true, new Object[]{true, false}, "En gris", "En couleur");
-            choice(o, "Heure", "h24", true, new Object[]{true, false}, "24 heures", "12 heures");
-            choice(o, "Infos en haut", "top_info", 0, new Object[]{0, 1, 2, 3}, "Rien", "Date", "Température", "Les deux");
-        } else if (look == 2) {
-            choice(o, "Style", "tile_look", Ui.NEON, new Object[]{Ui.NEON, Ui.RAISED, LIKE_BAR, TWO_LINES, OUTLINE, BEVEL}, "Néon", "Relief", "Barres", "Deux lignes", "Contour fin", "Biseau");
-            choice(o, "Lecteur", "media_own", false, new Object[]{false, true}, "Couleur choisie", "Selon la source");
-            choice(o, "Tuile audio", "media_top", false, new Object[]{false, true}, "En bas", "En haut");
-        } else if (look == 3) {
-            choice(o, "Tuiles", "mon_tile", Monitor.NEON, new Object[]{Monitor.NEON, Monitor.GLASS, Monitor.RELIEF, Monitor.BEVEL}, "Néon", "Verre", "Relief", "Biseau");
-            choice(o, "Couleurs", "mon_style", Monitor.PLAIN, new Object[]{Monitor.PLAIN, Monitor.COLOURS}, "Assorties", "Variées");
-            choice(o, "Jauges", "mon_dial", Dials.METAL, new Object[]{0, 1}, "Relief", "Sport");
-            choice(o, "Au revoir", "bye", Goodbye.TILES, new Object[]{Goodbye.TILES, Goodbye.CENTRED, Goodbye.OFF}, "Avec tuiles", "Centré", "Aucun");
-        } else {
-            String[][] kinds = {{"Planche", "Bandeau", "D'origine"}, {"Texte", "Voiture", "Fenêtre", "D'origine"}, {"En grand", "Fenêtre", "D'origine"}, {"Cadran", "D'origine"}};
+            choice(left, "Applis du haut", "apps_left", false, new Object[]{true, false}, "À gauche", "À droite");
+            choice(left, "Applis du bas", "foot_metal", true, new Object[]{true, false}, "En gris", "En couleur");
+        } else if (n == 2) {
+            stack(main, "À côté de l'heure", "top_info", 0, new Object[]{0, 1, 2, 3}, "Rien", "Date", "Température", "Date et température");
+            choice(left, "Format", "h24", true, new Object[]{true, false}, "24 heures", "12 heures");
+            LinearLayout l = option(left, "Message");
+            boolean on = yes("car_title_on", true);
+            add(l, "Affiché", on, () -> { put("car_title_on", true, true); shown = Preview.CAR; refresh(); });
+            add(l, "Masqué", !on, () -> { put("car_title_on", false, true); shown = Preview.CAR; refresh(); });
+            if (on) add(l, "Modifier", false, this::message);
+        } else if (n == 3) {
+            stack(main, "Style", "tile_look", Ui.NEON, new Object[]{Ui.NEON, Ui.RAISED, LIKE_BAR, TWO_LINES, OUTLINE, BEVEL}, "Néon", "Relief", "Comme les barres", "Deux lignes", "Contour fin", "Biseau");
+            choice(left, "Tuile musique", "media_top", false, new Object[]{true, false}, "En haut", "En bas");
+            choice(left, "Sa couleur", "media_own", false, new Object[]{false, true}, "Celle du thème", "Celle de la source");
+        } else if (n == 4) {
+            stack(main, "Conduite, État, Infos", "car_page", 0, new Object[]{0, 1}, "Voiture en 3D", "Tuiles");
+            if (num("car_page", 0) == 1) tiles(main, left);
+        } else if (n == 5) {
+            stack(main, "Jauges", "mon_dial", Dials.METAL, new Object[]{0, 1}, "Relief", "Sport");
+            tiles(main, left);
+        } else if (n == 6) {
+            LinearLayout l = option(left, null);
+            String[] names = {"Climatisation", "Radar", "Portes", "Volume"};
+            for (int i = 0; i < 4; i++) { final int w = WHAT[i]; add(l, names[i], window == w, () -> { window = w; refresh(); }); }
+            String[][] kinds = {{"Planche de bord", "Bandeau en bas", "Celle du TS10"}, {"Avec texte", "Sans texte", "Petite fenêtre", "Celle du TS10"}, {"En grand", "Petite fenêtre", "Celle du TS10"}, {"Cadran", "Celle du TS10"}};
             Object[][] values = {{0, 1, Popup.OFF}, {Popup.BIG, Popup.BARE, Popup.SMALL, Popup.OFF}, {0, 1, Popup.OFF}, {0, Popup.OFF}};
-            for (int w = 0; w < 4; w++) choice(o, WINDOWS[w], Popups.key(WHAT[w]), Popup.BIG, values[w], kinds[w]);
-        }
-        page.addView(o, at(-1, -2, 0, 14));
+            for (int i = 0; i < 4; i++) if (window == WHAT[i]) stack(main, names[i], Popups.key(window), Popup.BIG, values[i], kinds[i]);
+            if (window != Popup.VOLUME) choice(left, "Images", Popup.LOOK, 0, new Object[]{0, 1}, "En 3D", "Dessinées");
+        } else stack(main, "À la coupure du contact", "bye", Goodbye.TILES, new Object[]{Goodbye.TILES, Goodbye.CENTRED, Goodbye.OFF}, "Avec l'état de la voiture", "Message seul", "Rien");
+        r.addView(left, lp(WIDE + 8, -2));
+        r.addView(main, share(-2, 26));
+        page.addView(r, at(-1, -2, 0, 12));
     }
 
-    /** Background: three greys, or plain black at night. Two preferences on one line. */
-    private void backdrop(LinearLayout to) {
-        LinearLayout l = option(to, "Fond");
-        String[] names = {"Studio", "Anthracite", "Teinté", "Noir la nuit"};
-        int now = yes("bg_black", false) ? 3 : Paper.known(num("ground", Paper.FIRST));
-        for (int i = 0; i < names.length; i++) {
-            final int n = i;
-            add(l, names[i], n == now, () -> { put("bg_black", n == 3, false); if (n < 3) put("ground", n, Paper.FIRST); refresh(); });
-        }
+    /** The tiles of the drawn pages: Performance, and Conduite / État without the 3D car. */
+    private void tiles(LinearLayout main, LinearLayout left) {
+        stack(main, "Style des tuiles", "mon_tile", Monitor.NEON, new Object[]{Monitor.NEON, Monitor.GLASS, Monitor.RELIEF, Monitor.BEVEL}, "Néon", "Verre", "Relief", "Biseau");
+        choice(left, "Couleurs", "mon_style", Monitor.PLAIN, new Object[]{Monitor.PLAIN, Monitor.COLOURS}, "Assorties", "Variées");
     }
 
-    /** Label on the left; the choices are added on its right. */
+    private void message() {
+        Dlg d = new Dlg(this, "Message au-dessus de la voiture");
+        d.field(str("car_title", Ui.TITLE), "", android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+                .key("Annuler", null).mainKey("OK", () -> { put("car_title", d.typed(), Ui.TITLE); shown = Preview.CAR; refresh(); }).show();
+    }
+
+    private void title(LinearLayout to, String s) { to.addView(say(s, 20, 700, ink), at(-2, -2, 2, to.getChildCount() == 0 ? 2 : 20)); }
+
+    /** One answer of the main choice, on its own line. */
+    private void big(LinearLayout to, String name, boolean on, Runnable r) {
+        LinearLayout l = row(this);
+        l.setPadding(px(20), 0, px(16), 0);
+        l.setBackground(on ? box(acc, 14, 0, 0) : box(card, 14, edge, 2));
+        l.addView(say(name, 19, on ? 800 : 600, on ? onAcc : ink), new LinearLayout.LayoutParams(0, -2, 1));
+        if (on) l.addView(icon(this, R.drawable.ms_check, onAcc, 28));
+        l.setContentDescription(name);
+        press(l, 14);
+        l.setOnClickListener(v -> r.run());
+        to.addView(l, at(-1, 56, 0, 9));
+    }
+
+    private void stack(LinearLayout to, String label, String key, Object def, Object[] values, String... names) {
+        title(to, label);
+        for (int i = 0; i < values.length; i++) { final Object v = values[i]; big(to, names[i], v.equals(now(key, def)), () -> pick(key, v, def)); }
+    }
+
+    /** A small choice under the picture: label on the left, null for none, answers beside it. */
     private LinearLayout option(LinearLayout to, String label) {
         LinearLayout l = row(this);
-        l.addView(say(label, 20, 700, ink), lp(180, -2));
-        to.addView(l, at(-1, 54, 0, to.getChildCount() == 0 ? 0 : 9));
+        l.addView(say(label == null ? "" : label, 19, 700, ink), lp(label == null ? 0 : 156, -2));
+        to.addView(l, at(-1, 54, 0, to.getChildCount() == 1 ? 18 : 12));
         return l;
     }
 
-    private View chip(String name, float size, boolean on, Runnable r) {
-        TextView t = say(name, size, on ? 800 : 600, on ? onAcc : ink);
+    private void add(LinearLayout l, String name, boolean on, Runnable r) {
+        TextView t = say(name, l.getChildCount() < 4 && name.length() < 12 ? 18 : 17, on ? 800 : 600, on ? onAcc : ink);
         t.setGravity(Gravity.CENTER);
         t.setBackground(on ? box(acc, 14, 0, 0) : box(card, 14, edge, 2));
         t.setContentDescription(name);
         press(t, 14);
         t.setOnClickListener(v -> r.run());
-        return t;
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, px(54), name.length() > 10 ? 1.25f : 1);
+        p.leftMargin = px(l.getChildCount() == 1 ? 0 : 8);
+        l.addView(t, p);
     }
 
-    private void add(LinearLayout l, String name, boolean on, Runnable r) { l.addView(chip(name, 19, on, r), share(54, l.getChildCount() == 1 ? 0 : 10)); }
-
-    private void choice(LinearLayout to, String label, String key, Object def, Object[] values, String... names) { fill(option(to, label), key, def, values, names); }
-
-    private void fill(LinearLayout l, String key, Object def, Object[] values, String... names) {
-        Object now = def instanceof Boolean ? (Object) yes(key, (Boolean) def) : (Object) num(key, (Integer) def);
-        for (int i = 0; i < values.length; i++) {
-            final Object v = values[i];
-            add(l, names[i], v.equals(now), () -> { put(key, v, def); lookAt(key); refresh(); });
-        }
+    private void choice(LinearLayout to, String label, String key, Object def, Object[] values, String... names) {
+        LinearLayout l = option(to, label);
+        for (int i = 0; i < values.length; i++) { final Object v = values[i]; add(l, names[i], v.equals(now(key, def)), () -> pick(key, v, def)); }
     }
 
-    /** The picture goes to a page where the choice just made can be seen. */
-    private void lookAt(String key) {
-        if (key.equals("bye")) shown = Preview.BYE;
-        else if (key.equals("mon_dial")) shown = Preview.GAUGES;
-        else if (key.equals("mon_tile") || key.equals("mon_style")) { if (shown != Preview.GAUGES) shown = Preview.DRIVING; }
-        else if (key.equals("tile_look") || key.equals("media_own") || key.equals("top_info") || key.equals("media_top")) shown = Preview.HOME;
-        for (int w : WHAT) if (key.equals(Popups.key(w))) window = w;
+    private void pick(String key, Object v, Object def) {
+        put(key, v, def);
+        if (key.equals("top_info") || key.equals("h24")) shown = Preview.HOME;   // the picture goes to a page where the choice is seen
+        refresh();
+        if ((key.equals("car_page") || key.equals(Popup.LOOK)) && v.equals(0) && !Pack.installed(this)) Ui.toast(this, "Les images 3D ne sont pas installées");
     }
 
-    private void colourRow(LinearLayout to) {
-        LinearLayout l = option(to, "Couleur");
+    private void colours(LinearLayout to) {
+        LinearLayout l = row(this);
         int now = num("accent", CYAN);
         for (int i = 0; i < ACCENTS.length; i++) {
             final int a = ACCENTS[i];
@@ -614,11 +726,14 @@ public class SettingsActivity extends Activity {
             if (now == a) f.setBackground(circle(0, ink, 4));
             d.setBackground(light && a == 0xFFE8E8EA ? circle(a, soft, 2) : circle(a, 0, 0));   // white on the pale page of the day: it needs an edge
             if (now == a) d.addView(icon(this, R.drawable.ms_check, 0xFF000000, 28), new FrameLayout.LayoutParams(px(28), px(28), Gravity.CENTER));
-            f.addView(d, new FrameLayout.LayoutParams(px(40), px(40), Gravity.CENTER));
+            f.addView(d, new FrameLayout.LayoutParams(px(42), px(42), Gravity.CENTER));
             f.setContentDescription(ACCENT_NAMES[i]);
             f.setOnClickListener(v -> { put("accent", a, CYAN); refresh(); });
-            l.addView(f, at(54, 54, i == 0 ? 0 : 27, 0));
+            FrameLayout place = new FrameLayout(this);
+            place.addView(f, new FrameLayout.LayoutParams(px(56), px(56), Gravity.CENTER));
+            l.addView(place, share(56, 0));
         }
+        to.addView(l, at(-1, 56, 0, 18));
     }
 
     private View pageShown() {
@@ -630,21 +745,21 @@ public class SettingsActivity extends Activity {
         if (shown == Preview.BYE) {
             int l = num("bye", Goodbye.TILES);
             if (l == Goodbye.OFF) {
-                TextView t = lines(say("Rien de plus à la coupure du contact", 24, 700, day ? Ui.DARK : Ui.WHITE));
+                TextView t = lines(say("Rien à la coupure du contact", 24, 700, day ? Ui.DARK : Ui.WHITE));
                 t.setGravity(Gravity.CENTER);
                 f.addView(t, new FrameLayout.LayoutParams(-1, -1));
                 return f;
             }
             b = new Goodbye(this, null, l, true);
         }
-        else if (shown == Preview.DRIVING) { Monitor m = new Monitor(this, null); m.shownTab = Monitor.DRIVING; b = m; }
+        else if (shown == Preview.DRIVING) { Monitor m = num("car_page", 0) == 0 && Cockpit.film(this) != null ? Cockpit.example(this) : new Monitor(this, null); m.shownTab = Monitor.DRIVING; b = m; }
         else { Performance p = new Performance(this, null); p.look = num("mon_dial", Dials.METAL); b = p; }
         b.tile = num("mon_tile", Monitor.NEON);
         b.style = num("mon_style", Monitor.PLAIN);
         b.byDay = day;
         b.accent = shade(day);
         FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-1, shown == Preview.BYE ? -1 : -2);
-        if (shown != Preview.BYE) p.topMargin = px(85 * 620 / 1280f);
+        if (shown != Preview.BYE) p.topMargin = px(85f * WIDE / 1280);
         f.addView(b, p);
         return f;
     }
@@ -689,6 +804,7 @@ public class SettingsActivity extends Activity {
         s.behind[2] = 4; s.behind[3] = 7;
         Popup p = new Popup(this, what, style, s);
         p.sample = true;
+        p.look = num(Popup.LOOK, 0);
         boolean day = yes("day", false);
         p.byDay = day;
         p.accent = shade(day);
@@ -696,64 +812,46 @@ public class SettingsActivity extends Activity {
         p.sound = "Musique";
         p.logo = getDrawable(R.drawable.ms_music_note_f).mutate();
         p.logoTint = Ui.INK;
-        android.graphics.drawable.Drawable under = new Paper(px(620), px(349), 0, shade(day), day, Paper.known(num("ground", Paper.FIRST)));
+        android.graphics.drawable.Drawable under = new Paper(px(WIDE), px(WIDE * 9 / 16f), 0, shade(day), day, Paper.known(num("ground", Paper.FIRST)));
         p.setBackground(under);
         return p;
     }
 
+    // ---------------------------------------------------------------- home
+
     private static final String[][] SOUNDS = {{"radio", "Radio"}, {"media", "Musique"}, {"bt", "Bluetooth"}, {"carplay", "CarPlay"}};
 
     private void home() {
-        head(PAGES[1], null);
-        LinearLayout t = row(this);
-        t.addView(say("Touchez la zone à changer", 22, 700, ink), lp(728, -2));
-        t.addView(say("Sons de la tuile", 22, 700, ink), at(-2, -2, 18, 0));
-        page.addView(t, at(-1, -2, 0, 14));
-        LinearLayout r = row(this);
-        float k = 720f / 1280;
-        FrameLayout f = new FrameLayout(this);
-        f.setBackground(frame(false));
-        f.setPadding(px(4), px(4), px(4), px(4));
-        f.addView(preview(Preview.HOME, light), new FrameLayout.LayoutParams(px(720), px(405)));
-        for (Object[] z : Preview.bar(prefs.getBoolean("apps_left", false))) f.addView(zone((String) z[0], "Icône de la barre", 9, 2.5f), spot((int) z[1] - 35, (int) z[2] - 36, 70, 72, k));
+        head(PAGES[HOME], tabs(places, i -> places = i, "Emplacements", "Musique et radio"));
+        if (places == 1) {
+            intro("Quelle appli ouvrir pour chaque source ?");
+            List<View> l = new ArrayList<>();
+            for (String[] x : SOUNDS) {
+                Apps.AppInfo a = Apps.slot(this, x[0]);
+                LinearLayout end = row(this);
+                end.addView(say(a == null ? "Aucune appli" : a.label, 20, 600, soft));
+                end.addView(app(a, 60), at(60, 60, 18, 0));
+                end.addView(more(), at(36, 36, 10, 0));
+                l.add(item(x[0].equals("radio") ? R.drawable.ms_radio_f : x[0].equals("media") ? R.drawable.ms_music_note_f : x[0].equals("bt") ? R.drawable.ms_bluetooth : R.drawable.mo_phone, x[1], null, end, () -> chooseFor(x[0], "Appli " + x[1])));
+            }
+            page.addView(group(96, l), at(-1, -2, 0, 16));
+            return;
+        }
+        intro("Touchez un emplacement pour choisir son appli");
+        float w = 930, k = w / 1280;
+        FrameLayout f = framed(preview(Preview.HOME, light), w);
+        for (Object[] z : Preview.bar(prefs.getBoolean("apps_left", false))) f.addView(zone((String) z[0], "Icône de la barre", 11, 3), spot((int) z[1] - 35, (int) z[2] - 36, 70, 72, k));
         String[] names = {"Appli GPS", "Appli de la tuile Météo", "Appli de la tuile Boussole", "Appli de musique"};
         for (int i = 0; i < 4; i++) {
             Object[] z = Preview.TILES[i];
             f.addView(zone((String) z[0], names[i], 14, 3.5f), spot((int) z[1], (int) z[2] + Preview.shift((String) z[0], prefs.getBoolean("media_top", false)), (int) z[3] - (int) z[1], (int) z[4] - (int) z[2], k));
         }
-        r.addView(f, lp(728, 413));
-        LinearLayout s = col(this);
-        for (int i = 0; i < SOUNDS.length; i++) {
-            final String[] x = SOUNDS[i];
-            Apps.AppInfo a = Apps.slot(this, x[0]);
-            LinearLayout l = row(this);
-            l.setBackground(frame(false));
-            l.setPadding(px(14), 0, px(10), 0);
-            l.addView(app(a, 60), lp(60, 60));
-            LinearLayout tx = col(this);
-            tx.setPadding(px(14), 0, 0, 0);
-            tx.addView(say(x[1], 20, 700, ink));
-            TextView n = say(a == null ? "Aucune appli" : a.label, 18, 600, soft);
-            n.setPadding(0, px(4), 0, 0);
-            tx.addView(n);
-            l.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
-            press(l, 18);
-            l.setOnClickListener(v -> chooseFor(x[0], "Appli " + x[1]));
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, 0, 1);
-            if (i > 0) p.topMargin = px(12);
-            s.addView(l, p);
-        }
-        r.addView(s, share(413, 18));
-        page.addView(r, at(-1, -2, 0, 12));
-        LinearLayout end = row(this);
-        View write = button(R.drawable.ms_edit, "Modifier", false);
-        write.setOnClickListener(v -> ask("Titre au-dessus de la voiture", "car_title", Ui.TITLE));
-        end.addView(write, lp(-2, 54));
-        end.addView(gap(this, 18));
-        end.addView(knob(prefs.getBoolean("car_title_on", true)));
-        page.addView(line(R.drawable.mib_car, "Titre au-dessus de la voiture", "« " + prefs.getString("car_title", Ui.TITLE) + " »", end, () -> flip("car_title_on")), at(-1, 88, 0, 14));
-        page.addView(say("Sur l'accueil, un appui long sur une tuile permet aussi d'y mettre un widget Android.", 18, 600, soft), at(-1, -2, 0, 12));
+        LinearLayout.LayoutParams p = at(w + 8, w * 9 / 16 + 8, 0, 14);
+        p.gravity = Gravity.CENTER_HORIZONTAL;
+        page.addView(f, p);
     }
+
+    private void intro(String s) { page.addView(say(s, 21, 600, ink), at(-1, -2, 0, 8)); }
 
     private View zone(String slot, String title, float radius, float stroke) {
         View v = new View(this);
@@ -773,130 +871,165 @@ public class SettingsActivity extends Activity {
         return p;
     }
 
+    // ---------------------------------------------------------------- navigation
+
     private void navigation() {
-        head(PAGES[2], null);
+        head(PAGES[GPS], null);
         boolean tile = prefs.getBoolean("nav_window", true) && !prefs.getBoolean("nav_window_failed", false);
-        float tall = tile ? 96 : 80;   // full screen: one row more, for the addresses
         LinearLayout r = row(this);
         for (int i = 0; i < 2; i++) {
             final boolean in = i == 0;
-            r.addView(pick(preview(in ? Preview.HOME : Preview.MAP, light), tile ? 236 : 234, in ? "Dans la tuile" : "En plein écran", 0, tile == in,
+            r.addView(pick(preview(in ? Preview.HOME : Preview.MAP, light), 262, in ? "Dans une tuile de l'accueil" : "En plein écran", 0, tile == in,
                     () -> set(prefs.edit().putBoolean("nav_window", in).remove("nav_window_failed"))), share(-2, i * 18));
         }
-        page.addView(r, at(-1, -2, 0, 14));
-        sub(page, "Appli GPS", tile ? 18 : 8);
+        page.addView(r, at(-1, -2, 0, 10));
         Apps.AppInfo now = Apps.slot(this, "nav");
-        List<Apps.AppInfo> l = new ArrayList<>();
-        if (now != null) l.add(now);
-        for (Apps.AppInfo a : sorted()) if (l.size() < 3 && a != now && MAPS.matcher(a.name).find()) l.add(a);
-        LinearLayout g = row(this);
-        for (int i = 0; i <= 3; i++) {
-            if (i > l.size()) { g.addView(new View(this), share(tall, 14)); continue; }
-            Apps.AppInfo a = i < l.size() ? l.get(i) : null;
-            LinearLayout c = row(this);
-            c.setBackground(frame(a != null && a == now));
-            c.setPadding(px(14), 0, px(12), 0);
-            c.addView(app(a, 60), lp(60, 60));
-            TextView t = say(a == null ? "Autre" : a.label, 20, 700, ink);
-            t.setPadding(px(14), 0, px(6), 0);
-            c.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
-            if (a != null && a == now) c.addView(tick());
-            press(c, 18);
-            c.setOnClickListener(v -> { if (a == null) chooseFor("nav", "Appli GPS"); else { Apps.setSlot(this, "nav", a); set(prefs.edit()); } });
-            g.addView(c, share(tall, i == 0 ? 0 : 14));
-        }
-        page.addView(g, at(-1, -2, 0, 12));
-        page.addView(line(R.drawable.ms_dark_mode_f, "Le GPS suit le jour / nuit", "Waze réglé « Identique aux réglages du téléphone »", knob(prefs.getBoolean("gps_night", true)), () -> flip("gps_night")), at(-1, tall, 0, tile ? 16 : 14));
-        if (tile) return;   // the two address buttons are on the drawn map: the real one covers their place
-        LinearLayout h = row(this);
-        String[][] to = {{"home", "Domicile"}, {"work", "Travail"}};
-        for (int i = 0; i < 2; i++) {
-            final String[] x = to[i];
+        LinearLayout end = row(this);
+        end.addView(say(now == null ? "Aucune" : now.label, 20, 600, soft));
+        end.addView(app(now, 50), at(50, 50, 16, 0));
+        end.addView(more(), at(36, 36, 10, 0));
+        List<View> l = new ArrayList<>();
+        l.add(item(R.drawable.ms_navigation_f, "Appli GPS", null, end, () -> chooseFor("nav", "Appli GPS")));
+        l.add(item(R.drawable.ms_dark_mode_f, "Suivre le mode clair / sombre", "Dans Waze : « Identique aux réglages du téléphone »", knob(prefs.getBoolean("gps_night", true)), () -> flip("gps_night")));
+        if (!tile) for (String[] x : new String[][]{{"home", "Domicile"}, {"work", "Travail"}}) {   // the two address buttons are on the drawn map: the real one covers their place
             String at = prefs.getString("addr_" + x[0], "");
-            h.addView(line(i == 0 ? R.drawable.ms_home_f : R.drawable.ms_work_f, x[1], at.isEmpty() ? "Ajouter une adresse" : at, more(),
-                    () -> ask("Adresse " + x[1], "addr_" + x[0], "")), share(tall, i * 18));
+            l.add(item(x[0].equals("home") ? R.drawable.ms_home_f : R.drawable.ms_work_f, x[1], at.isEmpty() ? "Ajouter une adresse" : at, more(), () -> ask("Adresse " + x[1], "addr_" + x[0], "")));
         }
-        page.addView(h, at(-1, -2, 0, 14));
+        page.addView(group(tile ? 88 : 66, l), at(-1, -2, 0, 18));
+    }
+
+    // ---------------------------------------------------------------- apps
+
+    private List<Apps.AppInfo> every() {
+        List<Apps.AppInfo> l = new ArrayList<>(Apps.all(this));
+        l.addAll(Apps.mine(this));
+        return l;
+    }
+
+    /** The menu as it will be: the draft, else as saved. */
+    private List<Apps.AppInfo> menu() {
+        if (order == null) return Apps.ordered(this);
+        List<Apps.AppInfo> l = new ArrayList<>(), all = every();
+        for (String k : order) for (Apps.AppInfo a : all) if (a.key().equals(k)) { l.add(a); break; }
+        return l;
+    }
+
+    private void draftMenu(List<Apps.AppInfo> l) {
+        order = new java.util.ArrayList<>();
+        for (Apps.AppInfo a : l) order.add(a.key());
+        java.util.ArrayList<String> saved = new java.util.ArrayList<>();
+        for (Apps.AppInfo a : Apps.ordered(this)) saved.add(a.key());
+        if (order.equals(saved)) order = null;
+        band();
     }
 
     private void applications() {
-        head(PAGES[3], tabs(apps, i -> apps = i, "Menu", "Volant"));
+        head(PAGES[APPS], tabs(apps, i -> apps = i, "Menu des applis", "Volant"));
         if (apps == 1) { wheel(); return; }
+        List<Apps.AppInfo> seen = menu(), away = every();
+        java.util.HashSet<String> keys = new java.util.HashSet<>();
+        for (Apps.AppInfo a : seen) keys.add(a.key());
+        away.removeIf(a -> keys.contains(a.key()));
+        Collections.sort(away, (x, y) -> x.label.compareToIgnoreCase(y.label));
         LinearLayout r = row(this);
-        r.addView(say("Touchez pour masquer", 22, 700, ink), new LinearLayout.LayoutParams(0, -2, 1));
-        Set<String> hidden = Apps.hidden(this);
-        List<Apps.AppInfo> seen = sorted(), away = sorted();
-        seen.removeIf(a -> hidden.contains(a.key()));
-        away.removeIf(a -> !hidden.contains(a.key()));
-        View out = button(R.drawable.ms_visibility_off_f, away.isEmpty() ? "Aucune masquée" : "Masquées (" + away.size() + ")", !away.isEmpty());
-        out.setAlpha(away.isEmpty() ? .45f : 1);
-        out.setOnClickListener(v -> { if (!away.isEmpty()) hiddenApps(); });
-        r.addView(out, lp(-2, 58));
-        View az = button(0, "Trier A à Z", false), back = button(R.drawable.ms_restart_alt, "D'origine", false);
-        az.setOnClickListener(v -> {
-            List<Apps.AppInfo> l = Apps.ordered(this);
-            Collections.sort(l, (x, y) -> x.label.compareToIgnoreCase(y.label));
-            Apps.saveOrder(this, l);
-            prefs.edit().putBoolean("dirty", true).apply();
-            toast(this, "Applis triées de A à Z");
+        r.addView(say("Maintenez une appli, puis déplacez-la", 21, 600, ink), new LinearLayout.LayoutParams(0, -2, 1));
+        if (!away.isEmpty()) {
+            View out = button(R.drawable.ms_visibility_off_f, "Masquées (" + away.size() + ")", false);
+            out.setOnClickListener(v -> hiddenApps(away));
+            r.addView(out, lp(-2, 54));
+        }
+        View sort = button(0, "Ranger", false);
+        sort.setOnClickListener(v -> new Dlg(this, "Ranger le menu")
+                .card(R.drawable.ms_arrow_downward, "De A à Z", null, () -> {
+                    List<Apps.AppInfo> l = menu();
+                    Collections.sort(l, (x, y) -> x.label.compareToIgnoreCase(y.label));
+                    draftMenu(l);
+                    refresh();
+                })
+                .card(R.drawable.ms_restart_alt, "Menu d'origine", "Ordre, noms, applis masquées", this::firstMenu).show());
+        r.addView(sort, at(-2, 54, 12, 0));
+        page.addView(r, at(-1, 54, 0, 6));
+        Arrange g = new Arrange(this, seen, new Arrange.Host() {
+            @Override public View cell(Apps.AppInfo a) {
+                LinearLayout c = col(SettingsActivity.this);
+                c.setGravity(Gravity.CENTER);
+                c.addView(app(a, 84), lp(84, 84));
+                TextView t = say(a.label, 18, 700, ink);
+                t.setGravity(Gravity.CENTER);
+                c.addView(t, at(-1, -2, 0, 9));
+                c.setPadding(px(6), 0, px(6), 0);
+                return c;
+            }
+            @Override public TextView title(String s) { return say(s, 18, 700, soft); }
+            @Override public void tap(Apps.AppInfo a) { appMenu(a); }
+            @Override public void moved(List<Apps.AppInfo> l) { draftMenu(l); }
         });
-        back.setOnClickListener(v -> new Dlg(this, "Remettre le menu d'origine ?").message("L'ordre et les noms d'origine reviennent, et les applis masquées réapparaissent.")
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, 0, 1);
+        p.topMargin = px(8);
+        page.addView(g, p);
+        arrange = g;
+        int y = scrolled;
+        scrolled = 0;
+        if (y > 0) g.post(() -> g.scrollTo(0, y));
+    }
+
+    private Arrange arrange;
+    private int scrolled;   // place in the list, kept when it is made again
+
+    private void stay() { scrolled = arrange == null ? 0 : arrange.getScrollY(); refresh(); }
+
+    private void appMenu(Apps.AppInfo a) {
+        Dlg d = new Dlg(this, a.label).card(R.drawable.ms_edit_f, "Renommer", null, () -> rename(a));
+        if (Apps.canHide(this, a)) d.card(R.drawable.ms_visibility_off_f, "Masquer", null, () -> {
+            List<Apps.AppInfo> l = menu();
+            l.removeIf(x -> x.key().equals(a.key()));
+            draftMenu(l);
+            stay();
+        });
+        d.show();
+    }
+
+    private void rename(Apps.AppInfo a) {
+        Dlg d = new Dlg(this, "Renommer");
+        d.field(a.label, a.name, android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+                .key("Annuler", null).key("Nom d'origine", () -> rename(a, "")).mainKey("OK", () -> rename(a, d.typed())).show();
+    }
+
+    private void rename(Apps.AppInfo a, String name) {
+        SharedPreferences.Editor e = prefs.edit().putBoolean("dirty", true);
+        if (name.isEmpty()) e.remove("rename_" + a.key()); else e.putString("rename_" + a.key(), name);
+        e.apply();
+        Apps.invalidate();
+        stay();
+    }
+
+    private void firstMenu() {
+        new Dlg(this, "Remettre le menu d'origine ?").message("L'ordre et les noms d'origine reviennent, et les applis masquées réapparaissent.")
                 .key("Annuler", null).mainKey("Remettre", () -> {
                     SharedPreferences.Editor e = prefs.edit().remove("order").remove("hidden");
                     for (String k : prefs.getAll().keySet()) if (k.startsWith("rename_")) e.remove(k);
                     e.apply();
                     Apps.invalidate();
+                    order = null;
                     set(prefs.edit());
-                }).show());
-        r.addView(az, at(-2, 58, 14, 0));
-        r.addView(back, at(-2, 58, 14, 0));
-        page.addView(r, at(-1, -2, 0, 14));
-        ScrollView sv = new ScrollView(this);
-        sv.addView(grid(seen, 5, (a, cell) -> {
-            cell.setBackground(frame(false));
-            View i = app(a, 76);
-            cell.addView(i, lp(76, 76));
-            TextView t = say(a.label, 19, 700, ink);
-            t.setGravity(Gravity.CENTER);
-            cell.addView(t, at(-1, -2, 0, 10));
-            press(cell, 18);
-            cell.setOnClickListener(v -> {
-                Apps.setHidden(this, a.key(), true);
-                scrolled = sv.getScrollY();
-                set(prefs.edit());
-                Ui.toast(this, a.label + " : masquée");
-            });
-        }, 148));
-        sv.setPadding(0, 0, 0, px(16));
-        sv.setClipToPadding(false);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, 0, 1);
-        p.topMargin = px(16);
-        page.addView(sv, p);
-        int y = scrolled;
-        scrolled = 0;
-        if (y > 0) sv.post(() -> sv.scrollTo(0, y));
+                }).show();
     }
 
-    private int scrolled;   // place in the list, kept when an app leaves it
-
-    /** Apps taken out of the menu: a touch puts one back. */
-    private void hiddenApps() {
-        Set<String> hidden = Apps.hidden(this);
-        List<Apps.AppInfo> l = sorted();
-        l.removeIf(a -> !hidden.contains(a.key()));
-        if (l.isEmpty()) return;
-        choose("Touchez pour réafficher", "Tout réafficher", l, a -> {
-            for (Apps.AppInfo x : l) if (a == null || x == a) Apps.setHidden(this, x.key(), false);
-            set(prefs.edit());
-            if (a != null) hiddenApps();
+    /** Apps taken out of the menu: a touch puts one back, at the end. */
+    private void hiddenApps(List<Apps.AppInfo> away) {
+        choose("Touchez pour réafficher", "Tout réafficher", away, a -> {
+            List<Apps.AppInfo> l = menu();
+            for (Apps.AppInfo x : away) if (a == null || x == a) l.add(x);
+            draftMenu(l);
+            stay();
         });
     }
 
     private static String keyName(int code) { return "Touche " + KeyEvent.keyCodeToString(code).replace("KEYCODE_", "").replace('_', ' ').toLowerCase(java.util.Locale.ROOT); }
 
     private void wheel() {
-        sub(page, "Touches du volant", 16);
-        LinearLayout l = col(this);
+        intro("Une touche du volant peut ouvrir une appli");
+        List<View> l = new ArrayList<>();
         for (String k : new java.util.TreeSet<>(prefs.getAll().keySet())) {
             if (!k.startsWith("slot_swc_")) continue;
             String slot = k.substring(5);
@@ -906,12 +1039,11 @@ public class SettingsActivity extends Activity {
             View out = button(R.drawable.ms_delete, "Retirer", false);
             out.setOnClickListener(v -> set(prefs.edit().remove(k)));
             end.addView(out, at(-2, 58, 16, 0));
-            l.addView(line(R.drawable.ms_steering_wheel_heat, keyName(Integer.parseInt(slot.substring(4))), a == null ? "Appli introuvable" : "Ouvre " + a.label, end, null), at(-1, 96, 0, 0));
-            l.addView(gap(this, 14));
+            l.add(item(R.drawable.ms_steering_wheel_heat, keyName(Integer.parseInt(slot.substring(4))), a == null ? "Appli introuvable" : "Ouvre " + a.label, end, null));
         }
-        l.addView(line(R.drawable.ms_add, "Ajouter une touche", "Appuyez sur une touche du volant, puis choisissez son appli", more(), this::learnWheelKey), at(-1, 96, 0, 0));
+        l.add(item(R.drawable.ms_add, "Ajouter une touche", "Appuyez sur la touche, puis choisissez son appli", more(), this::learnWheelKey));
         ScrollView sv = new ScrollView(this);
-        sv.addView(l);
+        sv.addView(group(96, l));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, 0, 1);
         p.topMargin = px(12);
         page.addView(sv, p);
@@ -991,31 +1123,30 @@ public class SettingsActivity extends Activity {
 
     private void permissions() {
         List<Grant> l = grants();
-        int done = 0;
-        for (Grant g : l) if (g.ok) done++;
-        head(PAGES[4], say(done == l.size() ? "Tout est prêt" : done + " sur " + l.size() + " prêtes", 24, 800, done == l.size() ? ok : warn));
-        LinearLayout r = null;
-        for (int i = 0; i < 8; i++) {
-            if (i % 4 == 0) page.addView(r = row(this), at(-1, 246, 0, i == 0 ? 16 : 14));
-            if (i >= l.size()) { r.addView(new View(this), share(246, 14)); continue; }
-            Grant g = l.get(i);
-            LinearLayout c = col(this);
-            c.setBackground(g.ok ? frame(false) : box(card, 18, warn, 4));
-            c.setPadding(px(18), px(18), px(12), px(16));
-            c.addView(icon(this, g.icon, acc, 50));
-            c.addView(lines(say(g.title, 21, 700, ink)), at(-1, -2, 0, 12));
-            if (!g.ok) c.addView(lines(say(g.hint, 18, 600, soft)), at(-1, -2, 0, 6));
-            c.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
-            LinearLayout e = row(this);
-            e.addView(icon(this, g.ok ? R.drawable.ms_check : R.drawable.ms_arrow_forward, g.ok ? ok : warn, 30));
-            e.addView(gap(this, 8));
-            e.addView(say(g.ok ? g.done : "À activer", 20, 800, g.ok ? ok : warn));
-            c.addView(e);
-            press(c, 18);
-            c.setOnClickListener(v -> g.open.run());
-            r.addView(c, share(246, i % 4 == 0 ? 0 : 14));
+        List<View> todo = new ArrayList<>(), done = new ArrayList<>();
+        for (Grant g : l) {
+            TextView go = say("Activer", 19, 700, onAcc);
+            go.setGravity(Gravity.CENTER);
+            go.setBackground(box(acc, 14, 0, 0));
+            go.setLayoutParams(lp(130, 50));
+            LinearLayout yes = row(this);
+            yes.addView(say(g.done, 19, 700, ok));
+            yes.addView(icon(this, R.drawable.ms_check, ok, 30), at(30, 30, 10, 0));
+            (g.ok ? done : todo).add(item(g.icon, g.title, g.ok ? null : g.hint, g.ok ? yes : go, g.open));
         }
-        page.addView(say("Touchez une case : le bon réglage de l'écran s'ouvre directement.", 20, 600, ink), at(-1, -2, 0, 18));
+        head(PAGES[RIGHTS], todo.isEmpty() ? say("Tout est prêt", 24, 800, ok) : null);
+        LinearLayout c = col(this);
+        if (!todo.isEmpty()) {
+            sub(c, "À activer", 4);
+            c.addView(group(84, todo), at(-1, -2, 0, 10));
+            if (!done.isEmpty()) sub(c, "Déjà prêt", 22);
+        }
+        if (!done.isEmpty()) c.addView(group(todo.isEmpty() ? 70 : 62, done), at(-1, -2, 0, 10));
+        c.setPadding(0, 0, 0, px(20));
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.addView(c);
+        page.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
     }
 
     private boolean isDefaultHome() {
@@ -1058,56 +1189,96 @@ public class SettingsActivity extends Activity {
 
     // ---------------------------------------------------------------- system
 
+    private static final int UPDATES = 1, START = 2, DIM = 3, ADVANCED = 4;
+
     private void system() {
-        head(PAGES[5], tabs(sys, i -> sys = i, "Général", "Avancé"));
-        if (sys == 1) { advanced(); return; }
-        LinearLayout u = row(this);
-        u.setBackground(frame(false));
-        u.setPadding(px(22), 0, px(22), 0);
-        u.addView(icon(this, R.drawable.ms_download, acc, 54));
-        LinearLayout tx = col(this);
-        tx.setPadding(px(20), 0, px(14), 0);
-        tx.addView(say("VW Launcher " + Updater.currentVersion(this), 25, 800, ink));
-        TextView state = lines(say("Touchez « Rechercher » pour voir s'il existe une nouvelle version", 18, 600, soft));
-        state.setMaxLines(2);
-        tx.addView(state, at(-1, -2, 0, 6));
-        u.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
+        switch (sub) { case UPDATES: updates(); return; case START: atStart(); return; case DIM: dimmed(); return; case ADVANCED: advanced(); return; }
+        head(PAGES[SYSTEM], null);
+        List<View> l = new ArrayList<>();
+        l.add(item(R.drawable.ms_download, "Mises à jour", null, value("Version " + Updater.currentVersion(this)), () -> to(UPDATES)));
+        Apps.AppInfo a = Apps.slot(this, "start");
+        l.add(item(R.drawable.ms_power_settings_new, "Au démarrage", null, value(a == null ? "" : "Ouvre " + a.label), () -> to(START)));
+        l.add(item(R.drawable.ms_dark_mode_f, "Assombrir l'écran la nuit", null, value(prefs.getBoolean("night_dim", true) ? "Activé" : "Désactivé"), () -> to(DIM)));
+        l.add(item(R.drawable.ms_settings_f, "Réglages avancés", null, more(), () -> to(ADVANCED)));
+        l.add(item(R.drawable.ms_info_f, "À propos", null, more(), () -> new Dlg(this, "À propos").message("Voiture en 3D : « Volkswagen Passat Facelift CC 2008-2016 » de szymonpasterczyk734. Roues : « Volkswagen Passat CC » de Nieve5677. Modèles de sketchfab.com, modifiés, sous licence CC BY 4.0.\nsketchfab.com/models/0c91dd904d43473bb60f68be0137b0ca\nsketchfab.com/models/9655958045b6483f9c049a9bf8c1f98a").mainKey("Fermer", null).show()));
+        page.addView(group(88, l), at(-1, -2, 0, 14));
+    }
+
+    private void to(int s) { sub = s; refresh(); arrive(); }
+
+    private View value(String s) {
+        LinearLayout r = row(this);
+        r.addView(say(s, 20, 600, soft));
+        r.addView(more(), at(36, 36, 10, 0));
+        return r;
+    }
+
+    private void updates() {
+        head("Mises à jour", null);
+        List<View> l = new ArrayList<>();
         View find = button(0, "Rechercher", true);
+        LinearLayout now = item(R.drawable.ms_download, "Version " + Updater.currentVersion(this), "Touchez « Rechercher » pour voir s'il existe une nouvelle version", find, null);
+        TextView state = (TextView) ((ViewGroup) now.getChildAt(1)).getChildAt(1);
+        lines(state).setMaxLines(2);
+        find.setLayoutParams(lp(-2, 60));
         find.setOnClickListener(v -> Updater.check(this, true, state::setText));
-        u.addView(find, lp(-2, 62));
-        page.addView(u, at(-1, 112, 0, 18));
+        l.add(now);
         boolean auto = prefs.getBoolean("update_auto", true) && prefs.getBoolean("update_install", true);
-        two(line(R.drawable.ms_download, "Mise à jour auto", "S'installe seule", knob(auto), () -> set(prefs.edit().putBoolean("update_auto", !auto).putBoolean("update_install", !auto))),
-                line(R.drawable.ms_power_settings_new, "Ouvrir au démarrage", "Dès l'allumage", knob(prefs.getBoolean("boot_start", true)), () -> flip("boot_start")));
+        l.add(item(R.drawable.ms_restart_alt, "Installer automatiquement", null, knob(auto), () -> set(prefs.edit().putBoolean("update_auto", !auto).putBoolean("update_install", !auto))));
+        page.addView(group(110, l), at(-1, -2, 0, 14));
+    }
+
+    /** The app opened behind the home screen at each start, and how long after. */
+    private void atStart() {
+        head("Au démarrage", null);
+        List<View> l = new ArrayList<>();
+        l.add(item(R.drawable.ms_power_settings_new, "Ouvrir l'accueil dès l'allumage", null, knob(prefs.getBoolean("boot_start", true)), () -> flip("boot_start")));
+        Apps.AppInfo a = Apps.slot(this, "start");
+        LinearLayout end = row(this);
+        end.addView(say(a == null ? "Aucune" : a.label, 20, 600, soft));
+        if (a != null) end.addView(app(a, 52), at(52, 52, 16, 0));
+        end.addView(more(), at(36, 36, 10, 0));
+        l.add(item(R.drawable.ms_apps_f, "Lancer aussi une appli", "Elle s'ouvre derrière l'accueil", end, () -> chooseFor("start", "Appli lancée au démarrage")));
+        if (a != null) l.add(item(R.drawable.mo_chrono, "Délai avant de la lancer", null, steps("start_delay", MainActivity.START_DELAY, new int[]{5, 10, 20, 30}, "5 s", "10 s", "20 s", "30 s"), null));
+        page.addView(group(100, l), at(-1, -2, 0, 14));
+    }
+
+    private void dimmed() {
+        head("Assombrir l'écran la nuit", null);
         boolean dim = prefs.getBoolean("night_dim", true);
-        two(atStart(), line(R.drawable.ms_lightbulb_f, "Assombrir la nuit", "Quand les phares sont allumés", knob(dim), () -> flip("night_dim")));
-        if (!dim) return;
-        LinearLayout levels = row(this);
-        int now = prefs.getInt("night_level", 35);
-        Object[][] steps = {{"Faible", 20}, {"Moyenne", 35}, {"Forte", 55}};
-        for (Object[] s : steps) levels.addView(chip((String) s[0], 19, now == (int) s[1], () -> set(prefs.edit().putInt("night_level", (int) s[1]))), at(130, 54, 10, 0));
-        page.addView(line(R.drawable.ms_dark_mode_f, "Force de l'assombrissement", null, levels, null), at(-1, 100, 0, 16));
+        List<View> l = new ArrayList<>();
+        l.add(item(R.drawable.ms_lightbulb_f, "Quand les phares sont allumés", null, knob(dim), () -> flip("night_dim")));
+        if (dim) l.add(item(R.drawable.ms_dark_mode_f, "Force", null, steps("night_level", 35, new int[]{20, 35, 55}, "Faible", "Moyenne", "Forte"), null));
+        page.addView(group(100, l), at(-1, -2, 0, 14));
+    }
+
+    private View steps(String key, int def, int[] values, String... names) {
+        LinearLayout r = row(this);
+        r.addView(new View(this), lp(0, 0));   // add() leaves the first place to a label
+        int now = prefs.getInt(key, def);
+        for (int i = 0; i < values.length; i++) { final int v = values[i]; add(r, names[i], now == v, () -> set(prefs.edit().putInt(key, v))); }
+        r.setLayoutParams(lp(names.length * 118, 54));
+        return r;
     }
 
     private void advanced() {
-        two(line(R.drawable.ms_settings_f, "Réglages Android", "Ceux de l'écran", more(), () -> open(new Intent(Settings.ACTION_SETTINGS))),
-                line(R.drawable.ms_home_f, "Autre launcher", "Revenir à celui d'origine", more(), () -> { if (!open(new Intent(Settings.ACTION_HOME_SETTINGS))) open(new Intent(Settings.ACTION_SETTINGS)); }));
-        page.addView(line(R.drawable.ms_car_gear_f, "Fenêtres d'origine du TS10", unitAdvice(), more(), this::unitCar), at(-1, 100, 0, 16));
-        two(line(R.drawable.ms_speed_f, "Infos voiture", "Page d'essai, en direct", more(), () -> { carPage = true; refresh(); arrive(); }),
-                line(R.drawable.ms_car_repair_f, "Diagnostic", "À prendre en photo", more(), this::report));
-        two(line(R.drawable.ms_power_settings_new, "Logo et animation", "Au démarrage du TS10", more(), () -> { bootPage = true; refresh(); arrive(); }),   // BootFiles
-                line(R.drawable.ms_restart_alt, "Tout remettre à zéro", "Efface tous vos choix", more(), () -> new Dlg(this, "Tout remettre à zéro ?")
+        head("Réglages avancés", null);
+        List<View> l = new ArrayList<>();
+        l.add(item(R.drawable.ms_settings_f, "Réglages Android", null, more(), () -> open(new Intent(Settings.ACTION_SETTINGS))));
+        l.add(item(R.drawable.ms_home_f, "Changer de launcher", "Pour revenir à celui d'origine", more(), () -> { if (!open(new Intent(Settings.ACTION_HOME_SETTINGS))) open(new Intent(Settings.ACTION_SETTINGS)); }));
+        l.add(item(R.drawable.ms_car_gear_f, "Fenêtres d'origine du TS10", unitAdvice(), more(), this::unitCar));
+        l.add(item(R.drawable.ms_power_settings_new, "Logo et animation de démarrage", null, more(), () -> { bootPage = true; refresh(); arrive(); }));   // BootFiles
+        l.add(item(R.drawable.ms_speed_f, "Infos voiture", "Page d'essai, en direct", more(), () -> { carPage = true; refresh(); arrive(); }));
+        l.add(item(R.drawable.ms_car_repair_f, "Diagnostic", "À prendre en photo en cas de problème", more(), this::report));
+        l.add(item(R.drawable.ms_delete, "Tout remettre à zéro", null, more(), () -> new Dlg(this, "Tout remettre à zéro ?")
                 .message("Raccourcis, applis choisies, adresses, couleurs et noms seront effacés.")
                 .key("Annuler", null).redKey("Remettre à zéro", this::reset).show()));
+        page.addView(group(82, l), at(-1, -2, 0, 10));
     }
 
     /** BootFiles: the start-up logo and animation, laid where the unit's own apps take them. */
     private void bootFiles() {
-        View out = button(R.drawable.ms_arrow_back, "Système", false);
-        out.setOnClickListener(v -> { bootPage = false; refresh(); });
-        LinearLayout r = row(this);
-        r.addView(out, lp(-2, 54));
-        head("Logo et animation", r);
+        head("Logo et animation", null);
         boolean may = BootFiles.allowed(), logo = may && BootFiles.there(BootFiles.LOGOS), anim = may && BootFiles.there(BootFiles.ANIMATION);
         page.addView(line(R.drawable.ms_settings_f, "1. Autoriser la copie", may ? "C'est fait" : "Activez l'accès aux fichiers pour VW Launcher, puis revenez", may ? icon(this, R.drawable.ms_check, ok, 40) : more(), () -> open(BootFiles.allow(this))), at(-1, 100, 0, 18));
         page.addView(line(R.drawable.ms_car_gear_f, "2. Installer le logo", "Touchez l'image avec une moitié de logo, en haut à droite", copied(logo),
@@ -1146,19 +1317,6 @@ public class SettingsActivity extends Activity {
         }).start();
     }
 
-    /** The app opened behind the home screen at each start, and how long after. */
-    private View atStart() {
-        Apps.AppInfo a = Apps.slot(this, "start");
-        int now = prefs.getInt("start_delay", MainActivity.START_DELAY);
-        View after = null;
-        if (a != null) {
-            after = button(0, "Après " + now + " s", false);
-            after.setOnClickListener(v -> set(prefs.edit().putInt("start_delay", now < 10 ? 10 : now < 20 ? 20 : now < 30 ? 30 : 5)));
-            after.setLayoutParams(lp(-2, 58));
-        }
-        return line(R.drawable.ms_apps_f, "Au démarrage", a == null ? "Aucune appli" : "Lance " + a.label, after, () -> chooseFor("start", "Appli ouverte derrière l'accueil"));
-    }
-
     private void reset() {
         android.appwidget.AppWidgetHost host = new android.appwidget.AppWidgetHost(this, MainActivity.WIDGETS);
         SharedPreferences.Editor e = prefs.edit().clear();
@@ -1170,14 +1328,8 @@ public class SettingsActivity extends Activity {
         }
         e.putBoolean("dirty", true).apply();
         Apps.invalidate();
+        drop();
         build();
-    }
-
-    private void two(View a, View b) {
-        LinearLayout r = row(this);
-        r.addView(a, share(100, 0));
-        r.addView(b, share(100, 16));
-        page.addView(r, at(-1, -2, 0, 16));
     }
 
     private void closeCar() {
@@ -1194,9 +1346,6 @@ public class SettingsActivity extends Activity {
         LinearLayout r = row(this);
         TextView state = say("", 22, 800, ink);
         r.addView(state);
-        View out = button(R.drawable.ms_arrow_back, "Système", false);
-        out.setOnClickListener(v -> { carPage = false; refresh(); });
-        r.addView(out, at(-2, 54, 20, 0));
         head("Infos voiture", r);
         page.addView(say(mine.programs(), 17, 700, ink), at(-1, -2, 0, 2));
         LinearLayout all = row(this);

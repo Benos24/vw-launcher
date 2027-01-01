@@ -250,6 +250,7 @@ final class Turn {
 
     private void end() {
         if (now == this) now = null;
+        Ui.restSoon();
         Ui.UI.removeCallbacks(late);
         Ui.UI.removeCallbacks(off);
         if (v == null ? !decided : map != null && !fading) mapDay = null;      // nobody saw the map change

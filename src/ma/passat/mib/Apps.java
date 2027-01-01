@@ -42,6 +42,8 @@ final class Apps {
     // Order matters: the first pattern that matches the app's label wins ("car settings" before "settings").
     private static final Object[][] STYLES = {
             {"^launcher$", R.drawable.sliders, 0xFFB07CFF},   // its own settings: sliders, not the gear of the other settings
+            {"^performance$", R.drawable.mo_perf, 0xFFFF7A1A},   // our own pages
+            {"^voiture$", R.drawable.mib_car, 0xFF4C8DF6},
             {"car ?info|infos? voiture", R.drawable.ms_info_f, 0xFF2BB5C9},
             {"car ?settings|r[ée]glages voiture", R.drawable.ms_car_gear_f, 0xFFFF7A1A},
             {"carmate", R.drawable.ms_car_repair_f, 0xFFFF7A1A},
@@ -156,8 +158,25 @@ final class Apps {
 
     /** The launcher's own settings, as a shortcut for the places of the two bars. */
     static AppInfo own(Context c) {
-        return new AppInfo("Launcher", "Launcher", new ComponentName(c, SettingsActivity.class), c.getDrawable(R.drawable.sliders_violet));
+        return own(c, "Launcher", SettingsActivity.class.getName(), R.drawable.sliders_violet);
     }
+
+    private static AppInfo own(Context c, String name, String page, int sign) {
+        ComponentName cn = new ComponentName(c.getPackageName(), page);
+        return new AppInfo(prefs(c).getString("rename_" + cn.flattenToShortString(), name), name, cn, c.getDrawable(sign));
+    }
+
+    static final String PERFORMANCE = "performance", CAR = "voiture";   // not real screens: pages of the home screen, opened by it
+
+    /** Our own icons in the menu: renamed, moved and hidden like the apps. */
+    static List<AppInfo> mine(Context c) {
+        return Arrays.asList(own(c, "Performance", PERFORMANCE, R.drawable.mo_perf), own(c, "Voiture", CAR, R.drawable.mib_car), own(c));
+    }
+
+    static boolean isPage(Context c, AppInfo a, String page) { return isOwn(c, a) && a.cn.getClassName().equals(page); }
+
+    /** All but the settings: once hidden, nothing would lead to the list that brings an icon back. */
+    static boolean canHide(Context c, AppInfo a) { return !isPage(c, a, SettingsActivity.class.getName()); }
 
     static boolean isOwn(Context c, AppInfo a) { return a != null && a.cn.getPackageName().equals(c.getPackageName()); }
 
@@ -234,7 +253,8 @@ final class Apps {
 
     /** Visible apps in drawer order. New apps are appended at the end. */
     static List<AppInfo> ordered(Context c) {
-        List<AppInfo> apps = new ArrayList<>(all(c));
+        List<AppInfo> apps = new ArrayList<>(all(c)), mine = mine(c);
+        apps.addAll(mine);
         Set<String> hidden = hidden(c);
         apps.removeIf(a -> hidden.contains(a.key()));
         String saved = prefs(c).getString("order", null);
@@ -243,8 +263,12 @@ final class Apps {
         for (String k : order) for (AppInfo a : apps) if (a.key().equals(k)) { out.add(a); break; }
         List<AppInfo> rest = new ArrayList<>(apps);
         rest.removeAll(out);
+        List<AppInfo> last = new ArrayList<>(mine);   // never moved: at the end
+        last.retainAll(rest);
+        rest.removeAll(mine);
         Collections.sort(rest, (x, y) -> x.label.compareToIgnoreCase(y.label));
         out.addAll(rest);
+        out.addAll(last);
         return out;
     }
 

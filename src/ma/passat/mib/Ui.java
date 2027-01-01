@@ -107,6 +107,7 @@ final class Ui {
         palette(accent, deep(accent));
         LIVE.clear();
         DUOS.clear();
+        later.clear();
     }
 
     /** What follows the mode. The lambda must use its argument, never the object itself: the list must not keep old views alive. */
@@ -116,8 +117,67 @@ final class Ui {
     /** Everything takes the colours of that moment, 0 night to 1 day. No view is created, moved or measured. aside: window not on screen, left as it is. */
     static void recolour(float at, View aside) {
         light = at;
+        later.clear();
         for (Object o : LIVE.keySet().toArray()) { Live l = o == null || in(o, aside) ? null : LIVE.get(o); if (l != null) l.at(o); }
         for (Object d : DUOS.toArray()) if (d != null && !in(d, aside)) ((Drawable) d).invalidateSelf();
+    }
+
+    private static final java.util.LinkedHashSet<View> later = new java.util.LinkedHashSet<>();   // windows beside the screen that still have the old colours
+    private static final Runnable rest = Ui::rest;
+
+    /** The same, in one go, for what is on the screen. The windows waiting beside it come after, one by one (restSoon): all in one picture, they held the screen for a sixth of a second. */
+    static void recolourSeen(float at) {
+        light = at;
+        later.clear();
+        Sheet.beside(later);
+        dye(null);
+        UI.removeCallbacks(rest);
+        UI.postDelayed(rest, 4000);   // whatever happens
+    }
+
+    /** root: that window only; null: everything but the windows left for later. */
+    private static void dye(View root) {
+        for (Object o : LIVE.keySet().toArray()) { Live l = o == null || !of(o, root) ? null : LIVE.get(o); if (l != null) l.at(o); }
+        for (Object d : DUOS.toArray()) if (d != null && of(d, root)) ((Drawable) d).invalidateSelf();
+    }
+    private static boolean of(Object o, View root) {
+        Object v = o instanceof Drawable ? ((Drawable) o).getCallback() : o;
+        View r = v instanceof View ? ((View) v).getRootView() : null;
+        return root == null ? !later.contains(r) : r == root;
+    }
+
+    static void restSoon() { UI.removeCallbacks(rest); if (!later.isEmpty()) UI.postDelayed(rest, 30); }
+    private static void rest() {
+        if (later.isEmpty()) return;
+        View v = later.iterator().next();
+        later.remove(v);
+        dye(v);
+        v.invalidate();
+        UI.removeCallbacks(rest);
+        if (!later.isEmpty()) UI.postDelayed(rest, 50);
+    }
+    /** One of them is about to be seen. */
+    static void restNow() { while (!later.isEmpty()) rest(); }
+
+    /**
+     * Draws a page once where nobody sees it: what the graphics chip prepares the first time (its programs, the pictures) held the first opening for a sixth of a second.
+     * Same drawing thread as the windows, so they find it ready.
+     */
+    static void rehearse(View v) {
+        int w = v.getWidth(), h = v.getHeight();
+        if (android.os.Build.VERSION.SDK_INT < 29 || w == 0 || h == 0) return;
+        try {
+            android.media.ImageReader to = android.media.ImageReader.newInstance(w, h, android.graphics.PixelFormat.RGBA_8888, 2, android.hardware.HardwareBuffer.USAGE_GPU_COLOR_OUTPUT | android.hardware.HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE);
+            android.graphics.RenderNode n = new android.graphics.RenderNode("rehearsal");
+            n.setPosition(0, 0, w, h);
+            android.graphics.Canvas c = n.beginRecording(w, h);
+            try { v.draw(c); } finally { n.endRecording(); }
+            android.graphics.HardwareRenderer r = new android.graphics.HardwareRenderer();
+            r.setSurface(to.getSurface());
+            r.setContentRoot(n);
+            r.createRenderRequest().setVsyncTime(android.os.SystemClock.uptimeMillis() * 1000000L).syncAndDraw();
+            UI.postDelayed(() -> { r.destroy(); n.discardDisplayList(); to.close(); }, 500);
+        } catch (Exception ignored) { }   // the first opening is a little slower, nothing else
     }
 
     private static boolean in(Object o, View window) {
@@ -779,7 +839,7 @@ final class Ui {
         if (s != null) {
             i.setImageResource(s.icon);
             if (s.color != 0) i.setColorFilter(s.color);
-            inner = size * 0.52f;
+            inner = size * (s.icon == R.drawable.mib_car || s.icon == R.drawable.mo_perf ? .62f : .52f);   // these two have wide margins
         } else {
             i.setImageDrawable(a.fresh());
             inner = size * 0.72f;

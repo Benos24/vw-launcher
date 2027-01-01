@@ -86,6 +86,9 @@ final class Paper extends Drawable {
         return out;
     }
 
+    /** The pictures of that mode go to the graphics chip ahead, away from the main thread: sent at the change itself they held the screen for a tenth of a second (1 January 2027). */
+    static synchronized void ahead(boolean day) { for (java.util.Map.Entry<String, Bitmap> e : KEPT.entrySet()) if (e.getKey().contains("/" + day + "/")) e.getValue().prepareToDraw(); }
+
     @Override public void draw(Canvas c) {
         Rect r = getBounds();
         c.save();

@@ -7,7 +7,7 @@ import android.view.GestureDetector;
 import android.view.MotionEvent;
 
 /** Third page of the home screen: the car and its figures, on two tabs. Positions of the mockups (_maquette/moniteur), tabs of _maquette/jauges/v7. */
-final class Monitor extends Board {
+class Monitor extends Board {
     static final int DRIVING = 0, STATE = 1;                 // tabs
 
     private static int tab;                                  // kept when the screen is rebuilt
@@ -36,6 +36,7 @@ final class Monitor extends Board {
                 return true;
             }
         });
+        g.setOnDoubleTapListener(null);   // two tabs touched quickly are two taps: Android took them for a double tap and lost the second
         setOnTouchListener((v, e) -> {
             // only there: elsewhere a slow moment would turn a tap into a long press, and lose it
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN) g.setIsLongpressEnabled(tab == STATE && slide.still() && x(e) > 24 && x(e) < 224 && Math.abs(y(e) - SERVICE_Y) < 50);
@@ -72,15 +73,15 @@ final class Monitor extends Board {
 
     // ---------------------------------------------------------------- figures
 
-    private String rpm, speed, gear, range, instant, average, fuel, volts, service;
-    private int belt, washer, brake;
-    private boolean fuelBad, voltsBad, beltBad, soon, late;
+    String rpm, speed, gear, range, instant, average, trip, fuel, volts, service;
+    int belt, washer, brake;
+    boolean fuelBad, voltsBad, beltBad, soon, late;
     // figures that run: rpm, speed, gear, range, fuel used. Where they are (at), where they go (aim); the rings and the digits both show "at"
     private static final float[] FULL = {Drive.MAX_RPM, 240, 6, 1100, 20};
-    private final float[] aim = new float[5], at = new float[5];
+    final float[] aim = new float[5], at = new float[5];
     private long readAt;
 
-    private boolean running;
+    boolean running;
 
     /** On screen: looks at every picture of the screen (60 a second) whether the car has said something, and draws only then. */
     void run(boolean on) {
@@ -91,10 +92,13 @@ final class Monitor extends Board {
         if (on) { fresh(); if (slide.still()) open[tab] = 0; postOnAnimation(tick); if (tab == STATE && onState != null) onState.run(); }
     }
 
+    /** Goes on moving while the page slides; otherwise it is one still picture. */
+    boolean lively() { return false; }
+
     /** About to come down: true figures, nothing drawn yet around them; the rest starts once it is there (run). */
     void rise() { fresh(); if (slide.still()) open[tab] = 0; }
 
-    private void fresh() { readAt = 0; long now = SystemClock.elapsedRealtime(); aim(now); System.arraycopy(aim, 0, at, 0, at.length); read(now); invalidate(); }
+    void fresh() { readAt = 0; long now = SystemClock.elapsedRealtime(); aim(now); System.arraycopy(aim, 0, at, 0, at.length); read(now); invalidate(); }
 
     private long shownAt, newsAt;
     private int news = -1;
@@ -103,7 +107,12 @@ final class Monitor extends Board {
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             postOnAnimation(this);
-            long now = SystemClock.elapsedRealtime();
+            if (frame(SystemClock.elapsedRealtime())) invalidate();
+        }
+    };
+
+    /** One picture of the screen later. True when there is something to draw. */
+    boolean frame(long now) {
             if (drive.news != news) {
                 if (now - newsAt < 1500) gap += (now - newsAt - gap) * .2f;
                 news = drive.news;
@@ -125,9 +134,8 @@ final class Monitor extends Board {
                 at[i] = Math.abs(d) < .002f * FULL[i] ? aim[i] : at[i] + d * step;
                 moved = true;
             }
-            if (moved) invalidate();
-        }
-    };
+            return moved;
+    }
 
     /** Where the rings have to go. */
     private void aim(long now) {
@@ -148,7 +156,7 @@ final class Monitor extends Board {
     private boolean read(long now) {
         if (drive == null) {
             if (rpm != null) return false;
-            rpm = "2 150"; speed = "87"; gear = "5"; range = "650"; instant = "10,6"; average = "6,4";
+            rpm = "2 150"; speed = "87"; gear = "5"; range = "650"; instant = "10,6"; average = "6,4"; trip = "36";
             fuel = "42 litres"; volts = "14,1 volts"; service = "5 430 km";
             belt = brake = 1;
             float[] a = {2150, 87, 5, 650, 10.6f};
@@ -167,6 +175,7 @@ final class Monitor extends Board {
         range = k < 0 ? "--" : thousands(k);
         instant = n(i, 1);
         average = n(d.average(), 1);
+        trip = n(d.trip(), d.trip() < 10 ? 1 : 0);
         fuel = l < 0 ? "--" : l + (l < 2 ? " litre" : " litres");
         volts = Float.isNaN(d.volts(now)) ? "--" : n(d.volts(now), 1) + " volts";
         service = d.service.known() ? thousands(Math.max(0, d.service.left())) + " km" : "À régler";
@@ -177,7 +186,7 @@ final class Monitor extends Board {
     }
 
     private String said() {
-        return rpm + speed + gear + range + instant + average + fuel + volts + service
+        return rpm + speed + gear + range + instant + average + trip + fuel + volts + service
                 + belt + washer + brake + fuelBad + voltsBad + beltBad + soon + late;
     }
     // ---------------------------------------------------------------- drawing

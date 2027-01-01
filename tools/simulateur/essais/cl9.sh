@@ -1,0 +1,4 @@
+# demandes rapides : chaque trajet coupe par le suivant ; photos cr_1.. , images en retard, memoire fermee
+. /data/local/tmp/lib.sh; air() { b --ei message 1289 --es octets "$1"; }; logcat -c; input keyevent HOME; sleep 1; acc ON; b --ei rouler 0 --ei etat 32 --ei rythme 600 --ez gros true; air "00 10 11 13 00 00"; sleep 2; dumpsys gfxinfo $P reset >/dev/null; n=0
+for d in .4 .9 1.5; do for a in "40 54 11 13 00 00" "40 34 11 13 00 00" "58 54 11 13 00 00" "40 94 11 13 80 00" "60 54 11 13 40 30" "40 54 1F 1F 00 00"; do air "$a"; sleep $d; done; sleep .6; n=$((n+1)); s cr_$n; sleep .5; n=$((n+1)); s cr_$n; done
+dumpsys gfxinfo $P | grep -E "Total frames|Janky frames:" | head -2; sleep 12; n=$((n+1)); s cr_$n; dumpsys meminfo $P | awk '/TOTAL PSS/{print int($3/1024), "Mo fermee"}'; logcat -d | grep -E "W VW" | tail -3; fin

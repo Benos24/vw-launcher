@@ -395,6 +395,7 @@ public class MainActivity extends Activity {
         unregisterReceiver(tick);
         unregisterReceiver(asleep);
         unregisterReceiver(packages);
+        ui.removeCallbacks(pictures);
         passed();
         goodbyeOver();
         popups.close();
@@ -447,10 +448,20 @@ public class MainActivity extends Activity {
 
     private final BroadcastReceiver packages = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
+            if (i.getData() != null && Pack.APP.equals(i.getData().getSchemeSpecificPart()) && Intent.ACTION_PACKAGE_ADDED.equals(i.getAction())) { ui.removeCallbacks(pictures); ui.postDelayed(pictures, 800); return; }
             Apps.invalidate();
             ui.removeCallbacks(appsChanged);
             ui.postDelayed(appsChanged, 800);   // an update sends several of these in a row
         }
+    };
+
+    /** The pictures of the car have just been installed: the pages in 3D at once, without starting again. */
+    private final Runnable pictures = () -> {
+        Cockpit.again(); Garage.again(); Breeze.again();
+        new Thread(() -> { try { Garage.load(getApplicationContext()); } catch (Throwable ignored) { } }).start();
+        popups.close();
+        rebuild();
+        popups.refresh();
     };
 
     private String shownApps = "";   // apps and widgets the screen was built with
@@ -746,6 +757,8 @@ public class MainActivity extends Activity {
     private void switchDay() {
         if (Turn.on()) return;   // on its way already: someone in a hurry
         boolean on = !day;
+        Paper.ahead(on);
+        Stage.ahead(this, on);
         boolean calm = !camera && !tw.reversing && !volumeFrozen && !volumeOpen && !touching && still != null && still.veil == null && (toDay == null || !toDay.isRunning());
         if (!calm) { setDay(on); return; }
         boolean asked = askNight(on);   // the map needs a second: asked at the tap
@@ -757,11 +770,13 @@ public class MainActivity extends Activity {
             prefs.edit().putBoolean("day", on).apply();
             day = on;
             if (toDay != null) toDay.cancel();
-            recolour(on ? 1 : 0, null);
+            Ui.recolourSeen(on ? 1 : 0);
+            warmSoon();
             stillOld = false;
             if (stillSheet != null) { hold(false); still.clear(); shootSoon(1500); }
             sign.run();
         });
+        if (!Turn.on()) Ui.restSoon();   // done without a picture
     }
 
     /** Day or night, in one go: every colour slides to its other value, on the spot. */
@@ -785,10 +800,15 @@ public class MainActivity extends Activity {
         stillOld = stillSheet != null && volumeFrozen && still.ready();
         if (stillSheet != null && !stillOld) { hold(false); still.clear(); shootSoon(map ? 750 : 350); }
         toDay.start();
+        warmSoon();
         sign.run();
     }
 
     private boolean stillOld;
+
+    /** After day or night: the gauges of « Performance » in their new colours are painted while nothing goes on, not when the page opens. */
+    private final Runnable warmDials = () -> { if (isDestroyed() || perf == null) return; perf.warm(); if (this.wideReady) wide.warm(); };
+    private void warmSoon() { ui.removeCallbacks(warmDials); ui.postDelayed(warmDials, 1800); }
 
     /** The upper tiles as they are now, where the picture has them. */
     private void drawRow(Canvas c) { drawTiles(c, tilesRow); }
@@ -962,6 +982,8 @@ public class MainActivity extends Activity {
 
     /** Opens an app; the nav app already in its tile grows to the whole screen, same route. */
     private boolean open(Apps.AppInfo a) {
+        if (Apps.isPage(this, a, Apps.PERFORMANCE)) { if (perfOn) closeDrawer(); else performance(true); return true; }
+        if (Apps.isPage(this, a, Apps.CAR)) { if (homePage == MONITOR) closeDrawer(); else carStatus(); return true; }
         if (Apps.isOwn(this, a)) { dropDrawer(); openSettings(); return true; }
         if (a != null && a.cn.getPackageName().equals(navPackage()) && nav.full(navPackage())) return true;
         return Apps.launch(this, a);
@@ -1035,8 +1057,15 @@ public class MainActivity extends Activity {
         all.addView(separator(this));
         all.addView(statusButton());
         all.addView(separator(this));
-        View next = barIcon(R.drawable.ms_view_carousel_f, 56, "Changer d'affichage d'accueil", v -> nextPage());
-        all.addView(next, new LinearLayout.LayoutParams(px(76), -1));
+        ViewGroup mode = (ViewGroup) barIcon(R.drawable.ms_sunny_f, 50, "", v -> switchDay());
+        android.graphics.drawable.Drawable sun = Ui.metal(this, R.drawable.ms_sunny_f, 50), moon = Ui.metal(this, R.drawable.ms_dark_mode_f, 50);
+        dayKey = mode;
+        sign = () -> {
+            ((ImageView) mode.getChildAt(0)).setImageDrawable(day ? moon : sun);
+            mode.setContentDescription(day ? "Passer en mode nuit" : "Passer en mode jour");
+        };
+        sign.run();
+        all.addView(mode, new LinearLayout.LayoutParams(px(76), -1));
         all.addView(separator(this));
         all.addView(gridButton());
         if (appsLeft) { mirror(all); mirror(r); }
@@ -1126,7 +1155,10 @@ public class MainActivity extends Activity {
     }
 
     private View bottomBar() {
-        FrameLayout bar = new FrameLayout(this);
+        FrameLayout bar = new FrameLayout(this) {
+            /** Android drops a press when the window loses the focus: not one made on the copy, while an app goes by behind it. */
+            @Override public void dispatchWindowFocusChanged(boolean f) { if (f || !footHeld) super.dispatchWindowFocusChanged(f); }
+        };
         barLook(bar, Gravity.TOP);
 
         // Every button takes the full height of the bar: easy to hit while driving.
@@ -1143,15 +1175,7 @@ public class MainActivity extends Activity {
         dials.addView(perfLit, 0, new FrameLayout.LayoutParams(px(76), px(54), Gravity.CENTER));   // below the strip of the car page that lies on the bar
         r.addView(dials);
         r.addView(barIcon(R.drawable.ms_volume_up_f, 56, "Volume", v -> volumeKey()));
-        ViewGroup mode = (ViewGroup) barIcon(R.drawable.ms_sunny_f, 50, "", v -> switchDay());
-        android.graphics.drawable.Drawable sun = Ui.metal(this, R.drawable.ms_sunny_f, 50), moon = Ui.metal(this, R.drawable.ms_dark_mode_f, 50);
-        dayKey = mode;
-        sign = () -> {
-            ((ImageView) mode.getChildAt(0)).setImageDrawable(day ? moon : sun);
-            mode.setContentDescription(day ? "Passer en mode nuit" : "Passer en mode jour");
-        };
-        sign.run();
-        r.addView(mode);
+        r.addView(barIcon(R.drawable.ms_view_carousel_f, 56, "Changer d'affichage d'accueil", v -> nextPage()));
         r.addView(separator(this));
         tempIcon = icon(this, R.drawable.ms_thermometer, ORANGE, 34);
         LinearLayout out = row(this);   // as wide as "-12°": the buttons do not move when the figure changes
@@ -1197,7 +1221,7 @@ public class MainActivity extends Activity {
     private View home(boolean sheets) {
         HomePager pager = new HomePager(this);
         if (monitor != null) monitor.run(false);
-        monitor = new Monitor(this, tw.drive);
+        monitor = prefs.getInt("car_page", 0) == 0 && Cockpit.film(this) != null ? new Cockpit(this, tw.drive) : new Monitor(this, tw.drive);
         monitor.style = prefs.getInt("mon_style", Monitor.PLAIN);
         monitor.tile = prefs.getInt("mon_tile", Monitor.NEON);
         monitor.onState = tw::askState;
@@ -1249,6 +1273,8 @@ public class MainActivity extends Activity {
     private void readyWide() {
         if (wideReady || homePager == null || homePager.getHeight() == 0 || isDestroyed()) return;
         wideReady = true;
+        Stage.ahead(this, !day);
+        Stage.ahead(this, day);
         android.util.DisplayMetrics m = new android.util.DisplayMetrics();
         getWindowManager().getDefaultDisplay().getRealMetrics(m);
         int[] at = new int[2];
@@ -1257,7 +1283,21 @@ public class MainActivity extends Activity {
         android.graphics.drawable.Drawable dark = prefs.getBoolean("bg_black", false) ? new android.graphics.drawable.ColorDrawable(0xFF000000) : new Paper(m.widthPixels, m.heightPixels, false, look);
         wide.whole(m.widthPixels, m.heightPixels, at[1], m.heightPixels - at[1] - homePager.getHeight(), (Ui.Duo) ground(0), new Duo(dark, new Paper(m.widthPixels, m.heightPixels, true, look), false));
         wide.warm();
+        ui.removeCallbacks(rehearse);
+        ui.postDelayed(rehearse, 1500);
     }
+
+    /** The car page and « Performance » drawn once out of sight, when nothing moves. */
+    private final Runnable rehearse = new Runnable() {
+        @Override public void run() {
+            if (isDestroyed() || rehearsed || monitor == null || perf == null) return;
+            if (paused || touching || Turn.on() || tw.reversing || covered() || volumeOpen || popups.open()) { ui.postDelayed(this, 2000); return; }
+            rehearsed = true;
+            Ui.rehearse(monitor);
+            ui.postDelayed(() -> { if (!isDestroyed() && !covered() && !touching) Ui.rehearse(perf); }, 700);
+        }
+    };
+    private static boolean rehearsed;                        // once for the whole program
 
     /** The performance page over the whole screen, from where it is. */
     private void full(boolean slowly) {
@@ -1278,7 +1318,7 @@ public class MainActivity extends Activity {
         wideSheet.place(new android.graphics.Rect(0, 0, m.widthPixels, m.heightPixels));
         wideSheet.show(true);
         runPerf(!paused || passing != null);
-        volumePlace();
+        volumeMoves();
         popups.moved();
     }
 
@@ -1289,6 +1329,8 @@ public class MainActivity extends Activity {
 
     /** At the top, or in the band. */
     private void volumePlace() {
+        ui.removeCallbacks(volumeMove);
+        volumeLate = false;
         if (volumeSheet == null) return;
         int left = panelLeft();
         boolean frozen = volumeFrozen;
@@ -1306,6 +1348,16 @@ public class MainActivity extends Activity {
         showVolume(tw.level, tw.muted, tw.levels, left);   // it goes on in its new place: the unit's own panel is still open under it
     }
 
+    private boolean volumeLate;                              // its window still has the size of the other screen
+    private final Runnable volumeMove = this::volumePlace;
+    /** Closed, its window takes its new size once the page has finished growing: in the same picture it made the page start late. */
+    private void volumeMoves() {
+        if (volumeOpen || volumeFrozen || panelLeft() >= 100) { volumePlace(); return; }
+        volumeLate = true;
+        ui.removeCallbacks(volumeMove);
+        ui.postDelayed(volumeMove, 700);
+    }
+
     /** The page and its bars again. The page is drawn before the large one goes. */
     private void small() {
         if (!full) return;
@@ -1318,7 +1370,7 @@ public class MainActivity extends Activity {
         wideSheet = null;
         wideBox = null;
         if (goesOn) ui.postDelayed(s::remove, 60); else s.remove();
-        volumePlace();
+        volumeMoves();
         popups.moved();
     }
 
@@ -1334,6 +1386,7 @@ public class MainActivity extends Activity {
         closeDrawer();
         small();
         stayPerformance();
+        if (on) Paper.ahead(day);   // the picture of the whole screen as well: a double tap may follow
         perfOn = on;
         perfLit.setAlpha(on ? 1 : 0);   // at once: a fade would have a second window drawn sixty times a second
         showHomePage(under(homePage), true);
@@ -1349,7 +1402,7 @@ public class MainActivity extends Activity {
         }
     };
 
-    /** Button of the top bar: from one home page to the other. « Conduite » and « État » only open with their own button. */
+    /** Button of the bottom bar: from one home page to the other. « Conduite » and « État » only open with their own button. */
     private void nextPage() {
         closeDrawer();
         if (!perfOn) { showHomePage(homePage == CAR ? TILES : CAR, true); return; }
@@ -1439,8 +1492,8 @@ public class MainActivity extends Activity {
         else if (carSheet == null && animate && (status || perfOn)) hideNav();
         for (View v : homePages) { v.animate().cancel(); v.animate().setUpdateListener(null).withEndAction(null); }
         ui.removeCallbacks(pagesSettled);
-        if (sRides) monitor.run(false);   // the figures wait until it is there: one picture to move
-        else if (status && !gone() && !tw.reversing) monitor.run(true);
+        if (sRides) monitor.run(monitor.lively() && !gone() && !tw.reversing);   // a car that waits for the page to land looks frozen; the old page is one picture to move
+        else monitor.run(status && !gone() && !tw.reversing);
         if (!animate) { place(target); ui.post(pagesSettled); return; }
         float h = monitor.getHeight(), far = swap ? h : h + px(8);
         if (sRests || pRests) for (int i = TILES; i <= CAR; i++) homePages[i].setTranslationX(pageAt(i, -under(target) * homePager.getWidth()));   // hidden: already the right page
@@ -1460,9 +1513,11 @@ public class MainActivity extends Activity {
 
     /** Comes quickly and lands softly; leaves, or changes place with the other one, softly at both ends. */
     private void ride(View v, boolean in, float away, boolean swap, Runnable end) {
-        v.animate().translationY(in ? 0 : away).setDuration(swap ? 480 : in ? 420 : 400)
+        android.view.ViewPropertyAnimator a = v.animate().translationY(in ? 0 : away).setDuration(swap ? 480 : in ? 420 : 400)
                 .setInterpolator(in && !swap ? new android.view.animation.DecelerateInterpolator(1.5f) : new android.view.animation.PathInterpolator(.4f, 0, .2f, 1))
-                .withLayer().setUpdateListener(a -> { topFollowsPages(); dimFollows(); }).withEndAction(end).start();
+                .setUpdateListener(x -> { topFollowsPages(); dimFollows(); }).withEndAction(end);
+        if (v != monitor || !monitor.lively()) a.withLayer();   // one picture to move; a page that goes on moving would be painted twice
+        a.start();
     }
 
     /** How much of the home page lies under one of them, or both: 0 to 1. */
@@ -1479,7 +1534,7 @@ public class MainActivity extends Activity {
 
     private void statusMoved() {
         if (homePage == MONITOR) monitor.run(!gone() && !perfUp() && !tw.reversing);
-        else monitor.setVisibility(View.INVISIBLE);
+        else { monitor.run(false); monitor.setVisibility(View.INVISIBLE); }
         dimFollows();
         afterPerf.run();
     }
@@ -2184,7 +2239,6 @@ public class MainActivity extends Activity {
         mediaArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
         mediaArt.setBackground(box(CARD, 18, 0, 0));
         mediaArt.setClipToOutline(true);
-        mediaArt.setElevation(px(16));
         r.addView(mediaArt, lp(COVER, COVER));
         LinearLayout words = col(this);
         words.setGravity(Gravity.CENTER);
@@ -2266,7 +2320,6 @@ public class MainActivity extends Activity {
         radioLogo = new ImageView(this);
         radioLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         radioLogo.setClipToOutline(true);
-        radioLogo.setElevation(px(16));
         LinearLayout.LayoutParams gp = lp(216, 216);
         gp.gravity = Gravity.CENTER_VERTICAL;
         r.addView(radioLogo, gp);
@@ -2571,7 +2624,7 @@ public class MainActivity extends Activity {
             miniArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
             miniArt.setBackground(box(CARD, 13, 0, 0));
             miniArt.setClipToOutline(true);
-            if (style == 0) miniArt.setElevation(px(10));
+            // no Android shadow in this bar: it is lit from where its window was, so it stayed beside the cover after a return from the settings
             m.addView(miniArt, style == 0 ? lp(72, 72) : lp(62, 62));
         }
         LinearLayout tx = col(this);
@@ -2644,10 +2697,9 @@ public class MainActivity extends Activity {
     private static void bare(ImageView v) { Ui.still(v); v.clearColorFilter(); }
 
     /** The CarPlay logo stands alone: neither card nor shadow behind it. The card waits in the tag. */
-    private void frame(ImageView v, boolean bare, int height) {
+    private void frame(ImageView v, boolean bare) {   // never a shadow of Android on a cover: back from another app it stays beside it for a moment
         if (v.getTag() == null) v.setTag(v.getBackground());
         v.setBackground(bare ? null : (android.graphics.drawable.Drawable) v.getTag());
-        v.setElevation(bare ? 0 : px(height));
     }
 
     /** Name of the source, on its colour. */
@@ -2676,7 +2728,6 @@ public class MainActivity extends Activity {
         miniLogo = new ImageView(this);
         miniLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         miniLogo.setClipToOutline(true);
-        miniLogo.setElevation(px(10));
         if (miniStyle == 2) {
             LinearLayout pill = (LinearLayout) miniTag();   // always the radio: written once
             miniIcon.setImageResource(R.drawable.ms_radio_f);
@@ -2793,7 +2844,7 @@ public class MainActivity extends Activity {
         }
         if (miniArt != null) {
             Bitmap art = cur == null ? null : cur.art;
-            frame(miniArt, art == null && phone, miniStyle == 0 ? 10 : 0);
+            frame(miniArt, art == null && phone);
             if (art != null || phone) {
                 miniArt.setPadding(0, 0, 0, 0);
                 if (art != null) { bare(miniArt); miniArt.setImageBitmap(art); } else phoneLogo(miniArt);
@@ -3064,6 +3115,7 @@ public class MainActivity extends Activity {
     }
 
     private void showVolume(int level, boolean muted, int max, int ms) {
+        if (volumeLate) volumePlace();
         if (!volumeOpen) {
             volumeOpen = true;
             if (full && volumeLow) { volumeSheet.raise(); volumeLow = false; }
@@ -3251,14 +3303,13 @@ public class MainActivity extends Activity {
 
     private void fillDrawer() {
         List<Apps.AppInfo> apps = Apps.ordered(this);
-        int total = apps.size() + 1; // + the "Launcher" icon (its settings) at the very end
+        int total = apps.size();
         int pages = Math.max(1, (total + PAGE - 1) / PAGE);
         page = Math.max(0, Math.min(page, pages - 1));
         drawerGrid.removeAllViews();
         int cellW = (drawerGrid.getWidth() > 0 ? drawerGrid.getWidth() : px(1040)) / 6;
         int cellH = (drawerGrid.getHeight() > 0 ? drawerGrid.getHeight() : px(420)) / 2;
         for (int i = page * PAGE; i < Math.min(total, (page + 1) * PAGE); i++) {
-            if (i == apps.size()) { drawerGrid.addView(hitArea(settingsCell(cellW)), cellParams(cellW, cellH)); continue; }
             Apps.AppInfo a = apps.get(i);
             final int index = i;
             LinearLayout cell = col(this);
@@ -3270,7 +3321,7 @@ public class MainActivity extends Activity {
             l.setMaxWidth(cellW - px(8));
             cell.addView(l, new LinearLayout.LayoutParams(-2, -2));
             cell.setContentDescription(a.label);
-            cell.setOnClickListener(v -> { dropDrawer(); open(a); });
+            cell.setOnClickListener(v -> { if (!Apps.isOwn(this, a)) dropDrawer(); open(a); });
             cell.setOnLongClickListener(v -> { appMenu(apps, index); return true; });
             press(cell, 12);
             drawerGrid.addView(hitArea(cell), cellParams(cellW, cellH));
@@ -3314,42 +3365,19 @@ public class MainActivity extends Activity {
         return f;
     }
 
-    private View settingsCell(int cellW) {
-        LinearLayout cell = col(this);
-        cell.setGravity(Gravity.CENTER);
-        FrameLayout ic = new FrameLayout(this);
-        ic.setBackground(box(0xFF08090A, 12, 0xFF1E2024, 1));
-        live(ic, o -> ((View) o).setElevation(px(4) * (1 - light)));
-        ic.addView(icon(this, R.drawable.sliders, 0xFFB07CFF, 58), new FrameLayout.LayoutParams(px(58), px(58), Gravity.CENTER));
-        cell.addView(ic, lp(112, 112));
-        TextView l = text(this, "Launcher", 22, INK, false);
-        l.setGravity(Gravity.CENTER);
-        l.setPadding(px(4), px(12), px(4), 0);
-        l.setMaxWidth(cellW - px(8));
-        cell.addView(l, new LinearLayout.LayoutParams(-2, -2));
-        cell.setContentDescription("Launcher");
-        cell.setOnClickListener(v -> { dropDrawer(); openSettings(); });
-        press(cell, 12);
-        return cell;
-    }
-
     private void fillDrawerIfSized() { if (drawerGrid.getWidth() > 0) fillDrawer(); }
 
     private void appMenu(List<Apps.AppInfo> apps, int i) {
         Apps.AppInfo a = apps.get(i);
-        new Ui.Dlg(this, a.label)
-                .card(R.drawable.ms_arrow_back, "Vers la gauche", null, () -> { if (i > 0) { apps.add(i - 1, apps.remove(i)); save(apps); } })
-                .card(R.drawable.ms_arrow_forward, "Vers la droite", null, () -> { if (i < apps.size() - 1) { apps.add(i + 1, apps.remove(i)); save(apps); } })
-                .card(R.drawable.ms_skip_previous_f, "Mettre en premier", null, () -> { apps.add(0, apps.remove(i)); save(apps); })
-                .card(R.drawable.ms_skip_next_f, "Mettre à la fin", null, () -> { apps.add(apps.remove(i)); save(apps); })
-                .card(R.drawable.ms_edit_f, "Renommer", null, () -> rename(a))
-                .card(R.drawable.ms_visibility_off_f, "Masquer du menu", null, () -> { Apps.setHidden(this, a.key(), true); fillDrawer(); toast(this, "À retrouver dans Launcher → Applis → Masquées"); })
-                .card(R.drawable.ms_info_f, "Infos de l'appli", null, () -> safeStart(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + a.cn.getPackageName()))))
-                .card(R.drawable.ms_delete_f, "Désinstaller", null, () -> safeStart(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + a.cn.getPackageName()))))
-                .show();
+        Ui.Dlg d = new Ui.Dlg(this, a.label)
+                .card(R.drawable.ms_apps_f, "Changer l'ordre", null, () -> startActivity(new Intent(this, SettingsActivity.class).putExtra("section", SettingsActivity.APPS), still()))
+                .card(R.drawable.ms_edit_f, "Renommer", null, () -> rename(a));
+        if (Apps.canHide(this, a)) d.card(R.drawable.ms_visibility_off_f, "Masquer du menu", null, () -> { Apps.setHidden(this, a.key(), true); fillDrawer(); toast(this, "À retrouver dans Launcher → Applis → Masquées"); });
+        if (!Apps.isOwn(this, a)) d.card(R.drawable.ms_info_f, "Infos de l'appli", null, () -> safeStart(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + a.cn.getPackageName()))))
+                .card(R.drawable.ms_delete_f, "Désinstaller", null, () -> safeStart(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + a.cn.getPackageName()))));
+        d.show();
     }
 
-    private void save(List<Apps.AppInfo> apps) { Apps.saveOrder(this, apps); fillDrawer(); }
 
     /** Long press on the « Service » tile: what is left before the oil change, or the oil change done. */
     private void service() {
@@ -3782,7 +3810,7 @@ public class MainActivity extends Activity {
         fitSong(title == null ? "Aucune lecture" : title, artist == null ? "" : artist, phone && art == null);
         showRadio();
         if (!radio()) paintTile(musicColor());
-        frame(mediaArt, art == null && phone, 16);
+        frame(mediaArt, art == null && phone);
         if (art != null || phone) {
             mediaArt.setPadding(0, 0, 0, 0);
             if (art != null) { bare(mediaArt); mediaArt.setImageBitmap(art); } else phoneLogo(mediaArt);
@@ -4243,7 +4271,7 @@ public class MainActivity extends Activity {
 
     /** Shown by the settings screen; kept in preferences because it lives in another activity. */
     private void saveReport() {
-        prefs.edit().putString("report", tw.report() + players() + keyOff.report() + "\n" + Turn.report() + "\n" + Flow.report() + "\n\nMONITEUR\n" + tw.carReport() + "\nAltitude GPS - mer : " + (geoidKnown ? Math.round(geoid) + " m" : "inconnue") + "\n" + popups.report() + "\n\nNAVIGATION\n" + nav.report() + "\nFenêtres libres : " + freeformSupported() + "  pages au-dessus de la carte : " + (carSheet != null)
+        prefs.edit().putString("report", tw.report() + players() + keyOff.report() + "\n" + Turn.report() + "\n" + Flow.report() + Breeze.report() + "\n\nMONITEUR\n" + tw.carReport() + "\nAltitude GPS - mer : " + (geoidKnown ? Math.round(geoid) + " m" : "inconnue") + "\n" + popups.report() + "\n\nNAVIGATION\n" + nav.report() + "\nFenêtres libres : " + freeformSupported() + "  pages au-dessus de la carte : " + (carSheet != null)
                 + "\n\nJour / nuit : launcher " + (day ? "jour" : "nuit") + ", Android " + (androidNight() ? "nuit" : "jour") + ", GPS " + (prefs.getBoolean("gps_night", true) ? "suit" : "libre") + ", thèmes d'origine " + (Tw.themed(this) ? "actifs" : "non") + "\nMétéo : " + weatherState
                 + "\n\nÉcran : Android " + android.os.Build.VERSION.RELEASE + " (niveau " + android.os.Build.VERSION.SDK_INT + ")  " + android.os.Build.DISPLAY).apply();
     }
@@ -4338,7 +4366,7 @@ public class MainActivity extends Activity {
         footSheet.cover(camera);
     }
 
-    private boolean footOn;
+    private boolean footOn, footHeld;   // held: a finger is on the copy, which must not leave under it or the press is lost
     private View footCopy, footOf;
 
     /** Drawn beside the screen. */
@@ -4349,7 +4377,7 @@ public class MainActivity extends Activity {
         View bar = footOf = foot;
         View copy = footCopy = new View(this) {
             @Override protected void onDraw(Canvas c) { bar.draw(c); if (footOn) postInvalidateOnAnimation(); }   // a few seconds: presses, colours and temperature show on it too
-            @Override public boolean onTouchEvent(MotionEvent e) { return bar.dispatchTouchEvent(e); }
+            @Override public boolean onTouchEvent(MotionEvent e) { int k = e.getActionMasked(); footHeld = k != MotionEvent.ACTION_UP && k != MotionEvent.ACTION_CANCEL; return bar.dispatchTouchEvent(e); }
         };
         int[] p = new int[2];
         bar.getLocationOnScreen(p);
@@ -4365,7 +4393,7 @@ public class MainActivity extends Activity {
 
     private boolean away;          // our windows were taken off for another app
     private final Runnable settled = this::settled;
-    private void settled() { if (coming()) { ui.postDelayed(settled, 60); return; } if (!shrinking && passing == null && (still == null || still.veil == null)) bareFoot(); }
+    private void settled() { if (coming() || footHeld && footOn) { ui.postDelayed(settled, 60); return; } if (!shrinking && passing == null && (still == null || still.veil == null)) bareFoot(); }
 
     private boolean shrinking;     // the map leaves the whole screen for its tile
 
@@ -4389,7 +4417,7 @@ public class MainActivity extends Activity {
     private void bareFoot() {
         shrinking = false;
         ui.removeCallbacks(shrunk);
-        footOn = false;
+        footOn = footHeld = false;
         if (footSheet != null) footSheet.standBy();
     }
 
@@ -4439,7 +4467,8 @@ public class MainActivity extends Activity {
         }
     };
 
-    private final Runnable passedSoon = this::passed;
+    private final Runnable passedSoon = this::passedSoon;
+    private void passedSoon() { if (footHeld && footOn) ui.postDelayed(passedSoon, 60); else passed(); }
 
     private void passed() {
         ui.removeCallbacks(comeBack);

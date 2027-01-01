@@ -1,0 +1,6 @@
+# diagnostic court : musique, CarPlay, NavRadio sur les tuiles (clair), puis sombre : tuiles, Etat, porte droite, menu, Reglages. Photos di_1..
+. ./lib.sh; logcat -c; n=0; f() { sleep ${1:-1.1}; n=$((n+1)); s di_$n; }; z() { am broadcast -a com.zjinnova.zlink --es phoneMode carplay_wireless --es status $1 >/dev/null; }
+b --ei rouler 57 --ei etat 96 --ei rythme 600 --ez gros true; input keyevent HOME; sleep 1; for i in 1 2; do input swipe 300 300 1000 300 200; sleep .7; done; f .5; input swipe 1000 200 300 200 200; sleep 1; f .1
+am start -n $(cmd package resolve-activity --brief -c android.intent.category.LAUNCHER com.zjinnova.zlink | tail -1) >/dev/null; sleep 2; z CONNECTED; sleep 1; am broadcast -a fausse.morceau --es titre Zahri --es artiste Inkonnu --ei duree 200000 --ei position 65000 --ei etat 1 >/dev/null; sleep 1; input keyevent HOME; f 2.5
+input swipe 300 300 1000 300 200; f; input swipe 1000 200 300 200 200; f; z DISCONNECT; f 2
+sleep 3; am start -n $(cmd package resolve-activity --brief -c android.intent.category.LAUNCHER com.navimods.radio | tail -1) >/dev/null; sleep 2.5; input keyevent HOME; f 2.5; input swipe 300 300 1000 300 200; f; input swipe 1000 200 300 200 200; f; fin

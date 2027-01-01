@@ -46,6 +46,10 @@ final class Sheet {
         if (android.os.Build.VERSION.SDK_INT >= 30) lp.setFitInsetsTypes(0);   // screen coordinates, bar or no bar
     }
 
+    private static final java.util.ArrayList<Sheet> ALL = new java.util.ArrayList<>();
+    /** The windows that are ready beside the screen. */
+    static void beside(java.util.Collection<View> to) { for (Sheet s : ALL) if (s.parked || s.covered || s.view.getVisibility() != View.VISIBLE) to.add(s.view.getRootView()); }
+
     int height() { return at.height(); }
 
     /** Same place on screen as the pages. */
@@ -60,23 +64,25 @@ final class Sheet {
         lp.y = at.top;
         lp.width = at.width();
         lp.height = at.height();
-        try { if (added) wm.updateViewLayout(view, lp); else { wm.addView(view, lp); added = true; if (!named) UNNAMED.add(this); } }
+        try { if (added) wm.updateViewLayout(view, lp); else { wm.addView(view, lp); added = true; ALL.add(this); if (!named) UNNAMED.add(this); } }
         catch (Exception ignored) { }   // "over other apps" taken back meanwhile: the next rebuild uses the plain pages
     }
 
     private void park(boolean on) {
         if (parked == on) return;
+        if (!on) Ui.restNow();
         parked = on;
         if (!added) return;
         apply();
         if (!on) view.postDelayed(view::invalidate, 40);   // Android lights the shadows from where the window was: drawn once more in its place, else they stay beside the covers
     }
 
-    private void visible(boolean on) { view.setVisibility(on ? View.VISIBLE : View.GONE); }
+    private void visible(boolean on) { if (on && view.getVisibility() != View.VISIBLE) Ui.restNow(); view.setVisibility(on ? View.VISIBLE : View.GONE); }
 
     /** The reversing camera is on screen: no window of ours over it, whatever is asked meanwhile. Put beside the screen, still drawn: it is back at once. */
     void cover(boolean c) {
         if (covered == c) return;
+        if (!c) Ui.restNow();
         covered = c;
         if (!added) return;
         apply();
@@ -87,6 +93,7 @@ final class Sheet {
 
     /** From beside the screen, once what it now has to say is drawn: moved at once, it showed for one picture what it said last time. */
     void showDrawn() {
+        Ui.restNow();
         int n = ++asked;
         if (!parked || !added || android.os.Build.VERSION.SDK_INT < 29 || !view.isAttachedToWindow()) { show(true); return; }
         Runnable here = () -> { if (n == asked) show(true); };
@@ -101,13 +108,14 @@ final class Sheet {
     /** Over the windows that came after it. */
     void raise() {
         if (!added) return;
-        try { wm.removeViewImmediate(view); wm.addView(view, lp); } catch (Exception ignored) { added = false; UNNAMED.remove(this); }
+        try { wm.removeViewImmediate(view); wm.addView(view, lp); } catch (Exception ignored) { added = false; ALL.remove(this); UNNAMED.remove(this); }
     }
 
     void remove() {
         if (!added) return;
         added = false;
         asked++;
+        ALL.remove(this);
         UNNAMED.remove(this);
         try { wm.removeViewImmediate(view); } catch (Exception ignored) { }
     }

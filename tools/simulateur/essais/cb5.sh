@@ -1,0 +1,5 @@
+# clim entre les deux barres sur toutes nos pages, volume par-dessus, bandeau dans une appli ; photos eb_1..
+. /data/local/tmp/lib.sh; logcat -c; n=0; f() { n=$((n+1)); s eb_$n; }; air() { b --ei message 1289 --es octets "$1"; }; A1="40 54 0B 13 00 00"; A2="40 34 15 15 00 00"
+b --ei rouler 57 --ei etat 64 --ei rythme 600 --ez gros true; home; air "$A1"; sleep .3; air "$A2"; sleep 1.9; f; t 640 300; sleep 1; input swipe 1000 200 300 200 200; sleep 1.2; air "$A1"; sleep 2.2; f; b --ei vol 14; sleep .8; f; sleep 3; f; t 640 300; sleep 1
+t 248 44; sleep 2; air "$A2"; sleep 1.9; f; t 640 300; sleep 1; t 110 224; sleep 2; air "$A1"; sleep 2.2; f; t 640 300; sleep 1; t 110 308; sleep 2; air "$A2"; sleep 1.9; f; sleep .1; t 640 300; sleep 1; f
+t 900 676; sleep 2; air "$A1"; sleep 2.2; f; t 640 300; sleep 1; input keyevent HOME; sleep 5; am start -n com.google.android.deskclock/com.android.deskclock.DeskClock >/dev/null 2>&1; sleep 2; air "$A2"; sleep 1.5; f; input keyevent HOME; sleep 2; f; fin
