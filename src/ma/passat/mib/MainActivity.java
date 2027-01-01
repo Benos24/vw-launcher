@@ -1684,37 +1684,28 @@ public class MainActivity extends Activity {
         @Override protected void onSizeChanged(int w, int h, int ow, int oh) { super.onSizeChanged(w, h, ow, oh); if (this == homePager) post(() -> { if (!touching) showHomePage(homePage, false); }); }
     }
 
+    private View carScene;
+    private boolean carLit;
+
     /** Page 2: big clock, date, weather and the car, like the MIB4 vehicle screen. */
     private View homeCar() {
         FrameLayout f = new FrameLayout(this);
-        // Night only: glow of the colour chosen behind the car, on that of the page.
-        View glow = new View(this) {
-            @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
-                GradientDrawable g = new GradientDrawable();
-                g.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-                g.setColors(new int[]{Ui.glow(Ui.air(accent), .10f), Ui.glow(Ui.air(accent), .045f), Ui.air(accent) & 0xFFFFFF});
-                g.setGradientCenter(0.72f, 0.68f);
-                g.setGradientRadius(Math.max(w, h) * 0.62f);
-                setBackground(g);
+        carScene = new View(this) {
+            @Override protected void onDraw(Canvas c) {
+                float k = getWidth() / 1280f;
+                c.scale(k, k);
+                c.translate(0, -88);
+                Stage.home(MainActivity.this, c, light);
             }
         };
+        carScene.setContentDescription("Volkswagen Passat CC");
         FrameLayout.LayoutParams gp = new FrameLayout.LayoutParams(-1, -1);
         gp.setMargins(px(-28), px(-6), px(-24), px(-10));   // over the margins of the page too: no edge
         f.setClipToPadding(false);
-        f.addView(glow, gp);
-        boolean black = prefs.getBoolean("bg_black", false);
-        live(glow, o -> ((View) o).setAlpha(black ? 0 : 1 - light));
-        ImageView car = new ImageView(this);
-        car.setImageResource(R.drawable.cc_car);
-        ((android.graphics.drawable.BitmapDrawable) car.getDrawable()).setMipMap(true);   // shown smaller than it is: smooth rims
-        car.setAdjustViewBounds(true);
-        car.setContentDescription("Volkswagen Passat CC");
-        // Car, with the optional title centred over it (same box = same centre, like the mockup).
-        LinearLayout carBox = col(this);
-        carBox.setGravity(Gravity.CENTER_HORIZONTAL);
+        f.addView(carScene, gp);
+        live(carScene, o -> ((View) o).invalidate());
         String title = prefs.getString("car_title", Ui.TITLE).trim();
-        boolean withTitle = prefs.getBoolean("car_title_on", true) && !title.isEmpty();
-        if (withTitle) {
+        if (prefs.getBoolean("car_title_on", true) && !title.isEmpty()) {
             TextView tt = new TextView(this);
             tt.setText(title);
             ink(tt, INK);
@@ -1723,35 +1714,12 @@ public class MainActivity extends Activity {
             tt.setLetterSpacing(0.02f);
             tt.setMaxLines(1);
             tt.setGravity(Gravity.CENTER);
-            tt.setPadding(px(122), 0, 0, 0);   // centred over the roof, which is right of the middle of the car
             // 54 px when it fits; longer texts ("Have a good drive") shrink to stay on one line over the car
             tt.setAutoSizeTextTypeUniformWithConfiguration(px(28), px(54), 1, android.util.TypedValue.COMPLEX_UNIT_PX);
-            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, px(72));
-            tp.topMargin = px(18);
-            carBox.addView(tt, tp);
-        }
-        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(-1, -2);
-        ip.topMargin = withTitle ? px(70) : 0;
-        carBox.addView(car, ip);
-        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(px(700), -2, Gravity.END | Gravity.CENTER_VERTICAL);
-        cp.topMargin = withTitle ? px(-3) : px(110);
-        cp.rightMargin = px(42);   // as far from the date and weather as from the edge of the screen
-        for (boolean over : new boolean[]{false, true}) {   // light, shadow and reflection under the car; its headlights over it
-            View v = new View(this) {
-                @Override protected void onDraw(Canvas c) {
-                    if (car.getWidth() == 0) return;
-                    float k = car.getWidth() / (float) Stage.CAR;
-                    c.translate(carBox.getLeft() + car.getLeft() - getLeft(), carBox.getTop() + car.getTop() - getTop());
-                    c.scale(k, k);
-                    if (over) Stage.lamps(c, light); else Stage.behind(MainActivity.this, c, accent, dayAccent(), light);
-                }
-            };
-            car.addOnLayoutChangeListener((o, l, t, r, b, ol, ot, or, ob) -> v.invalidate());
-            live(v, o -> ((View) o).invalidate());
-            FrameLayout.LayoutParams vp = new FrameLayout.LayoutParams(-1, -1);
-            vp.setMargins(px(-28), px(-6), px(-24), px(-10));
-            f.addView(v, vp);
-            if (!over) f.addView(carBox, cp);
+            FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(px(600), px(72), Gravity.END | Gravity.TOP);
+            tp.topMargin = px(42);
+            tp.rightMargin = px(58);   // centred over the roof
+            f.addView(tt, tp);
         }
         LinearLayout c = col(this);
         c.setGravity(Gravity.CENTER_VERTICAL);
@@ -3539,6 +3507,7 @@ public class MainActivity extends Activity {
     private void updateClock() {
         if (clock == null) return;
         showOutside();
+        if (carScene != null && carLit != Stage.lit()) { carLit = !carLit; carScene.invalidate(); }   // headlights at 18:00
         boolean h24 = prefs.getBoolean("h24", true);
         Date now = new Date();
         clock.setText(new SimpleDateFormat(h24 ? "HH:mm" : "h:mm a", Locale.FRANCE).format(now));

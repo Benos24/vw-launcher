@@ -33,8 +33,35 @@ final class Stage {
         return KEPT[i];
     }
 
+    /** The car page: his CC in 3D on the squared floor of Infos. Whole pictures (night, night with its headlights, day), 1:1 on the screen of the car. */
+    private static final int[] SCENE = {R.drawable.home_night, R.drawable.home_lit, R.drawable.home_day};
+    private static final Bitmap[] SCENES = new Bitmap[3];
+    private static final RectF PLACE = new RectF(0, 78, 1280, 642);
+
+    private static Bitmap scene(Context x, int i) {
+        if (SCENES[i] == null) {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inScaled = false;
+            SCENES[i] = BitmapFactory.decodeResource(x.getResources(), SCENE[i], o);
+        }
+        return SCENES[i];
+    }
+
+    /** Headlights: dark mode only, from 18:00 to 6:00. */
+    static boolean lit(int hour) { return hour >= 18 || hour < 6; }
+    static boolean lit() { return lit(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)); }
+
+    /** In the pixels of the 1280 x 720 screen. day: 0 at night, 1 by day, between the two while the mode changes. */
+    static void home(Context x, Canvas c, float day) {
+        if (day < 1) c.drawBitmap(scene(x, lit() ? 1 : 0), null, PLACE, p);
+        if (day <= 0) return;
+        p.setAlpha(Math.round(255 * day));
+        c.drawBitmap(scene(x, 2), null, PLACE, p);
+        p.setAlpha(255);
+    }
+
     /** The pictures of that mode, sent to the graphics chip before they are needed. */
-    static void ahead(Context x, boolean day) { image(x, day ? 1 : 0).prepareToDraw(); image(x, 2).prepareToDraw(); }
+    static void ahead(Context x, boolean day) { scene(x, day ? 2 : lit() ? 1 : 0).prepareToDraw(); image(x, day ? 1 : 0).prepareToDraw(); image(x, 2).prepareToDraw(); }
 
     /** Oval light: colours without alpha, each with its strength, from the middle outwards. */
     static void light(Canvas c, float x, float y, float rx, float ry, float all, int[] cols, float[] force, float[] at) {

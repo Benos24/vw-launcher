@@ -137,27 +137,11 @@ final class Preview extends View {
     }
 
     private void car(int ink) {
-        if (!day && !black) {   // glow behind the car
-            p.setShader(new android.graphics.RadialGradient(922, 460, 790, new int[]{Ui.glow(Ui.air(accent), .10f), Ui.glow(Ui.air(accent), .045f), Ui.air(accent) & 0xFFFFFF}, null, Shader.TileMode.CLAMP));
-            c.drawRect(0, 88, 1280, 632, p);
-            p.setShader(null);
-        }
-        Drawable d = getContext().getDrawable(R.drawable.cc_car);
-        int w = 700, h = w * d.getIntrinsicHeight() / Math.max(1, d.getIntrinsicWidth());
-        d.setBounds(516, 585 - h, 516 + w, 585);
         c.save();
         c.clipRect(0, 88, 1280, 632);
-        c.translate(516, 585 - h);
-        c.scale(w / (float) Stage.CAR, w / (float) Stage.CAR);
-        Stage.behind(getContext(), c, accent, accent, day ? 1 : 0);
+        Stage.home(getContext(), c, day ? 1 : 0);
         c.restore();
-        d.draw(c);
-        c.save();
-        c.translate(516, 585 - h);
-        c.scale(w / (float) Stage.CAR, w / (float) Stage.CAR);
-        Stage.lamps(c, day ? 1 : 0);
-        c.restore();
-        if (!title.isEmpty()) says(title, 926, 201, 40, 500, ink);
+        if (!title.isEmpty()) says(title, 898, 194, 40, 500, ink);
         says(h24 ? "13:50" : "1:50", 236, 330, 130, 600, ink);
         says("Mardi 22 décembre", 236, 396, 35, 600, ink);
         box(48, 412, 380, 3, 0, accent);
