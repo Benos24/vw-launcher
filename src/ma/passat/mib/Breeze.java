@@ -289,9 +289,9 @@ final class Breeze implements Choreographer.FrameCallback {
         PANO = "uniform mat3 R;uniform float f,ar;vec2 pano(vec3 w){vec3 d=transpose(R)*w;return vec2(.5+.5*f*d.x/-d.z,.5-.5*f*ar*d.y/-d.z);}",
         FAR = "uniform sampler2D D;",
         // hidden by what is nearer; pan: the distance is that of the large picture the eye turns in
-        HID = FAR + PANO + "uniform vec4 vp,ch;uniform float pan;float near(ivec2 i,float dd){return smoothstep(-.004,.035,.12*exp(3.2188758*dot(texelFetch(D,clamp(i,ivec2(0),textureSize(D,0)-1),0),ch))-dd);}"
+        HID = FAR + PANO + "uniform vec4 vp,ch;uniform float pan,quick;float near(ivec2 i,float dd){return smoothstep(-.004,.035,.12*exp(3.2188758*dot(texelFetch(D,clamp(i,ivec2(0),textureSize(D,0)-1),0),ch))-dd);}"
             // the nine closest distances are compared first and mixed after: no steps along the edges
-            + "float vis(vec3 w){float dd=length(w);vec2 p;if(pan>.5)p=pano(w);else{p=(gl_FragCoord.xy-vp.xy)/vp.zw;p.y=1.-p.y;}p*=vec2(textureSize(D,0));vec2 b=floor(p),f=p-b-.5;ivec2 i=ivec2(b);"
+            + "float vis(vec3 w){float dd=length(w);vec2 p;if(pan>.5)p=pano(w);else{p=(gl_FragCoord.xy-vp.xy)/vp.zw;p.y=1.-p.y;}p*=vec2(textureSize(D,0));vec2 b=floor(p),f=p-b-.5;ivec2 i=ivec2(b);if(quick>.5)return near(i,dd);"
             + "vec3 x=vec3(.5*(.5-f.x)*(.5-f.x),.75-f.x*f.x,.5*(.5+f.x)*(.5+f.x)),y=vec3(.5*(.5-f.y)*(.5-f.y),.75-f.y*f.y,.5*(.5+f.y)*(.5+f.y));if(ch.w>.5)x=y=vec3(.27,.46,.27);float r=0.;"   // distances as fine as the screen: the points fall on each other, the mixture has to be wider
             + "for(int j=0;j<3;j++)r+=y[j]*dot(x,vec3(near(i+ivec2(-1,j-1),dd),near(i+ivec2(0,j-1),dd),near(i+ivec2(1,j-1),dd)));return r;}",
         SCENE = "in vec2 n;out vec4 o;uniform sampler2D A,B,La,Lb;uniform vec3 C[6];uniform float fr,cote,bo,toi,rows,dr,glass,feet,heat,th,onde;uniform vec3 CH;"
@@ -358,7 +358,7 @@ final class Breeze implements Choreographer.FrameCallback {
         WARM = {{.378f, -.12f, .505f, .375f, -.13f, .58f, .385f, -.14f, .68f, .375f, -.16f, .80f}, {.17f, .20f, 0, 0}, {.15f, .17f, .02f, 0}, {7, 1.25f, .095f}},
         ROUND = {{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0, .055f, .045f, 0}, {0, .055f, .045f, 0}, {4, 0, .21f}};
 
-    private int scene, centre, air, fog, ice, star, over, veil, noise, frost, black, target, buffer, ribbon, panes, count, paneCount;
+    private int scene, centre, air, fog, ice, star, over, veil, noise, frost, black, target, buffer, mist, mistIn, ribbon, panes, count, paneCount;
     private final int[] middle = new int[3];
     private final int[][] tex = new int[8][3], wide = new int[8][3];
     private final int[] held = {-1, -1, -1, -1, -1, -1, -1, -1}, heldAt = new int[8];
@@ -407,6 +407,10 @@ final class Breeze implements Choreographer.FrameCallback {
         glBindTexture(GL_TEXTURE_2D, frost); glGenerateMipmap(GL_TEXTURE_2D);
         target = texture(GL_LINEAR, GL_LINEAR, GL_CLAMP_TO_EDGE); glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1280, 544, 0, GL_RGBA, GL_UNSIGNED_BYTE, null);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, target, 0);
+        glGenFramebuffers(1, o, 0); mistIn = o[0];
+        glBindFramebuffer(GL_FRAMEBUFFER, mistIn);
+        mist = texture(GL_LINEAR, GL_LINEAR, GL_CLAMP_TO_EDGE); glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 640, 272, 0, GL_RGBA, GL_UNSIGNED_BYTE, null);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, mist, 0);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
         int nu = 16, nv = 28; count = nu * nv * 6;
@@ -467,9 +471,13 @@ final class Breeze implements Choreographer.FrameCallback {
         if (surface == null || !up) return;
         try {
             boolean fine = v.a >= 0 && load(v.a) & load(v.b);
-            double seen = fine ? v.seen() : 0;
+            double seen = fine ? v.seen() : 0, u = v.u();
+            quick = seen > 0 && Math.abs(u - was) > .006;
+            was = u;
+            light = quick || seen > 0 && "VWA".indexOf(v.eye.k) >= 0;
             glDisable(GL_DEPTH_TEST);
             glDisable(GL_CULL_FACE);
+            if (light) running();
             glColorMask(true, true, true, true); glBindFramebuffer(GL_FRAMEBUFFER, 0); glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT); glColorMask(true, true, true, false);   // nothing of the page under it shows through
             if (seen < 1) { frame(0, 0, 0, W, H); middle(); }
             if (seen > 0 && seen < 1) {
@@ -542,9 +550,12 @@ final class Breeze implements Choreographer.FrameCallback {
 
     /** Where the eye is, and what hides the air. */
     private boolean own, keen;
+    private boolean quick;                                   // the camera runs: nine distances read for each point of the screen and each sheet of air would not be seen, and cost the picture its time
+    private boolean light;                                   // the air half as fine: while the camera runs, and all along in front of the windscreen, which it fills
+    private double was;
     private void eye(int far, boolean pan) {
         glUniform3fv(at("Pc"), 1, P, 0); glUniformMatrix3fv(at("V"), 1, false, V, 0); f("tn", tn); f("t", v.t);
-        bind("D", 1, far); glUniform4f(at("vp"), x, y, w, hh); f("pan", pan ? 1 : 0); boolean in = own && !pan; glUniform4f(at("ch"), in ? 0 : 1, 0, 0, in ? 1 : 0); pano();
+        bind("D", 1, far); glUniform4f(at("vp"), x, y, w, hh); f("pan", pan ? 1 : 0); f("quick", quick ? 1 : 0); boolean in = own && !pan; glUniform4f(at("ch"), in ? 0 : 1, 0, 0, in ? 1 : 0); pano();
     }
     private float[] big;                                     // the large picture: where from, which way (columns), zoom, shape
     private void pano() { glUniformMatrix3fv(at("R"), 1, false, big, 3); f("f", big[12]); f("ar", big[13]); }
@@ -574,12 +585,10 @@ final class Breeze implements Choreographer.FrameCallback {
 
     /** A journey: the picture of this moment, or two nearly alike, and what it shows of its own. */
     private void journey() {
-        int a = holder(v.a), b = holder(v.b), ka = pack.table.get(name(v.a) + "b")[6], kb = pack.table.get(name(v.b) + "b")[6];
+        int a = holder(v.a), b = holder(v.b), ka = pack.table.get(name(v.a) + "b")[6];
         double z = v.mixed;
         FloatBuffer c = pack.cams;
-        for (int i = 0; i < 3; i++) P[i] = (float) mix(c.get(ka * 16 + i), c.get(kb * 16 + i), z);
-        for (int i = 0; i < 9; i++) V[i] = (float) mix(c.get(ka * 16 + 3 + i), c.get(kb * 16 + 3 + i), z);
-        tn = (float) mix(c.get(ka * 16 + 12), c.get(kb * 16 + 12), z);
+        camera(ka);
         float rows = c.get(ka * 16 + 14);
         char k = Voyage.files(v.eye.k);
         double ue = Voyage.cl(v.u()), fo = v.strength(), gl = Math.max(v.glass.x, v.front.x);
@@ -602,7 +611,10 @@ final class Breeze implements Choreographer.FrameCallback {
         glEnable(GL_BLEND);
         if (v.fog > .003f) { glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); use(fog); eye(far, false); bind("N", 0, noise); f("bu", v.fog); f("net", v.clear); pane(panes); }
         if (k == 'W' && v.ice > .003f || k == 'L') { glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); use(ice); eye(far, false); bind("N", 0, noise); bind("G", 2, frost); f("gel", k == 'L' ? 1 : v.ice); f("net", k == 'L' ? v.melt : v.thaw); f("fil", v.wires); f("rear", k == 'L' ? 1 : 0); pane(k == 'L' ? rear : panes); }
-        blow(far, false, fo, 1, foD, gl);
+        if (light) {
+            glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_COLOR); use(over); bind("A", 0, mist); f("al", 1); flat();
+            use(air); eye(far, false); bind("N", 0, noise); f("fond", 0);
+        } else blow(far, false, fo, 1, foD, gl);
         if (hot > .01 && k == 'S') {
             int[] w = {120, 140, 165, 190}, l = {70, 80, 105, 140};
             for (int i = 0; i < 4; i++) { plain(255, w[i], l[i], col, i * 3); }
@@ -615,6 +627,30 @@ final class Breeze implements Choreographer.FrameCallback {
             for (float[][] m : new float[][][]{MID, SIDE}) for (int s = 1; s >= -1; s -= 2) { points(m[0], s); glBindVertexArray(0); glDrawArrays(GL_POINTS, 0, 80); }
         }
     }
+    private void camera(int ka) {
+        int kb = pack.table.get(name(v.b) + "b")[6];
+        double z = v.mixed;
+        FloatBuffer c = pack.cams;
+        for (int i = 0; i < 3; i++) P[i] = (float) mix(c.get(ka * 16 + i), c.get(kb * 16 + i), z);
+        for (int i = 0; i < 9; i++) V[i] = (float) mix(c.get(ka * 16 + 3 + i), c.get(kb * 16 + 3 + i), z);
+        tn = (float) mix(c.get(ka * 16 + 12), c.get(kb * 16 + 12), z);
+    }
+
+    /**
+     * The air half as fine: close to the windscreen its ten sheets fill the screen, twice the work of any other journey, and pictures came late (film of 1 January 2027).
+     * Painted half as fine, before the rest, then laid over it in one go: one over another they screen the same way, so nothing changes but the fineness (compared side by side: no difference to be seen).
+     */
+    private void running() {
+        int o = holder(v.mixed > .5 ? v.b : v.a);
+        own = !has[o][2];
+        if (own && !has[o][1]) return;
+        char k = Voyage.files(v.eye.k);
+        camera(pack.table.get(name(v.a) + "b")[6]);
+        frame(mistIn, 0, 0, 640, 272);
+        glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT);
+        blow(tex[o][own ? 0 : 2], false, v.strength(), 1, k == 'T' || k == 'S' ? mix(1, .42, Voyage.cl(v.u())) : 1, Math.max(v.glass.x, v.front.x));
+    }
+
     private void pane(int m) { tint(v.left.x, 1, col, 0); glUniform3fv(at("cg"), 1, col, 0); tint(v.right.x, 1, col, 0); glUniform3fv(at("cd"), 1, col, 0); glBindVertexArray(m); glDrawElements(GL_TRIANGLES, paneCount, GL_UNSIGNED_SHORT, 0); }
 
     private final float[] pts = new float[12];

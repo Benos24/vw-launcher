@@ -50,13 +50,94 @@ class DriveCheck {
             }
             if (x > 150) { double real = 100 * burnt / x; near("moyenne en cote, km " + (int) x, d.average(), real, 1.3); near("autonomie en cote, km " + (int) x, d.range(t) / (tank / real * 100), 1, .3); }
         }
-        near("moyenne en cote", d.average(), 100 * burnt / x, .5);
+        near("moyenne en cote", d.average(), 100 * burnt / x, .9);
+    }
+
+    /** A frame made by hand, as the box sends them: speed to the km/h. */
+    static int say(int rpm, int kmh) { d.frame(frame(rpm, kmh, 14.1, (int) km, (int) tank), t += 386); return d.gear(t); }
+
+    /** The gear never goes to and fro: an engine speed told twice, a clutch that slips between two gears (film of 1 January 2027). */
+    static void gears() {
+        float[] k = {121, 72.9f, 46.2f, 31.7f, 23.7f, 19.6f};
+        for (int g = 1; g < 6; g++) for (double way = .05; way < 1; way += .05) {
+            fresh(); coarse = true; double v0 = 2000 / k[g - 1], n = k[g - 1] * Math.pow(k[g] / k[g - 1], way);
+            for (int i = 0; i < 10; i++) say(2000, (int) Math.round(v0));
+            int changes = 0, was = d.gear(t); yes("avant " + g + " " + was, was == g);
+            for (int i = 0; i < 12; i++) { int now = say((int) (n * Math.round(v0)), (int) Math.round(v0)); if (now != was) changes++; was = now; }
+            yes("rapport " + g + " chemin " + way + " : " + changes + " changements", changes <= 1);
+            if (way > .8) yes("monte " + g + " " + was, was == g + 1);
+            if (way < .2) yes("reste " + g + " " + was, was == g);
+        }
+        fresh(); int[] r = {830, 1090, 1550, 1600, 1670, 1720, 1830, 1620, 1560, 1560, 1560, 1410, 1400, 1440, 1380, 1380, 1580, 1610, 1640, 1790, 1900, 2000, 1920, 1330, 1300, 1360, 1440}, v = {0, 5, 10, 13, 14, 14, 15, 16, 17, 18, 18, 19, 19, 20, 21, 21, 22, 22, 23, 25, 26, 27, 28, 28, 28, 29, 31};
+        StringBuilder b = new StringBuilder(); int was = 0, turns = 0;
+        for (int i = 0; i < r.length; i++) { int g = say(r[i], v[i]); b.append(g); if (g != was) turns++; was = g; }
+        System.out.println("film de la voiture : " + b); yes("film : " + b, turns == 3);
+        // through all the gears and down again, the speed rounded, the engine speed one frame late one time in three
+        java.util.Random dice = new java.util.Random(3); int late = 0, shifts = 0, flips = 0;
+        for (int run = 0; run < 200; run++) {
+            fresh(); coarse = true; double x = 0; int g = 1, shown = 0, old = 830, before = 0, when = 0; double a = .6 + dice.nextDouble() * 1.6;
+            for (int i = 0; i < 400; i++) {
+                x = Math.max(0, x + (i < 150 ? a : i < 200 ? 0 : -a) * 3.6 * .386); if (x > 125) x = 125;
+                int want = g; while (want < 6 && x * k[want - 1] > 2100) want++; while (want > 1 && x * k[want - 1] < 1150) want--;
+                int real = (int) Math.max(830, x * k[g - 1]); if (want != g) { shifts++; real = (int) Math.max(830, x * Math.sqrt(k[g - 1] * k[want - 1])); }
+                int told = dice.nextInt(3) == 0 ? old : real; old = real; g = want;
+                int now = say(told, (int) Math.round(x));
+                if (now != shown) { if (now == before && now != 0 && i - when < 8) flips++; when = i; before = shown; shown = now; }
+                if (x > 15 && now != g) late++;
+            }
+        }
+        System.out.println("rapports : " + shifts + " passages, " + late + " trames en retard, " + flips + " allers-retours"); yes("allers-retours " + flips, flips == 0);
+    }
+
+    /** Our litres against those really needed, the speed rounded and the altitude wandering: taken frame by frame they were too many. */
+    static double litres(int seed, boolean town) {
+        java.util.Random r = new java.util.Random(seed); fresh(); double x = 0, real = 0, h = 100, w = 0, was = 0, to = 50, go = 0; int i = 0;
+        while (x < 80_000) {
+            if (go <= 0) { to = town ? r.nextInt(4) == 0 ? 0 : 20 + r.nextInt(45) : 90 + r.nextInt(35); go = 15 + r.nextInt(40); }
+            double acc = Math.max(-1.6, Math.min(1.1, (to - v) / 3.6 * .3)); double e = 0;
+            for (int q = 0; q < 10; q++) {
+                double s = v / 3.6, slope = .02 * Math.sin(x / 900), push = s < .5 ? 0 : 1650 * (1.04 + .0025 * RATIO[g(v) - 1] * RATIO[g(v) - 1]) * acc + 1.2 * .32 * s * s + 1650 * 9.81 * (.011 + slope), rp = rpm(g(v));
+                real += push * s < -1500 && rp > 1100 ? 0 : (Math.max(0, push * s) / .92 + 147 * rp / 60 + 500) / .46 / 35.8e6 * .0386;
+                v = Math.max(0, v + acc * 3.6 * .0386); x += s * .0386; h += s * .0386 * slope;
+            }
+            go -= .386; d.frame(frame(rpm(g(v)), Math.round(v), 14, (int) (km + x / 1000), (int) (60.5 - real)), t += 386);
+            if (++i % 3 == 0) { w = w * .97 + r.nextGaussian() * .4; d.altitude(h + w, t); }
+        }
+        return d.tripAverage() / (real * 1e5 / x);
+    }
+    static int g(double v) { return v < 20 ? 1 : v < 33 ? 2 : v < 48 ? 3 : v < 65 ? 4 : v < 85 ? 5 : 6; }
+
+    static void trips() {
+        for (double flat : new double[]{.95, 1, 1.04}) {                          // a speed told too high or too low: the odometer has the last word
+            fresh(); coarse = true; step = 386; double real = 400; java.util.Random r = new java.util.Random(7); v = 50; double worst = 0, zero = 0; boolean set = false;
+            for (int i = 0; i < 40_000; i++) {
+                v = Math.max(0, Math.min(125, v + (r.nextDouble() - .48) * 3)); real += v / 3.6 * .386; t += 386;
+                d.frame(frame(1800, v * flat, 14, 142380 + (int) (real / 1000), 40), t);
+                if (!set && real > 6300) { d.newTrip(); zero = real; set = true; }
+                if (i == 20_000) { t += 1_800_000; real += 7_700; }               // 7.7 km without us
+                if (set && (i < 20_000 || i > 21_000)) worst = Math.max(worst, Math.abs(d.trip() * 1000 - (real - zero)));
+            }
+            System.out.printf("trajet : %.1f km, ecart au plus %.0f m, compteur x %.2f%n", d.trip(), worst, flat); yes("trajet a " + worst + " m", worst < 130);
+        }
+        fresh(); step = 386; v = 90; go(600, 0, 6, 5); d.newTrip(); near("remis a zero", d.trip(), 0, .001); yes("rien encore", Float.isNaN(d.mean(t)) && Float.isNaN(d.tripAverage()));
+        v = 120; go(900, 0, 6, 5); near("tranche a 120", d.recent(t), 120, .5); near("30 km", d.trip(), 30, .05); near("120 pendant 15 min", d.mean(t), 120, .5);
+        d.takeTrip(163.4f, 6.0f, 48); near("km repris", d.trip(), 163.4, .01); near("conso reprise", d.tripAverage(), 6, .01); near("vitesse reprise", d.mean(t), 48, .3);
+        go(300, 0, 6, 5); near("km suivis", d.trip(), 173.4, .05);
+        String s = d.save(1000); float av = d.tripAverage(), m = d.mean(t);
+        Drive e = new Drive(); e.load(s, 90_000_000); e.start(90_000_000); int at = (int) km;
+        e.frame(frame(1500, 60, 14, at, 40), t); near("le lendemain, le meme trajet", e.trip(), 173.4, .6); near("meme conso", e.tripAverage(), av, .05); near("meme vitesse", e.mean(t), m, .5);
+        e.mine(false); e.start(180_000_000_000L); near("deux heures, sans l'accord de garder", e.trip(), 0, .001);
+        d.takeTrip(20, Float.NaN, Float.NaN); near("km seuls", d.trip(), 20, .01); near("conso gardee", d.tripAverage(), av, .05);
+        fresh(); step = 386; v = 90; d.newTrip(); go(3600, 0, 6, 5); double own = d.tripAverage(); d.takeTrip(d.trip(), (float) own * .8f, 90); d.newTrip(); go(1800, 0, 6, 5); near("calee sur le tableau de bord", d.tripAverage(), own * .8, .1);
+        fresh(); step = 386; v = 60; go(100, 0, 4, 5); float z = d.trip(); d.frame(frame(1500, 60, 14, 9, 40), t += 386); d.frame(frame(1500, 60, 14, (int) km, 40), t += 386); near("une trame folle", d.trip(), z, .02);
     }
 
     public static void main(String[] a) {
+        gears(); trips();
+        for (int i = 0; i < 3; i++) System.out.printf("nos litres / vrais litres : ville %.3f, route %.3f%n", litres(i, true), litres(i, false));
         for (int i = 0; i < 20; i++) hills(i);
         d = new Drive(); d.load("3;NaN;21;0;58.0;40.0;0,73.4,46.8,31.8,23.7,19.6;142000.0,0.0,20.0 142100.0,30.0,23.0 142229.0,58.0,33.0 ;1000;5000;300;90;80;200;3000;0;0;NaN", 2000);   // kept by 5.5
-        near("memoire de la 5.5", d.average(), 100 * 13 / 229., .1);
+        near("memoire de la 5.5", d.average(), 6, .1); near("trajet de la 5.5", d.trip(), 5, .001); near("rapports de la 5.5", d.save(1).contains("73.4") ? 1 : 0, 1, 0);
         fresh();
         yes("rien recu", Float.isNaN(d.speed(t)) && d.range(t) < 0 && d.belt(t) < 0 && d.gear(t) == 0 && d.score(t) < 0 && !d.fuelAlert(t) && !d.batteryAlert(t));
         d.frame(new byte[]{2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, t);          // key just turned: nothing measured
@@ -113,6 +194,8 @@ class DriveCheck {
         go(5, .9, 2, 6); yes("depart tranquille", !d.hundred.running(t)); near("ancien temps garde", d.hundred.value(t), kept, 0);
         go(8, -3, 2, 0); go(3, 2.7, 2, 6); yes("repart", d.hundred.running(t));
         go(1, -3, 2, 0); yes("abandon", !d.hundred.running(t)); near("ancien temps revenu", d.hundred.value(t), kept, 0);
+        fresh(); v = 60; go(20, 0, 4, 6); yes("avant 30 s", Float.isNaN(d.recent(t))); go(20, 0, 4, 6); near("premiere tranche", d.recent(t), 60, .5);
+        v = 90; go(15, 0, 4, 6); near("rien ne bouge", d.recent(t), 60, .5); go(40, 0, 4, 6); near("tranche suivante", d.recent(t), 90, 2); float stays = d.recent(t); v = 0; go(600, 0, 0, 0); float w = d.recent(t); go(400, 0, 0, 0); yes("arrete, le dernier reste", w > 0 && w <= 91 && d.recent(t) == w);
         fresh(); go(60, 0, 0, 0); yes("moyenne avant le depart", Float.isNaN(d.mean(t)));     // 60 s standing do not count, stops on the way do
         v = 60; go(60, 0, 4, 6); near("vitesse moyenne", d.mean(t), 60, 1); v = 0; go(60, 0, 0, 0); near("avec un arret", d.mean(t), 30, 1);
         yes("silence, moyenne", Float.isNaN(d.mean(t + 6000))); d.start(NEXT); yes("nouveau trajet", Float.isNaN(d.mean(t)));

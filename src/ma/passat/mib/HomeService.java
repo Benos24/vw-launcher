@@ -43,8 +43,10 @@ public class HomeService extends AccessibilityService {
         return false;
     }
 
-    /** Something else (radar, warning, volume panel) lies over this part of the screen. */
-    static boolean systemOver(android.graphics.Rect part, android.graphics.Rect map) {
+    static String over = "";   // the last one found, for the diagnostic
+
+    /** Something else (radar, warning, volume panel) lies over this part of the screen. but: place of a window of ours that is transparent just now, or null. */
+    static boolean systemOver(android.graphics.Rect part, android.graphics.Rect map, android.graphics.Rect but) {
         HomeService s = me;
         if (s == null) return false;
         android.graphics.Rect r = new android.graphics.Rect();
@@ -52,9 +54,12 @@ public class HomeService extends AccessibilityService {
             for (android.view.accessibility.AccessibilityWindowInfo w : s.getWindows()) {
                 if ("VW Launcher".contentEquals(String.valueOf(w.getTitle()))) continue;
                 w.getBoundsInScreen(r);
+                if (r.equals(but)) continue;
                 // the map and its own little windows stay in their tile
                 if (w.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM && r.right <= map.right && r.left >= map.left && r.top >= map.top) continue;
-                if (android.graphics.Rect.intersects(r, part)) return true;
+                if (!android.graphics.Rect.intersects(r, part)) continue;
+                over = (w.getTitle() == null ? "type " + w.getType() : w.getTitle()) + " " + r.toShortString();
+                return true;
             }
         } catch (Exception ignored) { }
         return false;

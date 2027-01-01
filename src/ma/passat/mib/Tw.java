@@ -172,7 +172,7 @@ final class Tw implements ServiceConnection {
     Tw(Context c, Listener l) { this.c = c; this.l = l; }
 
     void keepService() { Apps.prefs(c).edit().putString("service", drive.service.save()).apply(); }
-    private void keepDrive() { driveSavedAt = SystemClock.elapsedRealtime(); Apps.prefs(c).edit().putString("drive", drive.save(System.currentTimeMillis())).apply(); }
+    void keepDrive() { driveSavedAt = SystemClock.elapsedRealtime(); Apps.prefs(c).edit().putString("drive", drive.save(System.currentTimeMillis())).apply(); }
 
     void open() {
         drive.service.load(Apps.prefs(c).getString("service", null));

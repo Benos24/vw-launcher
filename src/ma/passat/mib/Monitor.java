@@ -12,6 +12,7 @@ class Monitor extends Board {
 
     private static int tab;                                  // kept when the screen is rebuilt
     Runnable onService;                                      // long press on the « Service » tile
+    Runnable onTrip;                                         // touched: the trip and its average
     private static final float SERVICE_Y = 215;
     Runnable onState;                                        // the « État » tab comes on screen: the car has to be asked
     int shownTab = -1;                                       // the settings show one tab, whatever the page is on
@@ -22,7 +23,7 @@ class Monitor extends Board {
         super(x, drive);
         slide.set(tab);
         if (drive == null) return;
-        setContentDescription("Conduite et état de la voiture");
+        setContentDescription("Conduite et statut de la voiture");
         GestureDetector g = new GestureDetector(x, new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent e) { return true; }
             @Override public void onLongPress(MotionEvent e) { if (onService != null) { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onService.run(); } }
@@ -177,8 +178,8 @@ class Monitor extends Board {
         gear = e == 0 ? "--" : "" + e;
         range = k < 0 ? "--" : thousands(k);
         instant = n(i, 1);
-        average = n(d.average(), 1);
-        trip = n(d.trip(), d.trip() < 10 ? 1 : 0);
+        average = n(d.tripAverage(), 1);
+        trip = n(d.trip(), 1);
         fuel = l < 0 ? "--" : l + (l < 2 ? " litre" : " litres");
         volts = Float.isNaN(d.volts(now)) ? "--" : n(d.volts(now), 1) + " volts";
         service = d.service.known() ? thousands(Math.max(0, d.service.left())) + " km" : "À régler";
@@ -204,7 +205,7 @@ class Monitor extends Board {
             kept[0].draw(Math.round(open[0] * 1000), -at * 120, 1 - soft(at, .15f, .85f), this::driving);
             kept[1].draw(Math.round(open[1] * 1000), (1 - at) * 120, soft(at, .15f, .9f), this::state);
         }
-        tabs(new String[]{"Conduite", "État"}, new int[]{R.drawable.mo_wheel, R.drawable.mo_state}, new float[]{26, 30}, at);
+        tabs(new String[]{"Conduite", "Statut"}, new int[]{R.drawable.mo_wheel, R.drawable.mo_state}, new float[]{26, 30}, at);
     }
 
     // ---------------------------------------------------------------- what moves: the figures say the truth at once, the rest comes to them

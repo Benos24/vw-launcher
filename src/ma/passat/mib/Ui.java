@@ -1041,6 +1041,41 @@ final class Ui {
 
         String typed() { return field.getText().toString().trim(); }
 
+        private final List<android.widget.EditText> row = new ArrayList<>();
+
+        /** Figures side by side, each under its name. */
+        Dlg figures(String[] names, String[] values) {
+            LinearLayout l = row(c);
+            l.setFocusable(false);
+            for (int i = 0; i < names.length; i++) {
+                LinearLayout k = col(c);
+                TextView t = say(names[i], 19, 700, ink);
+                t.setPadding(px(4), 0, 0, px(8));
+                k.addView(t);
+                android.widget.EditText first = field;
+                field(values[i], "--", android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+                android.widget.EditText e = field;
+                e.setKeyListener(android.text.method.DigitsKeyListener.getInstance("0123456789.,"));   // a comma too
+                e.setSelectAllOnFocus(true);
+                e.setId(View.generateViewId());
+                box.removeView(e);
+                k.addView(e, lp(-1, 76));
+                if (i > 0) field = first;
+                row.add(e);
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+                p.leftMargin = px(i == 0 ? 0 : 16);
+                l.addView(k, p);
+            }
+            for (int i = 0; i + 1 < row.size(); i++) { row.get(i).setNextFocusForwardId(row.get(i + 1).getId()); row.get(i).setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_NEXT | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI); }
+            l.setPadding(0, px(14), 0, 0);
+            box.addView(l, lp(-1, -2));
+            wide = 900;
+            return this;
+        }
+
+        /** NaN when nothing, or nothing like a number, was typed there. */
+        float figure(int i) { try { return Float.parseFloat(row.get(i).getText().toString().trim().replace(',', '.')); } catch (NumberFormatException e) { return Float.NaN; } }
+
         /** A choice with its icon; two on each line. */
         Dlg card(int icon, String name, String detail, Runnable r) {
             ImageView i = new ImageView(c);

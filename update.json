@@ -1,5 +1,5 @@
 {
-  "version": "5.5.3",
-  "apk": "releases/VW-Launcher-5.5.3.apk",
-  "notes": "• Volume : la bonne chanson, la bonne pochette et une carte à jour derrière la barre\n• Diagnostic : tout tient sur une seule photo"
+  "version": "5.5.5",
+  "apk": "releases/VW-Launcher-5.5.5.apk",
+  "notes": "• Boîte DSG : le rapport ne va et vient plus\n• Trajet : touchez-le pour le remettre à 0 ou recopier celui du tableau de bord\n• Consommation : même trajet que le tableau de bord, réglable\n• Performance : plus réactive, 0 à 100 à droite, vitesse moyenne toutes les 30 secondes\n• Climatisation : zoom du pare-brise allégé\n• Volume : image toujours à jour"
 }

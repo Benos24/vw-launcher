@@ -634,7 +634,7 @@ public class SettingsActivity extends Activity {
             choice(left, "Tuile musique", "media_top", false, new Object[]{true, false}, "En haut", "En bas");
             choice(left, "Sa couleur", "media_own", false, new Object[]{false, true}, "Celle du thème", "Celle de la source");
         } else if (n == 4) {
-            stack(main, "Conduite, État, Infos", "car_page", 0, new Object[]{0, 1}, "Voiture en 3D", "Tuiles");
+            stack(main, "Conduite, Statut, Infos", "car_page", 0, new Object[]{0, 1}, "Voiture en 3D", "Tuiles");
             if (num("car_page", 0) == 1) tiles(main, left);
         } else if (n == 5) {
             stack(main, "Jauges", "mon_dial", Dials.METAL, new Object[]{0, 1}, "Relief", "Sport");

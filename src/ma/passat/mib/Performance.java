@@ -51,7 +51,8 @@ final class Performance extends Dials {
         // the time from 0 to 100 is rubbed out by a long press on its tile
         press = new GestureDetector(x, new GestureDetector.SimpleOnGestureListener() {
             @Override public void onLongPress(MotionEvent e) {
-                if (moved != null || page != 0 || !pages.still() || y(e) < tileY() || y(e) > tileY() + tileH() || x(e) < tileX(1) || x(e) > tileX(1) + tileW()) return;
+                if (moved != null || page != 0 || !pages.still() || y(e) < tileY() || y(e) > tileY() + tileH()) return;
+                if (x(e) < tileX(3) || x(e) > tileX(3) + tileW()) return;
                 drive.hundred.clear();
                 erased = SystemClock.elapsedRealtime() + 1800;   // said in its tile: a message of Android lies under the whole screen
                 readAt = 0;
@@ -188,7 +189,7 @@ final class Performance extends Dials {
     static void heading(float deg) { heading = deg; }
     static void height(float metres) { height = metres; heightAt = SystemClock.elapsedRealtime(); }
 
-    private static final float[] SLOW = {.18f, .12f, .18f, .08f, .3f, .7f, .6f};   // seconds each needle takes to follow
+    private static final float[] SLOW = {.11f, .09f, .11f, .06f, .3f, .5f, .5f};   // seconds each needle takes to follow
     private boolean running;
     private float toHome;                                    // last place told to the home screen
     private long drawnAt, readAt, slowAt;
@@ -272,9 +273,9 @@ final class Performance extends Dials {
         Drive d = drive;
         hundred = now < erased ? GONE : n(d.hundred.value(now), 1);
         timing = d.hundred.running(now);
-        mean = n(d.mean(now), 1);
+        mean = n(d.recent(now), 0);
         score = d.score(now) < 0 ? "--" : "" + d.score(now);
-        if (now - slowAt >= 300) {
+        if (now - slowAt >= 200) {
             slowAt = now;
             speed = n(d.speedNow(now), 0);
             up = n(d.climbed(now), 0);
@@ -402,9 +403,9 @@ final class Performance extends Dials {
             float w = s < 0 ? 0 : Math.abs(swap[s].p), a = soft(w, .08f, .52f), b = soft(w, .48f, .92f);
             fourth(order[3], one * (1 - a), out - 10 * a);
             if (s >= 0) fourth(order[s], one * b, out + 10 * (1 - b));
-            tile(1, R.drawable.mo_chrono, "0 à 100 km/h", hundred, "s", VIOLET, one, out, timing || hundred == GONE);
-            tile(2, R.drawable.mo_perf, "Vitesse moyenne", mean, "km/h", CYAN, one, out, false);
-            tile(3, R.drawable.mo_leaf, "Note de conduite", score, "sur 100", GREEN, one, out, false);
+            tile(1, R.drawable.mo_perf, "Vitesse moyenne", mean, "km/h", CYAN, one, out, false);
+            tile(2, R.drawable.mo_leaf, "Note de conduite", score, "sur 100", GREEN, one, out, false);
+            tile(3, R.drawable.mo_chrono, "0 à 100 km/h", hundred, "s", VIOLET, one, out, timing || hundred == GONE);   // last: empty until the car has really done it
         }
         if (two > 0) {
             float in = 10 * (1 - two);
@@ -519,7 +520,7 @@ final class Performance extends Dials {
     private float top0() { return -top(); }
 
     private void sample() {
-        hundred = "10,4"; mean = "54,2"; score = "82"; speed = "87"; up = "120"; down = "45"; top = "512";
+        hundred = "10,4"; mean = "54"; score = "82"; speed = "87"; up = "120"; down = "45"; top = "512";
         for (int i = 0; i < 4; i++) slow[i] = shown(i);
     }
 

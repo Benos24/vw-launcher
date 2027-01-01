@@ -16,7 +16,7 @@ final class Sheet {
     private final View view;
     private final WindowManager.LayoutParams lp;
     private boolean added, parked, covered;
-    private final Rect at = new Rect();
+    final Rect at = new Rect();
     private final boolean named;   // Android gives the service the name of the windows of the service only
     private int asked;
     private static final java.util.ArrayList<Sheet> UNNAMED = new java.util.ArrayList<>();

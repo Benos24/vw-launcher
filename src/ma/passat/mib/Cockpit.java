@@ -66,7 +66,8 @@ final class Cockpit extends Monitor {
             @Override public void onLongPress(MotionEvent e) { if (onService != null) { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onService.run(); } }
             @Override public boolean onSingleTapUp(MotionEvent e) {
                 float a = x(e), b = y(e);
-                if (a < 212 && b >= 98 && b < 350) go((int) ((b - 98) / 84));
+                if (tour.tab == 0 && onTrip != null && a > 505 && a < 995 && b > 525 && b < 616) onTrip.run();   // « Trajet », « Consommation »
+                else if (a < 212 && b >= 98 && b < 350) go((int) ((b - 98) / 84));
                 else if (tour.tab == 2 && a > 910 && a < 1250 && b > 532 && b < 612) { tour.view = Tour.VIEWS.charAt(Math.max(0, Math.min(3, (int) ((a - 920) / 79.5f)))); invalidate(); }
                 return true;
             }
@@ -130,7 +131,7 @@ final class Cockpit extends Monitor {
         braking += (slow - braking) * (1 - (float) Math.exp(-dt * 7));
         if (Math.abs(slow - braking) < .01f) braking = slow;
         int g = drive.gear(now);
-        boolean shown = g > 0 && v >= 2;
+        boolean shown = g > 0;
         float p0 = pillAt, p1 = pillOn;
         if (g > 0) { if (pillOn < .02f) pillAt = g; pillAt += (g - pillAt) * (1 - (float) Math.exp(-dt * 16)); if (Math.abs(g - pillAt) < .004f) pillAt = g; }
         pillOn += ((shown ? 1 : 0) - pillOn) * (1 - (float) Math.exp(-dt * 10));
@@ -414,7 +415,7 @@ final class Cockpit extends Monitor {
             boolean on = Math.abs(i - tour.menu) < .5f;
             int col = on ? onAccent : mix(INK);
             glyph(i == 0 ? R.drawable.mo_wheel : i == 1 ? R.drawable.mo_state : R.drawable.mo_info, 42, Y + 36 + i * 84, i == 0 ? 28 : 31, col);
-            text(i == 0 ? "Conduite" : i == 1 ? "État" : "Infos", 74, Y + 43.5f + i * 84, 21, on ? 700 : 600, col);
+            text(i == 0 ? "Conduite" : i == 1 ? "Statut" : "Infos", 74, Y + 43.5f + i * 84, 21, on ? 700 : 600, col);
         }
     }
 
@@ -642,15 +643,14 @@ final class Cockpit extends Monitor {
         middle("Rapport", 1190, 466, 17, 600, words);
         float e = veil;
         if (pillOn > .01f) { float y = 192 + (6 - pillAt) * 46; veil = e * pillOn; box(1167, y - 22.5f, 46, 45, 11, accent); }
-        int g = drive.gear(SystemClock.elapsedRealtime());
         for (int i = 1; i <= 6; i++) {
-            boolean on = i == g && at[1] >= 2;
-            veil = e * (on ? 1 : .8f);
-            middle("" + i, 1190, 192 + (6 - i) * 46 + (on ? 11.5f : 9.5f), on ? 33 : 27, 700, on ? Ui.mix(words, onAccent, Tour.clip(pillOn)) : words);   // readable before its square is there
+            float on = pillOn * Tour.clip(1 - Math.abs(i - pillAt));   // grows and shrinks with the square that passes: figure and square are one thing
+            veil = e * (.8f + .2f * on);
+            middle("" + i, 1190, 192 + (6 - i) * 46 + 9.5f + 2 * on, 27 + 6 * on, 700, Ui.mix(words, onAccent, on));
         }
         figure(0, R.drawable.mo_range, "Autonomie", range, "km", 268, oc);
         figure(1, R.drawable.mo_trip, "Trajet", trip, "km", 520, oc);
-        figure(2, R.drawable.mo_leaf, "Moyenne", average, "l/100", 768, oc);
+        figure(2, R.drawable.mo_conso, "Consommation", average, "l/100", 768, oc);
         figure(3, R.drawable.mo_engine, "Régime", rpm, "tr/min", 1010, oc);
         veil = was;
     }

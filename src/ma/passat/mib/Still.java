@@ -67,6 +67,8 @@ final class Still extends View {
         invalidate();
     }
 
+    boolean hasBefore() { return before != null; }
+
     void clear() {
         if (last != null) last.recycle();
         if (before != null) before.recycle();

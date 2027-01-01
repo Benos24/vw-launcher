@@ -1124,7 +1124,7 @@ public class MainActivity extends Activity {
 
     /** Always there, as on the original screen: opens Conduite / État at once, and goes back with a second press. */
     private View statusButton() {
-        FrameLayout f = (FrameLayout) barIcon(R.drawable.mib_car, 44, "État de la voiture", v -> carStatus());
+        FrameLayout f = (FrameLayout) barIcon(R.drawable.mib_car, 44, "Statut de la voiture", v -> carStatus());
         f.setLayoutParams(new LinearLayout.LayoutParams(px(76), -1));
         statusLit = new View(this);
         statusLit.setBackground(new Duo(box(veil(accent, 0x33), 16, 0, 0), box(veil(dayAccent(), 0x29), 16, 0, 0), true));
@@ -1255,6 +1255,7 @@ public class MainActivity extends Activity {
         monitor.tile = prefs.getInt("mon_tile", Monitor.NEON);
         monitor.onState = tw::askState;
         monitor.onService = this::service;
+        monitor.onTrip = this::trip;
         monitor.prepare();
         homePages = new View[]{homeTiles(), homeCar(), monitor};
         int at = perfOn && perf != null ? perf.page() : 0;   // the home screen drawn again under it: same page
@@ -3030,16 +3031,19 @@ public class MainActivity extends Activity {
             android.graphics.Rect row = new android.graphics.Rect(map.right, px(88), all.right, p[1] + tilesRow.getHeight() + px(7));
             int head = map.top;
             map.top = px(88);
-            if (covered(all, map)) { again("fenêtre"); return; }
+            android.graphics.Rect clear = volumeLeaving && stillSheet != null ? stillSheet.at : null;   // the old picture has just melted away
+            if (covered(all, map, clear)) { again(HomeService.over); return; }
             long at = SystemClock.elapsedRealtime();
             String song = songSeen;
             HomeService.picture(b -> {
                 shotTook = SystemClock.elapsedRealtime() - at;
                 if (b == null) { if (s == still && !volumeFrozen) again("Android"); return; }
-                if (s != still || !shootable() || covered(all, map)) { b.recycle(); if (s == still && !volumeFrozen) again("bougé"); return; }
+                if (s != still || !shootable() || covered(all, map, clear)) { b.recycle(); if (s == still && !volumeFrozen) again("bougé"); return; }
                 refusedAt = 0;
+                shotRefused = "";
                 songShot = song;
                 s.take(b, map, row, head);
+                if (volumeLeaving && volumeFrozen) hold(true);
             });
         }
         private void again(String why) {
@@ -3048,8 +3052,8 @@ public class MainActivity extends Activity {
             ui.postDelayed(this, 400);
         }
         /** Something of the unit or of another app over the tiles. One that stays, and is no panel, must not keep an old picture for good. */
-        private boolean covered(android.graphics.Rect all, android.graphics.Rect map) {
-            if (!HomeService.systemOver(all, map)) return false;
+        private boolean covered(android.graphics.Rect all, android.graphics.Rect map, android.graphics.Rect but) {
+            if (!HomeService.systemOver(all, map, but)) return false;
             long now = SystemClock.elapsedRealtime();
             if (refusedAt == 0) refusedAt = now;
             return now - refusedAt < 4000 || HomeService.unitOver(all) != null;
@@ -3058,7 +3062,7 @@ public class MainActivity extends Activity {
 
     /** The tiles page, at rest, with nothing of ours over it. */
     private boolean shootable() {
-        return !paused && !popups.open() && !leaving() && still.veil == null && homePage == 0 && !covered() && !(touching && SystemClock.elapsedRealtime() - touchedAt < 8000) && !volumeFrozen && !tw.reversing && !pulling && !Ui.dialogOpen() && !Turn.on() && (toDay == null || !toDay.isRunning())
+        return !paused && !popups.open() && !leaving() && still.veil == null && homePage == 0 && !covered() && !(touching && SystemClock.elapsedRealtime() - touchedAt < 8000) && (!volumeFrozen || volumeLeaving) && !tw.reversing && !pulling && !Ui.dialogOpen() && !Turn.on() && (toDay == null || !toDay.isRunning())
                 && drawer != null && drawer.getVisibility() != View.VISIBLE && homePages[1].getTranslationX() > homePager.getWidth() - 2;
     }
 
@@ -3137,15 +3141,20 @@ public class MainActivity extends Activity {
     /** For how long the unit's panel may still lie under our volume. */
     private int panelLeft() { return !volumeOpen || tw.level < 0 ? 0 : (int) (Math.max(panelUntil, ownUntil + 1750) - SystemClock.elapsedRealtime()); }
 
+    private int shotUses, shotOld;
+    private String shotWhy = "";     // what had kept the worst one from being renewed
     private int shotAge, shotWorst;  // of the picture shown during the volume, for the diagnostic
 
     /** Before the unit opens its panel. */
     private void freeze() {
         if (volumeFrozen && !volumeLeaving) return;
+        if (volumeLeaving && still != null && still.age() < 30 && still.hasBefore()) { still.stepBack(); songShot = ""; }   // taken as the unit's panel opened: it may be on it
         volumeFrozen = true;
-        if (homePage == 0 && !covered() && still != null && still.ready() && still.veil == null) {
+        if (homePage == 0 && !covered() && !popups.open() && still != null && still.ready() && still.veil == null) {   // where it will be seen
             shotAge = (int) still.age();
-            shotWorst = Math.max(shotWorst, shotAge);
+            shotUses++;
+            if (shotAge > 2000) shotOld++;
+            if (shotAge > shotWorst) { shotWorst = shotAge; shotWhy = shotRefused; }
             if (mediaTop && !songShot.equals(songSeen)) still.row(this::drawRow, true);   // at least the right song
         }
         hold(true);
@@ -3223,10 +3232,23 @@ public class MainActivity extends Activity {
                     && HomeService.unitOver(new android.graphics.Rect(0, px(88), getResources().getDisplayMetrics().widthPixels, px(220))) != null) { ui.postDelayed(this, 60); return; }
             VolumeBar v = volumeBar;
             volumeLeaving = true;
-            if (still != null) still.animate().alpha(0).setDuration(220).start();
+            renewStill();
             v.animate().alpha(0).setDuration(220).withEndAction(() -> { if (v.held) { volumeLeaving = false; v.setAlpha(1); hold(volumeFrozen); } else if (v == volumeBar) volumeGone(); }).start();
         }
     };
+
+    /**
+     * The panel of the unit is closed: the picture steps aside for the time of a new one, then covers the page again until our bar is gone.
+     * With one step of the wheel after another, the picture of the first came back each time (up to 15 s old).
+     */
+    private void renewStill() {
+        if (still == null) return;
+        still.animate().cancel();
+        still.setAlpha(0);
+        shootSoon(120);
+        Runnable seen = () -> { if (volumeLeaving) shootSoon(34); };   // drawn without it, and on the screen
+        if (android.os.Build.VERSION.SDK_INT >= 29 && still.isAttachedToWindow()) still.getViewTreeObserver().registerFrameCommitCallback(() -> ui.post(seen));
+    }
 
     private void volumeGone() {
         if (!volumeOpen) return;
@@ -3445,6 +3467,24 @@ public class MainActivity extends Activity {
                     try { s.set(Integer.parseInt(d.typed())); tw.keepService(); } catch (NumberFormatException e) { toast(this, "Aucun kilométrage saisi"); }
                 }).show();
     }
+
+    /** « Trajet » touched: back to 0 with the one of the dashboard, or taken over from it. */
+    private void trip() {
+        Drive d = tw.drive;
+        Ui.Dlg w = new Ui.Dlg(this, "Trajet");
+        w.corner(0, d.mine() ? "Après 2 h d'arrêt : continue" : "Après 2 h d'arrêt : repart à 0", () -> { d.mine(!d.mine()); tw.keepDrive(); trip(); });
+        w.figures(new String[]{"Distance, km", "Consommation, l/100"}, new String[]{figure(d.trip()), figure(d.tripAverage())})
+                .key("Annuler", null).key("Remettre à 0", () -> { d.newTrip(); tw.keepDrive(); })
+                .mainKey("Enregistrer", () -> {
+                    float km = w.figure(0), l = w.figure(1);
+                    if (!(km >= 0 && km < 10_000)) { toast(this, "Aucune distance saisie"); return; }
+                    // what was not changed is not typed: the exact figures stay behind the rounded ones
+                    boolean same = figure(km).equals(figure(d.trip()));
+                    d.takeTrip(same ? d.trip() : km, l >= 1 && l <= 30 && !figure(l).equals(figure(d.tripAverage())) ? l : Float.NaN, Float.NaN);
+                    tw.keepDrive();
+                }).show();
+    }
+    private static String figure(float f) { return Float.isNaN(f) ? "" : String.format(Locale.FRANCE, "%.1f", f); }
 
     private void serviceDone() {
         new Ui.Dlg(this, "Vidange faite ?").message("Le compteur repart à 10 000 km.")
@@ -4328,7 +4368,7 @@ public class MainActivity extends Activity {
 
     /** Shown by the settings screen; kept in preferences because it lives in another activity. */
     private void saveReport() {
-        prefs.edit().putString("report", tw.report() + players() + keyOff.report() + "\n\nMONITEUR\n" + tw.carReport() + "\nAltitude GPS - mer : " + (geoidKnown ? Math.round(geoid) + " m" : "inconnue") + "\n" + popups.report() + "\n" + Turn.report() + "\n" + Flow.report() + "\nImage du volume : " + shotAge + " ms, au pire " + shotWorst + ", prise en " + shotTook + " ms" + (shotRefused.isEmpty() ? "" : ", refus " + shotRefused) + Breeze.report() + "\n\nNAVIGATION\n" + nav.report() + "\nFenêtres libres : " + freeformSupported() + "  pages au-dessus de la carte : " + (carSheet != null)
+        prefs.edit().putString("report", tw.report() + players() + keyOff.report() + "\n\nMONITEUR\n" + tw.carReport() + "\nAltitude GPS - mer : " + (geoidKnown ? Math.round(geoid) + " m" : "inconnue") + "\n" + popups.report() + "\n" + Turn.report() + "\n" + Flow.report() + "\nImage du volume : " + shotAge + " ms, vieille " + shotOld + " fois sur " + shotUses + ", au pire " + shotWorst + (shotWhy.isEmpty() ? "" : " (" + shotWhy + ")") + ", prise en " + shotTook + " ms" + Breeze.report() + "\n\nNAVIGATION\n" + nav.report() + "\nFenêtres libres : " + freeformSupported() + "  pages au-dessus de la carte : " + (carSheet != null)
                 + "\n\nJour / nuit : launcher " + (day ? "jour" : "nuit") + ", Android " + (androidNight() ? "nuit" : "jour") + ", GPS " + (prefs.getBoolean("gps_night", true) ? "suit" : "libre") + ", thèmes d'origine " + (Tw.themed(this) ? "actifs" : "non") + "\nMétéo : " + weatherState
                 + "\n\nÉcran : Android " + android.os.Build.VERSION.RELEASE + " (niveau " + android.os.Build.VERSION.SDK_INT + ")  " + android.os.Build.DISPLAY).apply();
     }
