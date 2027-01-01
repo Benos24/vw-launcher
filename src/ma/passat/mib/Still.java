@@ -76,7 +76,9 @@ final class Still extends View {
     }
 
     /** The tiles painted again in screen coordinates: their colours changed since the picture. */
-    void row(java.util.function.Consumer<Canvas> painter) {
+    void row(java.util.function.Consumer<Canvas> painter) { row(painter, false); }
+    /** atOnce: nothing of the picture's own tiles is to be seen, not even while they melt. */
+    void row(java.util.function.Consumer<Canvas> painter, boolean atOnce) {
         if (row.isEmpty()) return;
         was = painted ? now : null;
         now = Bitmap.createBitmap(row.right - map.left, row.height(), Bitmap.Config.ARGB_8888);   // the strip of background over the map too
@@ -88,7 +90,7 @@ final class Still extends View {
         c.clipRect(map.left, head, map.right, row.bottom);
         c.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR);
         painted = true;
-        nowAt = android.os.SystemClock.uptimeMillis();
+        nowAt = android.os.SystemClock.uptimeMillis() - (atOnce ? 1000 : 0);
         invalidate();
     }
 

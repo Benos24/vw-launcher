@@ -220,6 +220,7 @@ public class MainActivity extends Activity {
         if (nav != null && nav.shown && !topResumed) getWindow().addFlags(f); else getWindow().clearFlags(f);
     }
 
+    private long touchedAt;
     private final Runnable replaceNav = () -> {
         if (navHeld() || touching || paused || !topResumed || !nav.shown) return;
         nav.shown = false;
@@ -1631,6 +1632,7 @@ public class MainActivity extends Activity {
         // gets a cancel (no tap, no long-press menu), and the page is chosen on release, so slow swipes work too.
         @Override public boolean dispatchTouchEvent(MotionEvent e) {
             boolean first = e.getActionMasked() == MotionEvent.ACTION_DOWN;
+            touchedAt = SystemClock.elapsedRealtime();
             if (first) over = perfOn && perfUp();   // on its way down, it lets the finger through
             if (over && !first) {   // that page reads its own gestures
                 if (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL) touching = false;
@@ -3002,19 +3004,22 @@ public class MainActivity extends Activity {
         String s = cur == null ? "" : cur.pkg + cur.title + cur.artist + cur.playing + (cur.art != null);
         boolean same = s.equals(songSeen);
         songSeen = s;
-        if (same || !mediaTop || !volumeFrozen || still == null || !still.ready()) return;
+        if (same || still == null) return;
+        if (!volumeFrozen) { if (!paused && shotTook > 0) shootSoon(400); return; }   // the picture shows the song of before
+        if (!mediaTop || !still.ready()) return;
         tilesRow.post(() -> { if (volumeFrozen && still != null && still.ready() && mediaTop) still.row(this::drawRow); });
     }
-    private long shotTook;
+    private long shotTook, refusedAt;
+    private String songShot = "", shotRefused = "";    // what the tiles of the picture say; why there was no newer one
 
-    /** One second between two pictures; three where the unit is slow at it. */
+    /** One second between two pictures; three where the unit is slow at it. Refused, it is asked again soon: three seconds more left the last drive on the screen (film of 1 January 2027). */
     private final Runnable shoot = new Runnable() {
         @Override public void run() {
             ui.removeCallbacks(this);
             if (paused || stillSheet == null) return;   // onResume starts it again
             ui.postDelayed(this, shotTook > 100 ? 3000 : 1000);
             Still s = still;
-            if (!shootable() || tilesRow == null) return;
+            if (!shootable() || tilesRow == null) { if (!volumeFrozen) again("page"); return; }
             View tile = ((ViewGroup) homePages[0]).getChildAt(0);   // the map, its drawing or a widget
             int[] at0 = new int[2];
             tile.getLocationOnScreen(at0);
@@ -3025,21 +3030,36 @@ public class MainActivity extends Activity {
             android.graphics.Rect row = new android.graphics.Rect(map.right, px(88), all.right, p[1] + tilesRow.getHeight() + px(7));
             int head = map.top;
             map.top = px(88);
-            if (HomeService.systemOver(all, map)) return;
+            if (covered(all, map)) { again("fenêtre"); return; }
             long at = SystemClock.elapsedRealtime();
+            String song = songSeen;
             HomeService.picture(b -> {
                 shotTook = SystemClock.elapsedRealtime() - at;
-                if (b == null) return;
-                if (s != still || !shootable() || HomeService.systemOver(all, map)) { b.recycle(); return; }
+                if (b == null) { if (s == still && !volumeFrozen) again("Android"); return; }
+                if (s != still || !shootable() || covered(all, map)) { b.recycle(); if (s == still && !volumeFrozen) again("bougé"); return; }
+                refusedAt = 0;
+                songShot = song;
                 s.take(b, map, row, head);
             });
+        }
+        private void again(String why) {
+            if (homePage == 0) shotRefused = why;
+            ui.removeCallbacks(this);
+            ui.postDelayed(this, 400);
+        }
+        /** Something of the unit or of another app over the tiles. One that stays, and is no panel, must not keep an old picture for good. */
+        private boolean covered(android.graphics.Rect all, android.graphics.Rect map) {
+            if (!HomeService.systemOver(all, map)) return false;
+            long now = SystemClock.elapsedRealtime();
+            if (refusedAt == 0) refusedAt = now;
+            return now - refusedAt < 4000 || HomeService.unitOver(all) != null;
         }
     };
 
     /** The tiles page, at rest, with nothing of ours over it. */
     private boolean shootable() {
-        return !paused && !popups.open() && !leaving() && still.veil == null && homePage == 0 && !covered() && !touching && !volumeFrozen && !tw.reversing && !pulling && !Ui.dialogOpen() && !Turn.on() && (toDay == null || !toDay.isRunning())
-                && drawer != null && drawer.getVisibility() != View.VISIBLE && homePages[1].getTranslationX() >= homePager.getWidth();
+        return !paused && !popups.open() && !leaving() && still.veil == null && homePage == 0 && !covered() && !(touching && SystemClock.elapsedRealtime() - touchedAt < 8000) && !volumeFrozen && !tw.reversing && !pulling && !Ui.dialogOpen() && !Turn.on() && (toDay == null || !toDay.isRunning())
+                && drawer != null && drawer.getVisibility() != View.VISIBLE && homePages[1].getTranslationX() > homePager.getWidth() - 2;
     }
 
     private void shootSoon(int ms) { ui.removeCallbacks(shoot); ui.postDelayed(shoot, ms); }
@@ -3051,6 +3071,7 @@ public class MainActivity extends Activity {
     private void hold(boolean on) {
         if (stillSheet == null) return;
         still.animate().cancel();
+        if (fading) { fading = false; ui.removeCallbacks(unveil); ui.post(unveil); }   // stopped on its way out, the veil stayed for good and no picture was taken any more
         still.setAlpha(1);
         boolean show = on && still.ready() && (carSheet != null || homePage == 0 && !covered() && !menuOpen() && !Ui.dialogOpen());
         if (still.held != show) { still.held = show; if (still.veil != null) still.invalidate(); }
@@ -3089,13 +3110,14 @@ public class MainActivity extends Activity {
         return true;
     }
 
+    private boolean fading;         // the veil is going
     private final Runnable unveil = this::unveil;
 
     private void unveil() {
         if (shrinking || stillSheet == null || still.veil == null || passing != null) return;
         if (coming()) { ui.postDelayed(unveil, 60); return; }
         if (volumeFrozen) veil(false);
-        else still.animate().alpha(0).setDuration(140).withEndAction(() -> veil(false)).start();
+        else { fading = true; still.animate().alpha(0).setDuration(140).withEndAction(() -> { fading = false; veil(false); }).start(); }
     }
 
     /** A window or the menu opens: without pages in windows of their own, it would lie under the picture. */
@@ -3115,10 +3137,17 @@ public class MainActivity extends Activity {
     /** For how long the unit's panel may still lie under our volume. */
     private int panelLeft() { return !volumeOpen || tw.level < 0 ? 0 : (int) (Math.max(panelUntil, ownUntil + 1750) - SystemClock.elapsedRealtime()); }
 
+    private int shotAge, shotWorst;  // of the picture shown during the volume, for the diagnostic
+
     /** Before the unit opens its panel. */
     private void freeze() {
         if (volumeFrozen && !volumeLeaving) return;
         volumeFrozen = true;
+        if (homePage == 0 && !covered() && still != null && still.ready() && still.veil == null) {
+            shotAge = (int) still.age();
+            shotWorst = Math.max(shotWorst, shotAge);
+            if (mediaTop && !songShot.equals(songSeen)) still.row(this::drawRow, true);   // at least the right song
+        }
         hold(true);
     }
 
@@ -4299,7 +4328,7 @@ public class MainActivity extends Activity {
 
     /** Shown by the settings screen; kept in preferences because it lives in another activity. */
     private void saveReport() {
-        prefs.edit().putString("report", tw.report() + players() + keyOff.report() + "\n" + Turn.report() + "\n" + Flow.report() + Breeze.report() + "\n\nMONITEUR\n" + tw.carReport() + "\nAltitude GPS - mer : " + (geoidKnown ? Math.round(geoid) + " m" : "inconnue") + "\n" + popups.report() + "\n\nNAVIGATION\n" + nav.report() + "\nFenêtres libres : " + freeformSupported() + "  pages au-dessus de la carte : " + (carSheet != null)
+        prefs.edit().putString("report", tw.report() + players() + keyOff.report() + "\n\nMONITEUR\n" + tw.carReport() + "\nAltitude GPS - mer : " + (geoidKnown ? Math.round(geoid) + " m" : "inconnue") + "\n" + popups.report() + "\n" + Turn.report() + "\n" + Flow.report() + "\nImage du volume : " + shotAge + " ms, au pire " + shotWorst + ", prise en " + shotTook + " ms" + (shotRefused.isEmpty() ? "" : ", refus " + shotRefused) + Breeze.report() + "\n\nNAVIGATION\n" + nav.report() + "\nFenêtres libres : " + freeformSupported() + "  pages au-dessus de la carte : " + (carSheet != null)
                 + "\n\nJour / nuit : launcher " + (day ? "jour" : "nuit") + ", Android " + (androidNight() ? "nuit" : "jour") + ", GPS " + (prefs.getBoolean("gps_night", true) ? "suit" : "libre") + ", thèmes d'origine " + (Tw.themed(this) ? "actifs" : "non") + "\nMétéo : " + weatherState
                 + "\n\nÉcran : Android " + android.os.Build.VERSION.RELEASE + " (niveau " + android.os.Build.VERSION.SDK_INT + ")  " + android.os.Build.DISPLAY).apply();
     }

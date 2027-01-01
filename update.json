@@ -1,5 +1,5 @@
 {
-  "version": "5.5.2",
-  "apk": "releases/VW-Launcher-5.5.2.apk",
-  "notes": "• Clim : animation régulière, moins de saccades\n• CarPlay : pochette du morceau dans la tuile et le lecteur du haut\n• Volume à 10 à chaque démarrage"
+  "version": "5.5.3",
+  "apk": "releases/VW-Launcher-5.5.3.apk",
+  "notes": "• Volume : la bonne chanson, la bonne pochette et une carte à jour derrière la barre\n• Diagnostic : tout tient sur une seule photo"
 }
