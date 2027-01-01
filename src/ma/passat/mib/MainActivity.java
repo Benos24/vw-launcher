@@ -1695,7 +1695,7 @@ public class MainActivity extends Activity {
                 float k = getWidth() / 1280f;
                 c.scale(k, k);
                 c.translate(0, -88);
-                Stage.home(MainActivity.this, c, light);
+                Stage.home(MainActivity.this, c, accent, dayAccent(), light);
             }
         };
         carScene.setContentDescription("Volkswagen Passat CC");

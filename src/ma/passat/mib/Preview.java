@@ -139,7 +139,7 @@ final class Preview extends View {
     private void car(int ink) {
         c.save();
         c.clipRect(0, 88, 1280, 632);
-        Stage.home(getContext(), c, day ? 1 : 0);
+        Stage.home(getContext(), c, accent, accent, day ? 1 : 0);
         c.restore();
         if (!title.isEmpty()) says(title, 898, 194, 40, 500, ink);
         says(h24 ? "13:50" : "1:50", 236, 330, 130, 600, ink);

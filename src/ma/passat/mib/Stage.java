@@ -34,8 +34,8 @@ final class Stage {
     }
 
     /** The car page: his CC in 3D on the squared floor of Infos. Whole pictures (night, night with its headlights, day), 1:1 on the screen of the car. */
-    private static final int[] SCENE = {R.drawable.home_night, R.drawable.home_lit, R.drawable.home_day};
-    private static final Bitmap[] SCENES = new Bitmap[3];
+    private static final int[] SCENE = {R.drawable.home_night, R.drawable.home_lit, R.drawable.home_day, R.drawable.home_lines};
+    private static final Bitmap[] SCENES = new Bitmap[4];
     private static final RectF PLACE = new RectF(0, 78, 1280, 642);
 
     private static Bitmap scene(Context x, int i) {
@@ -52,16 +52,22 @@ final class Stage {
     static boolean lit() { return lit(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)); }
 
     /** In the pixels of the 1280 x 720 screen. day: 0 at night, 1 by day, between the two while the mode changes. */
-    static void home(Context x, Canvas c, float day) {
+    static void home(Context x, Canvas c, int night, int byDay, float day) {
         if (day < 1) c.drawBitmap(scene(x, lit() ? 1 : 0), null, PLACE, p);
-        if (day <= 0) return;
-        p.setAlpha(Math.round(255 * day));
-        c.drawBitmap(scene(x, 2), null, PLACE, p);
+        if (day > 0) {
+            p.setAlpha(Math.round(255 * day));
+            c.drawBitmap(scene(x, 2), null, PLACE, p);
+        }
+        // the lines of the floor: a hint of the colour chosen
+        p.setColorFilter(new PorterDuffColorFilter(Ui.mix(Ui.mix(night, 0xFFFFFFFF, .2f), Ui.mix(byDay, 0xFF14283A, .2f), day), PorterDuff.Mode.SRC_IN));
+        p.setAlpha(Math.round(255 * (.36f - .04f * day)));
+        c.drawBitmap(scene(x, 3), null, PLACE, p);
+        p.setColorFilter(null);
         p.setAlpha(255);
     }
 
     /** The pictures of that mode, sent to the graphics chip before they are needed. */
-    static void ahead(Context x, boolean day) { scene(x, day ? 2 : lit() ? 1 : 0).prepareToDraw(); image(x, day ? 1 : 0).prepareToDraw(); image(x, 2).prepareToDraw(); }
+    static void ahead(Context x, boolean day) { scene(x, day ? 2 : lit() ? 1 : 0).prepareToDraw(); scene(x, 3).prepareToDraw(); image(x, day ? 1 : 0).prepareToDraw(); image(x, 2).prepareToDraw(); }
 
     /** Oval light: colours without alpha, each with its strength, from the middle outwards. */
     static void light(Canvas c, float x, float y, float rx, float ry, float all, int[] cols, float[] force, float[] at) {
