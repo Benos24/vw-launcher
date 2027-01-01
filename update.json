@@ -1,5 +1,5 @@
 {
-  "version": "5.5.1",
-  "apk": "releases/VW-Launcher-5.5.1.apk",
-  "notes": "• Clim : animation plus fluide, affichée au moins 5 secondes\n• Moyenne et autonomie : calcul refait, valeurs fausses corrigées\n• Ouverture de CarPlay : plus de morceau d'image en bas\n• Volume à 10 au redémarrage\n• « Essai moteur » retiré du Diagnostic"
+  "version": "5.5.2",
+  "apk": "releases/VW-Launcher-5.5.2.apk",
+  "notes": "• Clim : animation régulière, moins de saccades\n• CarPlay : pochette du morceau dans la tuile et le lecteur du haut\n• Volume à 10 à chaque démarrage"
 }

@@ -4,7 +4,7 @@ import java.io.*;
 
 /** Faux CarPlay : une session sans etat ni titre, comme le vrai. Relie : am broadcast -a com.zjinnova.zlink --es status CONNECTED --es phoneMode carplay_wireless (ou DISCONNECT).
  *  Serveur des morceaux (127.0.0.1:1555, comme le vrai avec son option HUD) :
- *  am broadcast -a fausse.morceau --es titre 'Zahri' --es artiste 'Inkonnu' --ei duree 200000 --ei position 5000 --ei etat 1 ; rien n'est envoye pour ce qui manque. */
+ *  am broadcast -a fausse.morceau --es titre 'Zahri' --es artiste 'Inkonnu' --ei duree 200000 --ei position 5000 --ei etat 1 ; --es album ; pochette : --es image /sdcard/x.jpg ; rien n'est envoye pour ce qui manque. */
 public class A extends android.app.Activity {
     static android.media.session.MediaSession s;
     static volatile java.net.Socket client;
@@ -20,9 +20,15 @@ public class A extends android.app.Activity {
             getApplicationContext().registerReceiver(new android.content.BroadcastReceiver() {
                 @Override public void onReceive(android.content.Context c, android.content.Intent i) {
                     try {
+                        if (i.hasExtra("image")) {   // type 14 : la pochette, telle quelle
+                            byte[] j = java.nio.file.Files.readAllBytes(new File(i.getStringExtra("image")).toPath()), t = {14, 0, 0, 0, (byte) j.length, (byte) (j.length >> 8), (byte) (j.length >> 16), 0};
+                            new Thread(() -> { try { OutputStream o = client.getOutputStream(); o.write(t); o.write(j); o.flush(); } catch (Exception e) { android.util.Log.e("FAUXZLINK", "envoi", e); } }).start();
+                            return;
+                        }
                         ByteArrayOutputStream m = new ByteArrayOutputStream(), p = new ByteArrayOutputStream(), all = new ByteArrayOutputStream();
                         if (i.hasExtra("titre")) put(m, 1, (i.getStringExtra("titre") + "\0").getBytes("UTF-8"));
                         if (i.hasExtra("duree")) put(m, 4, four(i.getIntExtra("duree", 0)));
+                        if (i.hasExtra("album")) put(m, 6, (i.getStringExtra("album") + "\0").getBytes("UTF-8"));
                         if (i.hasExtra("artiste")) put(m, 12, (i.getStringExtra("artiste") + "\0").getBytes("UTF-8"));
                         if (i.hasExtra("etat")) put(p, 0, new byte[]{(byte) i.getIntExtra("etat", 0)});
                         if (i.hasExtra("position")) put(p, 1, four(i.getIntExtra("position", 0)));

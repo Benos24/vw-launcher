@@ -178,6 +178,8 @@ public class MainActivity extends Activity {
         pf.addDataScheme("package");
         registerReceiver(packages, pf);
         Updater.watchNetwork(getApplicationContext());
+        if (prefs.getBoolean("volume_due", false) || prefs.contains("volume_boot") && prefs.getInt("volume_boot", 0) != boots()) startVolume();
+        else if (!prefs.contains("volume_boot")) prefs.edit().putInt("volume_boot", boots()).apply();   // just updated, maybe while driving
         startSoon();
         // Service or boot start, then Home: Android makes a second copy of this screen. Two copies fight over the map: keep the newest.
         if (home != null && home != this) home.finishAndRemoveTask();
@@ -638,6 +640,23 @@ public class MainActivity extends Activity {
         keyOff.shown();
     }
 
+    /**
+     * Key on, or first run since the unit started: the volume of the start (asked on 1 January 2027). Set at the stop already, but the unit may bring its own back, or have been
+     * stopped before we could. Looked at again 1.5 s later whatever happened, then 5 and 12 s later (our link with the unit can be slow after a boot) unless someone has touched it.
+     */
+    private void startVolume() {
+        prefs.edit().putBoolean("volume_due", false).putInt("volume_boot", boots()).apply();
+        long from = SystemClock.elapsedRealtime();
+        tw.startSaid = "";
+        for (int wait : new int[]{0, 1500, 5000, 12000}) ui.postDelayed(() -> {
+            if (isDestroyed() || wait > 1500 && tw.volumeTouched > from) return;
+            boolean call = getSystemService(android.media.AudioManager.class).getMode() != android.media.AudioManager.MODE_NORMAL;
+            tw.startSaid += (tw.startSaid.isEmpty() ? "" : ", ") + (call ? "appel" : tw.level >= 0 ? tw.level : tw.volume);
+            if (!call) tw.startAt(BYE_VOLUME);
+        }, wait);
+    }
+    private int boots() { return Settings.Global.getInt(getContentResolver(), Settings.Global.BOOT_COUNT, 0); }
+
     private long byeSlept;
     private final KeyBack back = new KeyBack();
     private static long slept() { return SystemClock.elapsedRealtime() - SystemClock.uptimeMillis(); }
@@ -671,6 +690,7 @@ public class MainActivity extends Activity {
     /** Key off: what is not saved is lost, the unit may close every app in its sleep. Key on: the map may be gone, everything is checked. */
     private void onIgnition(boolean on) {
         if (!on) {
+            prefs.edit().putBoolean("volume_due", true).commit();   // the unit may stop us in a moment
             savePlace();
             if (!gone) { gone = true; keyOff.off(); }   // said twice when the unit goes from standby to sleep
             // the screen is dark, or about to be: left there, it was the first thing seen at the next start (films of 27 and 30 December 2026)
@@ -679,6 +699,7 @@ public class MainActivity extends Activity {
             return;
         }
         gone = byeSaid = byeShown = false;
+        startVolume();
         goodbyeOver("contact dit par le poste");
         keyOff.back();
         popups.started();

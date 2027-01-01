@@ -193,6 +193,16 @@ final class Tw implements ServiceConnection {
         if (c.getPackageManager().getLaunchIntentForPackage(ZLINK) != null) CarPlaySong.it.open(song);
     }
 
+    /** ZLINK has just written the cover beside (read in ZLINK 6.2.4): only looked at when its own message did not bring it. */
+    private final Runnable coverFile = () -> {
+        if (CarPlaySong.it.artAge(SystemClock.elapsedRealtime()) < 3000) return;
+        new Thread(() -> {
+            java.io.File f = new java.io.File(android.os.Environment.getExternalStorageDirectory(), "cp.jpg");
+            if (Math.abs(System.currentTimeMillis() - f.lastModified()) > 15_000 || f.length() > 8 << 20) return;   // an old one
+            try { CarPlaySong.it.picture(java.nio.file.Files.readAllBytes(f.toPath()), 0, SystemClock.elapsedRealtime()); } catch (Exception ignored) { }
+        }, "carplay-cover").start();
+    };
+
     /** ZLINK itself said something of the song. */
     private final Runnable song = () -> ui.post(this::onSong);
 
@@ -434,6 +444,7 @@ final class Tw implements ServiceConnection {
                 hear(i.getExtras());
                 String st = i.getStringExtra("status");
                 if (st == null) break;   // an order for ZLINK, not news from it
+                if (st.startsWith("REFRESH_J")) { ui.removeCallbacks(coverFile); ui.postDelayed(coverFile, 700); break; }
                 if (st.equals("MAIN_AUDIO_START") || st.equals("MAIN_AUDIO_STOP")) { zlinkSpoke = true; phonePlays = st.endsWith("START"); if (phonePlays) goneAt = 0; l.onMedia(); break; }
                 zlink = st + " " + i.getStringExtra("phoneMode");
                 if (st.equals("CONNECTED")) { if (!phone) { linkAt = now; if (!zlinkSpoke) phonePlays = active; ui.post(askTitles); } phone = true; goneAt = 0; }
@@ -540,12 +551,16 @@ final class Tw implements ServiceConnection {
         if (now - volumeAsked < 1000 || max < 0 && now > volumeUntil) return;
         volumeUntil = now + 2500;
         max &= Integer.MAX_VALUE;
+        volumeTouched = now;
         l.onVolume(level & Integer.MAX_VALUE, level < 0, max == 0 ? 30 : max);
     }
 
     /** Same orders as the unit's own volume panel and quick settings. */
     void setVolume(int v) { write(U_MUTE, 1, v); }
     void mute(boolean on) { write(U_MUTE, 0, on ? 1 : 0); }
+
+    String startSaid = "--";         // what was found at the last start, for the diagnostic
+    long volumeTouched;              // the last time the unit showed its volume: a finger, a key or the wheel
 
     /** For the next start: always that level, louder or quieter before (asked on 1 January 2027). A muted unit stays muted. True when it changed. */
     boolean startAt(int wanted) {
@@ -771,7 +786,7 @@ final class Tw implements ServiceConnection {
 
     String report() {
         return "Commandes : " + (xt != null ? "connecté" : bound ? "en attente" : "absent") + "  TWUtil : " + utilState
-                + "\nSource : " + source + "  volume : " + volume + "  muet : " + muted + "  phares : " + lights + "  marche arrière : " + reversing
+                + "\nSource : " + source + "  volume : " + volume + " (départ : " + startSaid + ")  muet : " + muted + "  phares : " + lights + "  marche arrière : " + reversing
                 + "\nRadio : " + frequency(band, freq) + "  " + station + "  textes : " + texts + (name.refused.isEmpty() ? "" : "  refusés : " + name.refused)
                 + "\nMusique : " + title + "  " + musicPos / 1000 + "/" + musicDur / 1000 + " s"
                 + "\nBluetooth : " + btTitle + (id3At < 0 ? "" : ", dit il y a " + (SystemClock.elapsedRealtime() - id3At) / 1000 + " s") + "  lecture : " + btPlaying

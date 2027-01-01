@@ -50,6 +50,7 @@ final class Breeze implements Choreographer.FrameCallback {
         }, "clim0").start();
     }
     static synchronized void again() { if (one == null) tried = false; }
+    private static final Runnable BESIDE = () -> { for (Popup v : SEEN) if (v != null) v.beside(); };
     private static void news() { for (Popup v : SEEN) if (v != null) v.arrived(); }
 
     /** Every message of the car about the air, seen or not. */
@@ -67,7 +68,7 @@ final class Breeze implements Choreographer.FrameCallback {
         SurfaceTexture s = b == null || stage == null ? null : ((TextureView) stage).getSurfaceTexture();
         if (s != null) b.h.post(() -> { if (s == b.on) b.shut(); });
     }
-    static String report() { Breeze b = one; return b == null ? "" : "\nClim 3D : " + b.frames + " images, " + b.late + " en retard, " + b.v.waits + " attentes, lecture " + b.reading() + " ms, dessin " + b.drawMs / Math.max(1, b.frames) + " ms" + (b.v.eye.half ? ", 30 par s" : "") + (b.helped ? "" : ", sans porteur") + (b.error == null ? "" : ", " + b.error); }
+    static String report() { Breeze b = one; return b == null ? "" : "\nClim 3D : " + b.frames + " images, " + b.late + " en retard, " + b.v.waits + " attentes, lecture " + b.reading() + " ms, dessin " + b.drawMs / Math.max(1, b.frames) + " ms" + ", 30 par s" + (b.helped ? "" : ", sans porteur") + (b.error == null ? "" : ", " + b.error); }
 
     private final Pack pack;
     private final HandlerThread thread = new HandlerThread("clim", android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY);
@@ -85,6 +86,7 @@ final class Breeze implements Choreographer.FrameCallback {
 
     private Breeze(Pack p) {
         pack = p;
+        v.eye.half = true;
         for (int k = 0; k < Voyage.ALL.length(); k++) {
             int n = 0;
             while (pack.table.containsKey(name(k * 1000 + n) + "b")) n++;
@@ -184,8 +186,7 @@ final class Breeze implements Choreographer.FrameCallback {
 
     private boolean running;
     private long start;
-    private int done, waited, hard;
-    private boolean away;
+    private int done;
 
     private void open(float[] now) {
         if (!up) return;
@@ -208,23 +209,17 @@ final class Breeze implements Choreographer.FrameCallback {
         Choreographer.getInstance().postFrameCallback(this);
         if (start == 0) { start = at; done = 0; }
         int due = (int) ((at - start) * 60e-9 + .5), n = due - done;
-        if (n <= 0) return;
-        if (n > 1 && done > 0) late += n - 1;
-        done = due;
+        if (n < 2) return;                                   // one picture every second refresh, never 1 then 2 then 1: at sixty this unit missed one in six (605 of 3732, 1 January 2027)
+        if (n > 2 && done > 0) late++;
+        n &= ~1;                                             // what is left over waits for the next one
+        done += n;
         for (int i = 0; i < Math.min(n, 6); i++) v.tick(this::ready);
-        if (v.eye.k != 0) away = true;
-        else if (away) {                                     // back from a journey
-            away = false;
-            int w = v.waits - waited;
-            waited = v.waits;
-            hard = w > 10 ? hard + 1 : Math.max(0, hard - 1);
-            if (hard >= 2) v.eye.half = true;                // the camera had to wait twice running: this unit cannot carry sixty pictures a second, thirty come evenly, as for the doors
-        }
         ahead();
         long t = System.nanoTime();
         draw();
         drawMs += (System.nanoTime() - t) / 1000000;
         frames++;
+        Ui.UI.post(BESIDE);                                  // the words over it, in the same picture of the screen
     }
 
     // ---------------------------------------------------------------- pictures, ready before they are due

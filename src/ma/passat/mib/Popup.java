@@ -242,8 +242,11 @@ final class Popup extends View {
         c.translate(-area.left, -area.top);
         if (staged) Ui.inMode(false, Ui.chosen(), this::window); else window();   // the cabin in 3D is a night picture, by day as well (his choice)
         c.restore();
-        if (moving && !waiting) postInvalidateOnAnimation();
+        if (moving && !waiting) { if (staged) { removeCallbacks(second); postDelayed(second, 60); } else postInvalidateOnAnimation(); }
     }
+    /** Over the cabin in 3D the bar and the words are drawn together with its pictures, thirty a second: drawn in between, they made the graphics chip put the whole window together twice as often. Alone again when it is still. */
+    private final Runnable second = this::invalidate;
+    void beside() { if (staged && moving && !waiting) invalidate(); }
 
     private void window() {
         if (style == BAND) band();
